@@ -110,4 +110,18 @@ struct APIClient {
     func health() async throws -> HealthResponse {
         try await request("GET", "/health")
     }
+
+    // MARK: - 私信（服务端用无头浏览器操作抖音网页私信，单次约 8~15 秒）
+
+    func chatConversations(limit: Int = 30) async throws -> ChatConversationsResponse {
+        try await request("GET", "/api/chat/conversations", query: [("limit", String(limit))])
+    }
+
+    func chatMessages(conv: String, limit: Int = 40) async throws -> ChatMessagesResponse {
+        try await request("GET", "/api/chat/messages", query: [("conv", conv), ("limit", String(limit))])
+    }
+
+    func chatSend(conv: String, text: String) async throws -> ChatSendResponse {
+        try await request("POST", "/api/chat/send", body: ["conv": conv, "text": text])
+    }
 }

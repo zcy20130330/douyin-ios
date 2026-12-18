@@ -10,6 +10,7 @@
 - 评论面板：加载评论列表、输入发送评论（`/api/video/{id}/comments`、`/api/video/{id}/comment`）
 - 搜索：关键词搜索视频，结果直接作为视频流浏览（`/api/search`）
 - 设置：服务器地址、API Key、测试连接（`/health`），存入 UserDefaults
+- 抖音私信（顶栏气泡按钮）：会话列表、聊天记录（文本/表情/分享卡片）、发文本消息、6 秒轮询新消息，走 `/api/chat/*`（服务端无头浏览器，单次约 8–15 秒）
 - 已放开 ATS（`NSAllowsArbitraryLoads`），可直接访问局域网 HTTP
 
 ## 工程结构
@@ -27,6 +28,7 @@ DouyinSwiper/
   CommentSheet.swift        # 评论列表/发送
   SearchSheet.swift         # 搜索
   SettingsSheet.swift       # 设置
+  ChatView.swift            # 私信：会话列表 + 聊天详情 + 发消息
   Info.plist
   Assets.xcassets/          # App 图标
 .github/workflows/build-ipa.yml  # macOS runner 构建未签名 IPA

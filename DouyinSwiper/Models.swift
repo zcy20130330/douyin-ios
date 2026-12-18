@@ -74,3 +74,49 @@ struct ErrorEnvelope: Codable {
     var ok: Bool? = nil
     var error: String? = nil
 }
+
+// MARK: - 私信
+
+struct ChatConversation: Codable, Identifiable, Hashable {
+    var index: Int? = nil
+    var name: String
+    var last_message: String? = nil
+    var time: String? = nil
+    var avatar: String? = nil
+    var unread: String? = nil
+    var tag: String? = nil
+
+    var id: String { "\(index ?? -1)-\(name)" }
+}
+
+struct ChatConversationsResponse: Codable {
+    var count: Int? = nil
+    var total_loaded: Int? = nil
+    var items: [ChatConversation]
+}
+
+struct ChatMessage: Codable, Identifiable, Hashable {
+    var id: String
+    var from_me: Bool? = nil
+    var type: String? = nil
+    var text: String? = nil
+    var author: String? = nil
+    var cover: String? = nil
+}
+
+struct ChatMessagesResponse: Codable {
+    var conversation: String? = nil
+    var index: Int? = nil
+    var count: Int? = nil
+    var messages: [ChatMessage]
+}
+
+struct ChatSendResponse: Codable {
+    var success: Bool? = nil
+    var conversation: String? = nil
+    var index: Int? = nil
+    var message_id: String? = nil
+    var from_me: Bool? = nil
+    var type: String? = nil
+    var text: String? = nil
+}

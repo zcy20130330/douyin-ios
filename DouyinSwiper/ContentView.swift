@@ -4,6 +4,7 @@ struct ContentView: View {
     @EnvironmentObject private var store: FeedStore
     @State private var showSettings = false
     @State private var showSearch = false
+    @State private var showChat = false
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -47,6 +48,9 @@ struct ContentView: View {
         }
         .sheet(isPresented: $showSearch) {
             SearchSheet().environmentObject(store)
+        }
+        .fullScreenCover(isPresented: $showChat) {
+            ChatListView().environmentObject(store)
         }
     }
 
@@ -148,6 +152,16 @@ struct ContentView: View {
             } label: {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 19, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 38, height: 38)
+                    .background(Color.black.opacity(0.32))
+                    .clipShape(Circle())
+            }
+            Button {
+                showChat = true
+            } label: {
+                Image(systemName: "bubble.left.and.bubble.right.fill")
+                    .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(.white)
                     .frame(width: 38, height: 38)
                     .background(Color.black.opacity(0.32))

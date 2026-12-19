@@ -1,0 +1,121 @@
+name: Build QinglanChat iOS
+
+on:
+  push:
+    branches: [ qinglan-chat-ios ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Xcode and SDK info
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Build unsigned IPA
+        run: bash ./build_unsign_ipa.sh
+
+      - name: Build simulator app
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project QinglanChat.xcodeproj \
+            -scheme QinglanChat \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build/SimDerived \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tail -n 80
+
+      - name: Capture UI screenshots
+        run: |
+          set -euo pipefail
+          APP="build/SimDerived/Build/Products/Debug-iphonesimulator/QinglanChat.app"
+          ls -la "$APP"
+          echo "== Available iPhone simulators =="
+          xcrun simctl list devices available | grep -E "iPhone" | head -n 12
+          LINE="$(xcrun simctl list devices available | grep -E "iPhone 16 Pro \(" | head -n 1 || true)"
+          if [ -z "$LINE" ]; then LINE="$(xcrun simctl list devices available | grep -E "iPhone 1[5-9]( Pro)? \(" | head -n 1 || true)"; fi
+          if [ -z "$LINE" ]; then LINE="$(xcrun simctl list devices available | grep -E "iPhone" | head -n 1 || true)"; fi
+          UDID="$(echo "$LINE" | sed -E 's/.*\(([0-9A-Fa-f-]{36})\).*/\1/')"
+          echo "Using simulator: $LINE -> $UDID"
+          xcrun simctl boot "$UDID" 2>/dev/null || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" "$APP"
+          xcrun simctl status_bar "$UDID" override --time "09:41" --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4 2>/dev/null || true
+          BUNDLE="com.qinglan.chat"
+          mkdir -p screenshots
+          shoot() {
+            name="$1"; shift
+            xcrun simctl terminate "$UDID" "$BUNDLE" >/dev/null 2>&1 || true
+            sleep 1
+            xcrun simctl launch "$UDID" "$BUNDLE" "$@" >/dev/null
+            sleep 6
+            xcrun simctl io "$UDID" screenshot "screenshots/${name}.png"
+            echo "captured $name"
+          }
+          shoot 01-messages -QLPreview messages -QLPreviewDemo YES
+          shoot 02-messages-actions -QLPreview messages -QLPreviewDemo YES -QLPreviewExpanded YES
+          shoot 03-chat-group -QLPreview chat-group -QLPreviewDemo YES
+          shoot 04-chat-friend -QLPreview chat-friend -QLPreviewDemo YES
+          shoot 05-contacts -QLPreview contacts -QLPreviewDemo YES
+          shoot 06-search -QLPreview search -QLPreviewDemo YES -QLPreviewQuery a
+          shoot 07-settings -QLPreview settings -QLPreviewDemo YES
+          shoot 08-create-group -QLPreview creategroup -QLPreviewDemo YES
+          shoot 09-add-friend -QLPreview addfriend -QLPreviewDemo YES
+          ls -lh screenshots
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: QinglanChat-unsigned-ipa
+          path: build/QinglanChat-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload screenshots artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: QinglanChat-ui-screenshots
+          path: screenshots/*.png
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish latest release
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete ios-latest --yes --cleanup-tag || true
+          gh release create ios-latest build/QinglanChat-unsigned.ipa screenshots/*.png \
+            --target "$GITHUB_SHA" \
+            --title "QinglanChat iOS 最新构建" \
+            --notes "自动构建产物：未签名 IPA（无需签名可导入 AltStore/Sideloadly 重签）+ 各页面模拟器截图。截图使用演示数据；IPA 不内置 212 Access Key，首次使用请在设置页填写。"
+
+      - name: Publish screenshots branch
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ls screenshots/*.png >/dev/null 2>&1; then
+            rm -rf /tmp/shots && mkdir -p /tmp/shots
+            cp screenshots/*.png /tmp/shots/
+            cd /tmp/shots
+            git init -q -b screenshots
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add *.png
+            git commit -q -m "chore: update iOS screenshots"
+            git push -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:screenshots
+          fi

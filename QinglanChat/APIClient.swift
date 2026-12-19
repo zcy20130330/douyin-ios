@@ -1,0 +1,219 @@
+import Foundation
+import Security
+
+enum APIError: LocalizedError {
+    case badURL
+    case badResponse
+    case http(Int, String)
+    case server(String)
+    case decode(String)
+    case network(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .badURL: return "服务器地址格式不正确"
+        case .badResponse: return "服务器返回了无法识别的响应"
+        case .http(let code, let msg): return msg.isEmpty ? "请求失败（HTTP \(code)）" : "\(msg)（HTTP \(code)）"
+        case .server(let msg): return msg
+        case .decode(let msg): return "数据解析失败：\(msg)"
+        case .network(let msg): return "网络错误：\(msg)"
+        }
+    }
+}
+
+final class SelfSignedTrustDelegate: NSObject, URLSessionDelegate {
+    func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge, completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        let allow = UserDefaults.standard.object(forKey: "allowSelfSigned") as? Bool ?? true
+        if allow, challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+           let trust = challenge.protectionSpace.serverTrust {
+            completionHandler(.useCredential, URLCredential(trust: trust))
+        } else {
+            completionHandler(.performDefaultHandling, nil)
+        }
+    }
+}
+
+struct SendRequest: Encodable {
+    let groupId: Int64?
+    let userId: Int64?
+    let message: [MessageSegment]
+
+    enum CodingKeys: String, CodingKey {
+        case groupId = "group_id"
+        case userId = "user_id"
+        case message
+    }
+}
+
+@MainActor
+final class APIClient {
+    static let shared = APIClient()
+
+    private let trustDelegate: SelfSignedTrustDelegate
+    private let session: URLSession
+
+    private init() {
+        let cfg = URLSessionConfiguration.default
+        cfg.timeoutIntervalForRequest = 30
+        cfg.timeoutIntervalForResource = 180
+        cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
+        let d = SelfSignedTrustDelegate()
+        self.trustDelegate = d
+        self.session = URLSession(configuration: cfg, delegate: d, delegateQueue: nil)
+    }
+
+    private var baseURLString: String {
+        SettingsStore.shared.normalizedBase
+    }
+
+    private func endpointURL(_ path: String, query: [URLQueryItem] = []) throws -> URL {
+        guard var comps = URLComponents(string: baseURLString) else { throw APIError.badURL }
+        var basePath = comps.path
+        while basePath.hasSuffix("/") { basePath.removeLast() }
+        comps.path = basePath + "/edge/v1/client" + path
+        if !query.isEmpty { comps.queryItems = query }
+        guard let url = comps.url else { throw APIError.badURL }
+        return url
+    }
+
+    private func request<T: Decodable>(_ path: String, method: String = "GET", query: [URLQueryItem] = [], body: Data? = nil, contentType: String? = nil, timeout: TimeInterval = 30) async throws -> T {
+        let url = try endpointURL(path, query: query)
+        var req = URLRequest(url: url)
+        req.httpMethod = method
+        req.timeoutInterval = timeout
+        req.setValue(SettingsStore.shared.edgeKey, forHTTPHeaderField: "X-Access-Key")
+        if let body = body { req.httpBody = body }
+        if let contentType = contentType { req.setValue(contentType, forHTTPHeaderField: "Content-Type") }
+
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: req)
+        } catch {
+            throw APIError.network(error.localizedDescription)
+        }
+        guard let http = response as? HTTPURLResponse else { throw APIError.badResponse }
+        if http.statusCode == 404 {
+            throw APIError.http(404, "接口不可用或鉴权失败，请检查 Key 与服务器地址")
+        }
+        if http.statusCode == 401 {
+            throw APIError.http(401, "鉴权失败，请检查 Access Key")
+        }
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        do {
+            let env = try decoder.decode(APIEnvelope<T>.self, from: data)
+            if env.ok, let d = env.data {
+                return d
+            }
+            throw APIError.server(env.error?.message ?? "请求失败（HTTP \(http.statusCode)）")
+        } catch let e as APIError {
+            throw e
+        } catch {
+            if let raw = String(data: data, encoding: .utf8), !raw.hasPrefix("{") {
+                throw APIError.http(http.statusCode, "服务器返回非 JSON 响应")
+            }
+            throw APIError.decode(error.localizedDescription)
+        }
+    }
+
+    // MARK: - REST API
+
+    func me() async throws -> MeData {
+        try await request("/me")
+    }
+
+    func groups() async throws -> GroupsData {
+        try await request("/groups")
+    }
+
+    func friends() async throws -> FriendsData {
+        try await request("/friends")
+    }
+
+    func messages(groupId: Int64? = nil, userId: Int64? = nil, sinceSeq: Int? = nil, beforeSeq: Int? = nil, limit: Int = 100) async throws -> MessagesData {
+        var items: [URLQueryItem] = [URLQueryItem(name: "limit", value: String(max(1, min(limit, 500))))]
+        if let groupId = groupId { items.append(URLQueryItem(name: "group_id", value: String(groupId))) }
+        if let userId = userId { items.append(URLQueryItem(name: "user_id", value: String(userId))) }
+        if let sinceSeq = sinceSeq { items.append(URLQueryItem(name: "since_seq", value: String(sinceSeq))) }
+        if let beforeSeq = beforeSeq { items.append(URLQueryItem(name: "before_seq", value: String(beforeSeq))) }
+        return try await request("/messages", query: items)
+    }
+
+    func groupHistory(groupId: Int64, count: Int = 30, messageSeq: Int? = nil) async throws -> HistoryData {
+        var items: [URLQueryItem] = [URLQueryItem(name: "count", value: String(max(1, min(count, 100))))]
+        if let messageSeq = messageSeq { items.append(URLQueryItem(name: "message_seq", value: String(messageSeq))) }
+        return try await request("/groups/\(groupId)/history", query: items)
+    }
+
+    func privateHistory(userId: Int64, count: Int = 30, messageSeq: Int? = nil) async throws -> HistoryData {
+        var items: [URLQueryItem] = [URLQueryItem(name: "count", value: String(max(1, min(count, 100))))]
+        if let messageSeq = messageSeq { items.append(URLQueryItem(name: "message_seq", value: String(messageSeq))) }
+        return try await request("/private/\(userId)/history", query: items)
+    }
+
+    func send(groupId: Int64?, userId: Int64?, segments: [MessageSegment]) async throws -> SendResultData {
+        let payload = SendRequest(groupId: groupId, userId: userId, message: segments)
+        let body = try JSONEncoder().encode(payload)
+        return try await request("/messages/send", method: "POST", body: body, contentType: "application/json", timeout: 45)
+    }
+
+    func deleteMessage(messageId: Int64) async throws -> DeleteResultData {
+        struct Body: Encodable {
+            let message_id: Int64
+        }
+        let body = try JSONEncoder().encode(Body(message_id: messageId))
+        struct Wrapper: Decodable { let messageId: Int64? }
+        let url = try endpointURL("/messages/delete")
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 30
+        req.setValue(SettingsStore.shared.edgeKey, forHTTPHeaderField: "X-Access-Key")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = body
+        let (data, response) = try await session.data(for: req)
+        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+            throw APIError.http((response as? HTTPURLResponse)?.statusCode ?? 0, "撤回失败")
+        }
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let env = try decoder.decode(APIEnvelope<Wrapper>.self, from: data)
+        if env.ok { return DeleteResultData(messageId: env.data?.messageId ?? messageId) }
+        throw APIError.server(env.error?.message ?? "撤回失败")
+    }
+
+    func uploadMedia(data: Data, filename: String, mime: String) async throws -> MediaUploadData {
+        let boundary = "Boundary-\(UUID().uuidString)"
+        var body = Data()
+        let safeName = filename.replacingOccurrences(of: "\"", with: "").replacingOccurrences(of: "\r", with: "").replacingOccurrences(of: "\n", with: "")
+        if let s = "--\(boundary)\r\n".data(using: .utf8) { body.append(s) }
+        if let s = "Content-Disposition: form-data; name=\"file\"; filename=\"\(safeName)\"\r\n".data(using: .utf8) { body.append(s) }
+        if let s = "Content-Type: \(mime)\r\n\r\n".data(using: .utf8) { body.append(s) }
+        body.append(data)
+        if let s = "\r\n--\(boundary)--\r\n".data(using: .utf8) { body.append(s) }
+        return try await request("/media", method: "POST", body: body, contentType: "multipart/form-data; boundary=\(boundary)", timeout: 120)
+    }
+
+    func mediaURL(for id: String) -> URL? {
+        guard var comps = URLComponents(string: baseURLString) else { return nil }
+        var basePath = comps.path
+        while basePath.hasSuffix("/") { basePath.removeLast() }
+        comps.path = basePath + "/edge/v1/client/media/\(id)"
+        comps.queryItems = [URLQueryItem(name: "key", value: SettingsStore.shared.edgeKey)]
+        return comps.url
+    }
+
+    func websocketURL(sinceSeq: Int?) -> URL? {
+        guard var comps = URLComponents(string: baseURLString) else { return nil }
+        comps.scheme = (comps.scheme == "https") ? "wss" : "ws"
+        var basePath = comps.path
+        while basePath.hasSuffix("/") { basePath.removeLast() }
+        comps.path = basePath + "/edge/v1/client/ws"
+        var items = [URLQueryItem(name: "key", value: SettingsStore.shared.edgeKey)]
+        if let sinceSeq = sinceSeq {
+            items.append(URLQueryItem(name: "since_seq", value: String(sinceSeq)))
+        }
+        comps.queryItems = items
+        return comps.url
+    }
+}

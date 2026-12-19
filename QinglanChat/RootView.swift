@@ -15,18 +15,36 @@ struct RootView: View {
     }
 
     var body: some View {
-        TabView(selection: $selectedTab) {
-            MessagesView()
-                .tabItem { Label("消息", systemImage: "bubble.left.and.bubble.right.fill") }
-                .tag(AppTab.messages)
-            ContactsView()
-                .tabItem { Label("联系人", systemImage: "person.2.fill") }
-                .tag(AppTab.contacts)
-            SearchView()
-                .tabItem { Label("搜索", systemImage: "magnifyingglass") }
-                .tag(AppTab.search)
+        Group {
+            if #available(iOS 26.0, *) {
+                TabView(selection: $selectedTab) {
+                    Tab("消息", systemImage: "bubble.left.and.bubble.right.fill", value: AppTab.messages) {
+                        MessagesView()
+                    }
+                    Tab("联系人", systemImage: "person.2.fill", value: AppTab.contacts) {
+                        ContactsView()
+                    }
+                    Tab(value: AppTab.search, role: .search) {
+                        SearchView()
+                    }
+                }
+                .tint(Theme.brand)
+                .tabViewSearchActivation(.searchTabSelection)
+            } else {
+                TabView(selection: $selectedTab) {
+                    MessagesView()
+                        .tabItem { Label("消息", systemImage: "bubble.left.and.bubble.right.fill") }
+                        .tag(AppTab.messages)
+                    ContactsView()
+                        .tabItem { Label("联系人", systemImage: "person.2.fill") }
+                        .tag(AppTab.contacts)
+                    SearchView()
+                        .tabItem { Label("搜索", systemImage: "magnifyingglass") }
+                        .tag(AppTab.search)
+                }
+                .tint(Theme.brand)
+            }
         }
-        .tint(Theme.brand)
         .task { await app.bootstrap() }
     }
 }

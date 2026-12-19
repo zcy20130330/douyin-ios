@@ -49,23 +49,36 @@ jobs:
           ls -d /Applications/Xcode*.app 2>/dev/null || true
           echo "== Installed iOS runtimes =="
           xcrun simctl list runtimes available || true
-          LINE="$(xcrun simctl list devices available | awk '
-            /^-- iOS 27\.3( |$)/ { in_target = 1; next }
-            /^-- / { in_target = 0 }
-            in_target && /iPhone 17 \(/ { print; exit }
-          ')"
+          pick_line() {
+            xcrun simctl list devices available | awk -v ver="$1" '
+              $0 ~ "^-- iOS " ver "( |$)" { in_target = 1; next }
+              /^-- / { in_target = 0 }
+              in_target && /iPhone 17 \(/ { print; exit }
+            '
+          }
+          LINE="$(pick_line "27.3")"
+          SELECTED_IOS="27.3"
+          if [ -z "$LINE" ]; then
+            echo "iOS 27.3 运行器不可用，回退到运行器已有的最高版本 iOS 上的 iPhone 17 标准款"
+            FOR VER in $(xcrun simctl list runtimes available | sed -nE 's/^iOS ([0-9]+\.[0-9]+).*/\1/p' | sort -Vu -r); do
+              CANDIDATE="$(pick_line "$VER")"
+              if [ -n "$CANDIDATE" ]; then LINE="$CANDIDATE"; SELECTED_IOS="$VER"; break; fi
+            done
+          fi
           if [ -z "$LINE" ]; then
             RUNTIME_ID="$(xcrun simctl list runtimes available | sed -nE 's/^iOS 27\.3 .* - (com\.apple\.CoreSimulator\.SimRuntime\.[^ ]+).*/\1/p' | head -n 1)"
-            DEVICE_TYPE="$(xcrun simctl list devicetypes | sed -nE 's/^iPhone 17 \((com\.apple\.CoreSimulator\.SimDeviceType\.iPhone-17)\)$/\1/p' | head -n 1)"
+            if [ -z "$RUNTIME_ID" ]; then RUNTIME_ID="$(xcrun simctl list runtimes available | sed -nE 's/^iOS ([0-9]+\.[0-9]+).* - (com\.apple\.CoreSimulator\.SimRuntime\.[^ ]+).*/\2/p' | head -n 1)"; fi
+            DEVICE_TYPE="$(xcrun simctl list devicetypes | sed -E 's/^[[:space:]]+//' | sed -nE 's/^iPhone 17 \((com\.apple\.CoreSimulator\.SimDeviceType\.iPhone-17)\)$/\1/p' | head -n 1)"
             if [ -z "$DEVICE_TYPE" ]; then DEVICE_TYPE="com.apple.CoreSimulator.SimDeviceType.iPhone-17"; fi
             if [ -n "$RUNTIME_ID" ]; then
               echo "Creating iPhone 17 simulator on $RUNTIME_ID"
-              NEW_UDID="$(xcrun simctl create "Qinglan iPhone 17 27.3" "$DEVICE_TYPE" "$RUNTIME_ID")"
+              NEW_UDID="$(xcrun simctl create "Qinglan iPhone 17" "$DEVICE_TYPE" "$RUNTIME_ID")"
               LINE="$NEW_UDID"
             fi
           fi
+          echo "Selected iPhone runtime: iOS $SELECTED_IOS"
           echo "Selected simulator: $LINE"
-          if [ -z "$LINE" ]; then echo "ERROR: 运行器上没有 iOS 27.3 的 iPhone 17 模拟器"; exit 1; fi
+          if [ -z "$LINE" ]; then echo "ERROR: 运行器上没有可用的 iPhone 17 标准款模拟器"; exit 1; fi
           UDID="$(echo "$LINE" | sed -nE 's/.*\(([0-9A-Fa-f-]{36})\).*/\1/p')"
           if [ -z "$UDID" ]; then UDID="$LINE"; fi
           echo "Using simulator: $LINE -> $UDID"

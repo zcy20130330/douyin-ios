@@ -45,6 +45,7 @@ struct RootView: View {
                 .tint(Theme.brand)
             }
         }
+        .background(WindowBackdropView(color: selectedTab == .search ? .systemGroupedBackground : .systemBackground))
         .task { await app.bootstrap() }
     }
 }

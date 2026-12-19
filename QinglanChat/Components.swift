@@ -1,4 +1,31 @@
 import SwiftUI
+import UIKit
+
+/// 将当前页面背后的全部宿主容器底色同步成指定颜色，避免 iOS 26 键盘圆角外露出白色窗口底
+struct WindowBackdropView: UIViewRepresentable {
+    let color: UIColor
+
+    func makeUIView(context: Context) -> UIView {
+        let v = UIView()
+        v.isUserInteractionEnabled = false
+        DispatchQueue.main.async { Self.apply(from: v, color: color) }
+        return v
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {
+        let target = color
+        DispatchQueue.main.async { Self.apply(from: uiView, color: target) }
+    }
+
+    private static func apply(from view: UIView, color: UIColor) {
+        var current: UIView? = view
+        while let v = current {
+            v.backgroundColor = color
+            if v is UIWindow { break }
+            current = v.superview
+        }
+    }
+}
 
 /// 统一的左上角返回按钮：只显示返回箭头，不显示上一页标题文字
 struct ChevronBackButton: View {

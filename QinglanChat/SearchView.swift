@@ -1,25 +1,4 @@
 import SwiftUI
-import UIKit
-
-private enum WindowChrome {
-    static func setBackground(_ color: UIColor) {
-        let apply: () -> Void = {
-            for scene in UIApplication.shared.connectedScenes {
-                guard let ws = scene as? UIWindowScene else { continue }
-                for window in ws.windows {
-                    window.backgroundColor = color
-                }
-            }
-            for window in UIApplication.shared.windows {
-                window.backgroundColor = color
-            }
-        }
-        DispatchQueue.main.async(execute: apply)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: apply)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: apply)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: apply)
-    }
-}
 
 struct SearchView: View {
     @EnvironmentObject var app: AppState
@@ -111,6 +90,7 @@ struct SearchView: View {
                     .refreshable { await app.refreshSearchIndex(showError: true) }
                 }
             }
+            .ignoresSafeArea(.keyboard, edges: .bottom)
             .navigationTitle("搜索")
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索聊天记录、用户和群")
             .navigationDestination(for: ChatTarget.self) { target in
@@ -126,14 +106,7 @@ struct SearchView: View {
             }
         }
         .background(Theme.bg.ignoresSafeArea(.all))
-        .onAppear { WindowChrome.setBackground(.systemGroupedBackground) }
-        .onDisappear { WindowChrome.setBackground(.systemBackground) }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-            WindowChrome.setBackground(.systemGroupedBackground)
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
-            WindowChrome.setBackground(.systemGroupedBackground)
-        }
+        .ignoresSafeArea(.keyboard, edges: .bottom)
     }
 }
 

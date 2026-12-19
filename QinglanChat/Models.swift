@@ -91,6 +91,42 @@ struct FriendItem: Decodable, Identifiable, Hashable {
     var lastSenderName: String?
     var lastFromSelf: Bool?
 
+    enum CodingKeys: String, CodingKey {
+        case userId, uin, qq, nickname, remark, avatar
+        case lastMessageAt, lastSeq, lastText, lastSenderName, lastFromSelf
+    }
+
+    init(userId: Int64, nickname: String?, remark: String?, avatar: String?,
+         lastMessageAt: Int? = nil, lastSeq: Int? = nil, lastText: String? = nil,
+         lastSenderName: String? = nil, lastFromSelf: Bool? = nil) {
+        self.userId = userId
+        self.nickname = nickname
+        self.remark = remark
+        self.avatar = avatar
+        self.lastMessageAt = lastMessageAt
+        self.lastSeq = lastSeq
+        self.lastText = lastText
+        self.lastSenderName = lastSenderName
+        self.lastFromSelf = lastFromSelf
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        guard let uid = flexInt64(c, .userId) ?? flexInt64(c, .uin) ?? flexInt64(c, .qq) else {
+            throw DecodingError.dataCorruptedError(forKey: .userId, in: c,
+                                                   debugDescription: "好友缺少 QQ 号字段")
+        }
+        self.userId = uid
+        self.nickname = try? c.decodeIfPresent(String.self, forKey: .nickname)
+        self.remark = try? c.decodeIfPresent(String.self, forKey: .remark)
+        self.avatar = try? c.decodeIfPresent(String.self, forKey: .avatar)
+        self.lastMessageAt = flexInt(c, .lastMessageAt)
+        self.lastSeq = flexInt(c, .lastSeq)
+        self.lastText = try? c.decodeIfPresent(String.self, forKey: .lastText)
+        self.lastSenderName = try? c.decodeIfPresent(String.self, forKey: .lastSenderName)
+        self.lastFromSelf = flexBool(c, .lastFromSelf)
+    }
+
     var id: Int64 { userId }
     var displayName: String {
         let r = (remark ?? "").trimmingCharacters(in: .whitespaces)

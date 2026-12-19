@@ -861,24 +861,24 @@ final class AppState: ObservableObject {
         ]
 
         friends = [
-            FriendItem(userId: 10001, nickname: "晚风", remark: nil, avatar: friendAvatar(193415929),
+            FriendItem(userId: 193415929, nickname: "晚风", remark: nil, avatar: friendAvatar(193415929),
                        lastMessageAt: now - 90, lastSeq: 1075, lastText: "好呀，等我上线",
                        lastSenderName: "晚风", lastFromSelf: false),
-            FriendItem(userId: 10002, nickname: "阿哲", remark: nil, avatar: friendAvatar(473204883),
+            FriendItem(userId: 473204883, nickname: "阿哲", remark: nil, avatar: friendAvatar(473204883),
                        lastMessageAt: now - 3600, lastSeq: 1061, lastText: "明天几点开黑？",
                        lastSenderName: "阿哲", lastFromSelf: false),
-            FriendItem(userId: 10003, nickname: "星野", remark: nil, avatar: friendAvatar(921400473),
+            FriendItem(userId: 921400473, nickname: "星野", remark: nil, avatar: friendAvatar(921400473),
                        lastMessageAt: now - 5000, lastSeq: 1058, lastText: "收到",
                        lastSenderName: "可乐味の雷碧", lastFromSelf: true),
-            FriendItem(userId: 10004, nickname: "橘子", remark: "工具箱群管", avatar: friendAvatar(1848307616),
+            FriendItem(userId: 1848307616, nickname: "橘子", remark: "工具箱群管", avatar: friendAvatar(1848307616),
                        lastMessageAt: nil, lastSeq: nil, lastText: nil, lastSenderName: nil, lastFromSelf: nil),
-            FriendItem(userId: 10005, nickname: "可乐", remark: nil, avatar: friendAvatar(2487991427),
+            FriendItem(userId: 2487991427, nickname: "可乐", remark: nil, avatar: friendAvatar(2487991427),
                        lastMessageAt: nil, lastSeq: nil, lastText: nil, lastSenderName: nil, lastFromSelf: nil),
-            FriendItem(userId: 10006, nickname: "Liam", remark: nil, avatar: friendAvatar(2655084355),
+            FriendItem(userId: 2655084355, nickname: "Liam", remark: nil, avatar: friendAvatar(2655084355),
                        lastMessageAt: nil, lastSeq: nil, lastText: nil, lastSenderName: nil, lastFromSelf: nil),
-            FriendItem(userId: 10007, nickname: "小北", remark: nil, avatar: friendAvatar(3136560962),
+            FriendItem(userId: 3136560962, nickname: "小北", remark: nil, avatar: friendAvatar(3136560962),
                        lastMessageAt: nil, lastSeq: nil, lastText: nil, lastSenderName: nil, lastFromSelf: nil),
-            FriendItem(userId: 10008, nickname: "松饼", remark: nil, avatar: friendAvatar(3319085316),
+            FriendItem(userId: 3319085316, nickname: "松饼", remark: nil, avatar: friendAvatar(3319085316),
                        lastMessageAt: nil, lastSeq: nil, lastText: nil, lastSenderName: nil, lastFromSelf: nil)
         ]
 
@@ -886,13 +886,13 @@ final class AppState: ObservableObject {
         let gid: Int64 = 612812383
         let gname = "鼬子树"
         let avatarByUser: [Int64: String] = [
-            10007: friendAvatar(3136560962),
-            10002: friendAvatar(473204883),
-            10003: friendAvatar(921400473),
-            10006: friendAvatar(2655084355),
-            10001: friendAvatar(193415929),
-            10005: friendAvatar(2487991427),
-            10008: friendAvatar(3319085316)
+            3136560962: friendAvatar(3136560962),
+            473204883: friendAvatar(473204883),
+            921400473: friendAvatar(921400473),
+            2655084355: friendAvatar(2655084355),
+            193415929: friendAvatar(193415929),
+            2487991427: friendAvatar(2487991427),
+            3319085316: friendAvatar(3319085316)
         ]
         func gm(_ seq: Int, _ uid: Int64, _ name: String, _ text: String, _ ago: Int, mine: Bool = false) -> ChatMessage {
             let sender = MessageSender(userId: uid, nickname: name, avatar: mine ? self.me?.avatar : avatarByUser[uid])
@@ -901,23 +901,23 @@ final class AppState: ObservableObject {
                                time: now - ago, text: text, isSelf: mine)
         }
         let groupMsgs: [ChatMessage] = [
-            gm(1059, 10007, "小北", "大家晚上好～", 3900),
-            gm(1060, 10002, "阿哲", "今晚有人一起玩 MC 吗？", 3200),
-            gm(1061, 10003, "星野", "我可以，等我吃完饭", 2800),
+            gm(1059, 3136560962, "小北", "大家晚上好～", 3900),
+            gm(1060, 473204883, "阿哲", "今晚有人一起玩 MC 吗？", 3200),
+            gm(1061, 921400473, "星野", "我可以，等我吃完饭", 2800),
             gm(1062, meId, "可乐味の雷碧", "这个群晚上有人一起玩吗？我可以开服", 2400, mine: true),
-            gm(1063, 10006, "Liam", "Liam 说今晚开黑玩 apex 吗？", 1900),
-            gm(1064, 10001, "晚风", "十点以后可以，先占个位", 1500),
-            gm(1065, 10005, "可乐", "[图片]", 1100),
-            gm(1066, 10008, "松饼", "欢迎进群的新朋友～", 700),
-            gm(1067, 10003, "星野", "群文件里有整合包，记得看一下", 400),
-            gm(1068, 10003, "星野", "缺模组的话群里也上传了", 340),
-            gm(1069, 10001, "晚风", "晚上好呀，今天有人一起玩吗？", 120),
-            gm(1070, 10001, "晚风", "今晚八点集合～", 90)
+            gm(1063, 2655084355, "Liam", "Liam 说今晚开黑玩 apex 吗？", 1900),
+            gm(1064, 193415929, "晚风", "十点以后可以，先占个位", 1500),
+            gm(1065, 2487991427, "可乐", "[图片]", 1100),
+            gm(1066, 3319085316, "松饼", "欢迎进群的新朋友～", 700),
+            gm(1067, 921400473, "星野", "群文件里有整合包，记得看一下", 400),
+            gm(1068, 921400473, "星野", "缺模组的话群里也上传了", 340),
+            gm(1069, 193415929, "晚风", "晚上好呀，今天有人一起玩吗？", 120),
+            gm(1070, 193415929, "晚风", "今晚八点集合～", 90)
         ]
         messagesByConversation[.group(gid)] = groupMsgs
         hasMoreOlder[.group(gid)] = true
 
-        let fid: Int64 = 10001
+        let fid: Int64 = 193415929
         func fm(_ seq: Int, _ uid: Int64, _ name: String, _ text: String, _ ago: Int, mine: Bool = false) -> ChatMessage {
             let sender = MessageSender(userId: uid, nickname: name, avatar: mine ? self.me?.avatar : avatarByUser[fid])
             return ChatMessage(seq: seq, messageId: Int64(910000 + seq), messageSeq: seq, messageType: "private",

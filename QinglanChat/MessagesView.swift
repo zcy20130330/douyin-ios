@@ -129,7 +129,7 @@ struct MessagesView: View {
                 .buttonStyle(.plain)
                 .listRowSeparator(.hidden)
                 .listRowInsets(EdgeInsets(top: 9, leading: 18, bottom: 9, trailing: 16))
-                .listRowBackground(Color(.systemBackground))
+                .listRowBackground(Color.clear)
             }
         }
         .listStyle(.plain)

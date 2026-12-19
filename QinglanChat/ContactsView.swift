@@ -30,13 +30,14 @@ struct ContactsView: View {
                         NavigationLink(value: ChatTarget(key: .friend(f.userId), title: f.displayName, avatar: f.avatar, isGroup: false)) {
                             FriendRow(friend: f)
                         }
-                        .listRowBackground(Color(.systemBackground))
+                        .listRowBackground(Color.clear)
+                        .listRowSeparatorTint(Color.black.opacity(0.08))
                     }
                 }
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .background(Theme.bg)
+            .background(Color(.systemBackground))
             .searchable(text: $query, prompt: "搜索昵称、备注或 QQ 号")
             .navigationTitle("联系人")
             .navigationBarTitleDisplayMode(.large)

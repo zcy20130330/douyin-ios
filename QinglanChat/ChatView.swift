@@ -15,9 +15,7 @@ struct ChatView: View {
     @State private var showInfo = false
     @State private var actionMessage: ChatMessage?
     @State private var replyTarget: ChatMessage?
-    @State private var infoMessage: ChatMessage?
     @State private var shareItem: ShareItem?
-    @State private var moreMessage: ChatMessage?
     @State private var toastText: String?
     @FocusState private var inputFocused: Bool
 
@@ -213,29 +211,8 @@ struct ChatView: View {
         .sheet(isPresented: $showInfo) {
             ConversationInfoSheet(target: target)
         }
-        .sheet(item: $infoMessage) { msg in
-            MessageInfoSheet(message: msg, targetTitle: target.title, targetIsGroup: target.isGroup,
-                             isStarred: app.starredMessageIds.contains(msg.id))
-        }
         .sheet(item: $shareItem) { item in
             ShareSheetView(text: item.text)
-        }
-        .confirmationDialog("更多操作", isPresented: Binding(
-            get: { moreMessage != nil },
-            set: { if !$0 { moreMessage = nil } }
-        ), titleVisibility: .visible) {
-            if let msg = moreMessage {
-                Button("复制消息 ID") {
-                    UIPasteboard.general.string = msg.messageId.map(String.init) ?? String(msg.id)
-                    showToast("已复制消息 ID")
-                }
-                Button("复制原始内容") {
-                    let raw = msg.rawMessage ?? msg.text ?? msg.displayText
-                    UIPasteboard.general.string = raw
-                    showToast("已复制原始内容")
-                }
-            }
-            Button("取消", role: .cancel) {}
         }
         .overlay {
             if uploading {
@@ -255,15 +232,7 @@ struct ChatView: View {
                 MessageActionOverlay(
                     message: msg,
                     isGroup: target.isGroup,
-                    isStarred: app.starredMessageIds.contains(msg.id),
-                    currentReaction: app.messageReactions[msg.id],
                     onClose: { closeMenu() },
-                    onReact: { emoji in
-                        let removing = app.messageReactions[msg.id] == emoji
-                        app.toggleReaction(msg, emoji: emoji)
-                        closeMenu()
-                        showToast(removing ? "已取消回应" : "已回应 \(emoji)")
-                    },
                     onReply: {
                         replyTarget = msg
                         closeMenu()
@@ -281,25 +250,11 @@ struct ChatView: View {
                         closeMenu()
                         showToast("已复制")
                     },
-                    onInfo: {
-                        closeMenu()
-                        infoMessage = msg
-                    },
-                    onStar: {
-                        let wasStarred = app.starredMessageIds.contains(msg.id)
-                        app.toggleStar(msg)
-                        closeMenu()
-                        showToast(wasStarred ? "已取消星标" : "已添加星标")
-                    },
                     onDelete: {
                         let wasMine = msg.isMine
                         app.deleteMessage(msg, in: target.key)
                         closeMenu()
                         showToast(wasMine ? "已删除" : "已删除")
-                    },
-                    onMore: {
-                        closeMenu()
-                        moreMessage = msg
                     }
                 )
                 .zIndex(60)

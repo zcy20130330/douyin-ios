@@ -1277,7 +1277,7 @@ struct StarredMessagesSheet: View {
         NavigationStack {
             Group {
                 if starred.isEmpty {
-                    ContentUnavailableView("暂无精华消息", systemImage: "star.bubble", description: Text("长按消息并选择「添加星标」后会出现在这里"))
+                    ContentUnavailableView("暂无精华消息", systemImage: "star.bubble")
                 } else {
                     List {
                         ForEach(starred) { m in

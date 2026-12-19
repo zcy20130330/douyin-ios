@@ -277,6 +277,9 @@ struct ChatMessage: Decodable, Hashable, Identifiable {
     var imageSegment: MessageSegment? {
         segments?.first(where: { $0.type == "image" })
     }
+    var fileSegment: MessageSegment? {
+        segments?.first(where: { $0.type == "file" })
+    }
 }
 
 struct MessagesData: Decodable {

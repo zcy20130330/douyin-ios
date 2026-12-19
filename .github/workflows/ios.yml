@@ -77,10 +77,9 @@ jobs:
           shoot 04-chat-friend -QLPreview chat-friend -QLPreviewDemo YES
           shoot 05-contacts -QLPreview contacts -QLPreviewDemo YES
           shoot 06-search -QLPreview search -QLPreviewDemo YES -QLPreviewQuery a
-          shoot 07-create-group -QLPreview creategroup -QLPreviewDemo YES
-          shoot 08-add-friend -QLPreview addfriend -QLPreviewDemo YES
-          shoot 09-group-manage -QLPreview group-manage -QLPreviewDemo YES
-          shoot 10-friend-manage -QLPreview friend-manage -QLPreviewDemo YES
+          shoot 07-transfer-file -QLPreview transfer-file -QLPreviewDemo YES
+          shoot 08-group-manage -QLPreview group-manage -QLPreviewDemo YES
+          shoot 09-friend-manage -QLPreview friend-manage -QLPreviewDemo YES
           ls -lh screenshots
 
       - name: Upload IPA artifact

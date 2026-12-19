@@ -47,10 +47,8 @@ struct PreviewRootView: View {
                 RootView(initialTab: .search)
             case "settings", "profile":
                 ProfileView()
-            case "addfriend":
-                AddFriendSheet()
-            case "creategroup":
-                CreateGroupSheet()
+            case "transfer-file":
+                FileTransferSheet()
             case "group-manage", "friend-manage":
                 if let target = chatTarget {
                     ConversationInfoSheet(target: target)
@@ -74,7 +72,7 @@ struct PreviewRootView: View {
             }
         }
         .task {
-            let needBootstrap = ["chat-group", "chat-friend", "group-manage", "friend-manage", "settings", "profile", "addfriend", "creategroup"].contains(page)
+            let needBootstrap = ["chat-group", "chat-friend", "group-manage", "friend-manage", "settings", "profile", "transfer-file"].contains(page)
             if !needBootstrap { return }
             await app.bootstrap()
             let needTarget = ["chat-group", "chat-friend", "group-manage", "friend-manage"].contains(page)

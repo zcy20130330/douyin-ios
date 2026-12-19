@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 // MARK: - 个人主页（含设置）
 
@@ -324,131 +325,148 @@ struct MemberRow: View {
     }
 }
 
-// MARK: - 建群 / 加好友
+// MARK: - 传文件
 
-struct CreateGroupSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    @State private var tip = ""
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    VStack(spacing: 12) {
-                        Image(systemName: "person.3.fill")
-                            .font(.system(size: 44))
-                            .foregroundStyle(Theme.brand)
-                        Text("创建 QQ 群聊")
-                            .font(.headline)
-                        Text("QQ 机器人接口不支持第三方直接建群。点击下方按钮会打开 QQ，在 QQ 里选择好友完成建群；建好后回到消息页下拉刷新即可看到新群。")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
-                }
-                Section {
-                    Button {
-                        openExternal("mqqapi://") { ok in
-                            if !ok { tip = "无法打开 QQ，请确认已安装 QQ" }
-                        }
-                    } label: {
-                        Label("打开 QQ 创建群聊", systemImage: "arrow.up.right.square.fill")
-                    }
-                    Button {
-                        tip = "建群后回到消息页下拉刷新即可"
-                    } label: {
-                        Label("我知道了", systemImage: "checkmark.circle")
-                    }
-                }
-                if !tip.isEmpty {
-                    Section {
-                        Text(tip).font(.footnote).foregroundStyle(Theme.brand)
-                    }
-                }
-            }
-            .navigationTitle("建群")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") { dismiss() }
-                }
-            }
-        }
-    }
-}
-
-struct AddFriendSheet: View {
+struct FileTransferSheet: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject var app: AppState
-    @State private var qq = ""
-    @State private var tip = ""
+    @State private var pickedTarget: ChatTarget?
+    @State private var showPicker = false
+    @State private var sending = false
+    @State private var sentFileName: String?
+    @State private var sentToTitle: String?
+    @State private var errorText: String?
 
-    private var trimmedQQ: String {
-        qq.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private var matchedFriend: FriendItem? {
-        guard !trimmedQQ.isEmpty else { return nil }
-        return app.friends.first(where: { String($0.userId) == trimmedQQ })
+    private var targets: [ChatTarget] {
+        var out: [ChatTarget] = []
+        for g in app.groups {
+            out.append(ChatTarget(key: .group(g.groupId), title: g.displayName, avatar: g.avatar, isGroup: true))
+        }
+        for f in app.friends {
+            out.append(ChatTarget(key: .friend(f.userId), title: f.displayName, avatar: f.avatar, isGroup: false))
+        }
+        return out
     }
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section("按 QQ 号添加好友") {
-                    TextField("输入 QQ 号", text: $qq)
-                        .keyboardType(.numberPad)
-                    Button {
-                        openQQProfile()
-                    } label: {
-                        Label("打开 QQ 资料卡", systemImage: "person.crop.circle.badge.plus")
-                    }
-                    .disabled(trimmedQQ.isEmpty)
-                    Button {
-                        UIPasteboard.general.string = trimmedQQ
-                        tip = "已复制 QQ 号：\(trimmedQQ)"
-                    } label: {
-                        Label("复制 QQ 号", systemImage: "doc.on.doc")
-                    }
-                    .disabled(trimmedQQ.isEmpty)
-                    if let found = matchedFriend {
-                        HStack(spacing: 10) {
-                            AvatarView(urlString: found.avatar, size: 38)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(found.displayName).font(.subheadline.weight(.semibold))
-                                Text("已在好友列表中").font(.caption).foregroundStyle(.secondary)
-                            }
+            Group {
+                if sending {
+                    VStack(spacing: 14) {
+                        ProgressView()
+                        Text("正在上传并发送…").font(.footnote).foregroundStyle(.secondary)
+                        if let target = pickedTarget {
+                            Text("发送给 \(target.title)").font(.subheadline.weight(.medium))
                         }
                     }
-                }
-                Section {
-                    Text("QQ 暂不开放通过接口直接发起加好友请求，这里会跳转 QQ 资料卡；也可以在 QQ 内搜索该号码添加。")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-                if !tip.isEmpty {
-                    Section {
-                        Text(tip).font(.footnote).foregroundStyle(Theme.brand)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if let name = sentFileName {
+                    VStack(spacing: 14) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 54))
+                            .foregroundStyle(.green)
+                        Text("文件已发送").font(.title3.weight(.semibold))
+                        VStack(spacing: 4) {
+                            Text(name).font(.subheadline.weight(.medium)).lineLimit(2).multilineTextAlignment(.center)
+                            if let to = sentToTitle {
+                                Text("发送给 \(to)").font(.footnote).foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.horizontal, 24)
+                        HStack(spacing: 12) {
+                            Button("再传一个") {
+                                sentFileName = nil
+                                sentToTitle = nil
+                                pickedTarget = nil
+                            }
+                            .buttonStyle(.bordered)
+                            Button("完成") { dismiss() }
+                                .buttonStyle(.borderedProminent)
+                                .tint(Theme.brand)
+                        }
+                        .padding(.top, 6)
                     }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    List {
+                        if let err = errorText {
+                            Section {
+                                Label(err, systemImage: "exclamationmark.triangle.fill")
+                                    .font(.footnote)
+                                    .foregroundStyle(.orange)
+                            }
+                        }
+                        Section {
+                            ForEach(targets, id: \.key) { target in
+                                Button {
+                                    pickedTarget = target
+                                    errorText = nil
+                                    showPicker = true
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        AvatarView(urlString: target.avatar, size: 44)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(target.title).font(.system(size: 16, weight: .medium)).foregroundStyle(.primary).lineLimit(1)
+                                            Text(target.isGroup ? "群聊" : "好友").font(.caption).foregroundStyle(.secondary)
+                                        }
+                                        Spacer()
+                                        Image(systemName: "chevron.right")
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(Color(.tertiaryLabel))
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        } header: {
+                            Text("选择要发送到的会话")
+                        } footer: {
+                            Text("单个文件上限 20 MB，支持文档、压缩包、音视频等任意类型。")
+                        }
+                    }
+                    .listStyle(.insetGrouped)
                 }
             }
-            .navigationTitle("加好友")
+            .navigationTitle("传文件")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("关闭") { dismiss() }
                 }
             }
+            .fileImporter(isPresented: $showPicker, allowedContentTypes: [.item], allowsMultipleSelection: false) { result in
+                switch result {
+                case .success(let urls):
+                    guard let url = urls.first, let target = pickedTarget else { return }
+                    handlePicked(url: url, target: target)
+                case .failure(let err):
+                    errorText = "选择文件失败：\(err.localizedDescription)"
+                }
+            }
         }
     }
 
-    private func openQQProfile() {
-        let number = trimmedQQ
-        guard !number.isEmpty else { return }
-        openExternal("mqqapi://card/show_pslcard?src_type=internal&version=1&uin=\(number)&card_type=person") { ok in
-            if !ok { tip = "无法打开 QQ，请确认已安装 QQ" }
+    private func handlePicked(url: URL, target: ChatTarget) {
+        sending = true
+        errorText = nil
+        Task { @MainActor in
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer {
+                if scoped { url.stopAccessingSecurityScopedResource() }
+                sending = false
+            }
+            do {
+                let data = try Data(contentsOf: url)
+                guard !data.isEmpty else {
+                    errorText = "文件为空，无法发送"
+                    return
+                }
+                let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+                try await app.sendFile(data: data, filename: url.lastPathComponent, mime: mime, to: target.key)
+                sentFileName = url.lastPathComponent
+                sentToTitle = target.title
+            } catch {
+                errorText = "发送失败：\(error.localizedDescription)"
+            }
         }
     }
 }

@@ -257,6 +257,19 @@ final class AppState: ObservableObject {
         try await sendSegments([seg], to: key)
     }
 
+    func sendFile(data: Data, filename: String, mime: String, to key: ConversationKey) async throws {
+        if UserDefaults.standard.bool(forKey: "QLPreviewDemo") {
+            try await Task.sleep(nanoseconds: 350_000_000)
+            return
+        }
+        let up = try await api.uploadMedia(data: data, filename: filename, mime: mime)
+        let seg = MessageSegment(type: "file", data: SegmentData(values: [
+            "file": "cpmedia:\(up.id)",
+            "name": filename
+        ]))
+        try await sendSegments([seg], to: key)
+    }
+
     private func sendSegments(_ segments: [MessageSegment], to key: ConversationKey) async throws {
         let res: SendResultData
         switch key {

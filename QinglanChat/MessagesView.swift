@@ -2,8 +2,7 @@ import SwiftUI
 
 struct MessagesView: View {
     @EnvironmentObject var app: AppState
-    @State private var showCreateGroup = false
-    @State private var showAddFriend = false
+    @State private var showFileTransfer = false
     @State private var showScanner = false
     @State private var showProfile = false
 
@@ -24,8 +23,7 @@ struct MessagesView: View {
                 ChatView(target: target)
             }
         }
-        .sheet(isPresented: $showCreateGroup) { CreateGroupSheet() }
-        .sheet(isPresented: $showAddFriend) { AddFriendSheet() }
+        .sheet(isPresented: $showFileTransfer) { FileTransferSheet() }
         .fullScreenCover(isPresented: $showScanner) { QRScannerScreen() }
         .sheet(isPresented: $showProfile) { ProfileView() }
     }
@@ -58,14 +56,9 @@ struct MessagesView: View {
 
             Menu {
                 Button {
-                    showCreateGroup = true
+                    showFileTransfer = true
                 } label: {
-                    Label("建群", systemImage: "person.3")
-                }
-                Button {
-                    showAddFriend = true
-                } label: {
-                    Label("加好友", systemImage: "person.badge.plus")
+                    Label("传文件", systemImage: "folder")
                 }
                 Button {
                     showScanner = true
@@ -131,7 +124,7 @@ struct MessagesView: View {
         .refreshable { await app.refreshAll() }
         .overlay {
             if app.conversations.isEmpty && !app.loading {
-                ContentUnavailableView("暂无会话", systemImage: "bubble.left.and.bubble.right", description: Text("下拉刷新，或点右上角 + 建群 / 加好友"))
+                ContentUnavailableView("暂无会话", systemImage: "bubble.left.and.bubble.right", description: Text("下拉刷新，或点右上角 + 扫一扫 / 传文件"))
             }
         }
     }

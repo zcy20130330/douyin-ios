@@ -37,6 +37,7 @@ enum AstrabotError: LocalizedError {
     }
 }
 
+@MainActor
 final class AstrabotClient {
     static let shared = AstrabotClient()
 

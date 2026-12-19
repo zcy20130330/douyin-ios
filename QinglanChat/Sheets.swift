@@ -63,7 +63,7 @@ struct ProfileView: View {
                     .listRowBackground(Color.clear)
                 }
 
-                Section("Astrabot") {
+                Section {
                     SecureField("API Key", text: astrabotKeyBinding, prompt: Text("abk_..."))
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -101,6 +101,8 @@ struct ProfileView: View {
                             }
                         }
                     }
+                } header: {
+                    Text("Astrabot")
                 } footer: {
                     Text("API Key 在 Astrabot 面板「设置 → OpenAPI」创建，建议授予 config 与 plugin 权限。")
                 }

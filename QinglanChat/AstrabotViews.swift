@@ -355,7 +355,7 @@ struct AstrabotConfigPage: View {
 
     var body: some View {
         Form {
-            Section("连接") {
+            Section {
                 TextField("服务地址", text: baseBinding, prompt: Text("http://127.0.0.1:6185"))
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
@@ -380,11 +380,13 @@ struct AstrabotConfigPage: View {
                         .font(.footnote)
                         .foregroundStyle(testMessage.hasPrefix("连接成功") ? Theme.brand : Color.red)
                 }
+            } header: {
+                Text("连接")
             } footer: {
                 Text("API Key 在 Astrabot 面板「设置 → OpenAPI」中创建，建议同时授予 config 与 plugin 权限。")
             }
 
-            Section("对话配置") {
+            Section {
                 Picker("配置文件", selection: $app.settings.astrabotConfigID) {
                     Text("默认配置").tag("")
                     if !app.settings.astrabotConfigID.isEmpty,
@@ -418,6 +420,8 @@ struct AstrabotConfigPage: View {
                     }
                     .disabled(!app.settings.astrabotConfigured)
                 }
+            } header: {
+                Text("对话配置")
             } footer: {
                 Text("配置文件与人格列表从 Astrabot 实时读取；未连接时使用默认配置。")
             }

@@ -38,9 +38,15 @@ struct MessageActionOverlay: View {
 
     var body: some View {
         ZStack {
-            Color.black.opacity(0.30)
-                .ignoresSafeArea()
-                .onTapGesture { onClose() }
+            ZStack {
+                Rectangle()
+                    .fill(.ultraThinMaterial)
+                    .ignoresSafeArea()
+                Color.black.opacity(0.12)
+                    .ignoresSafeArea()
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { onClose() }
 
             VStack(spacing: 10) {
                 reactionBar
@@ -49,6 +55,8 @@ struct MessageActionOverlay: View {
             }
             .padding(.horizontal, 18)
             .frame(maxWidth: 430)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .padding(.top, 4)
         }
         .transition(.opacity)
     }
@@ -84,12 +92,13 @@ struct MessageActionOverlay: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .background(Color.white.opacity(0.42), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .stroke(Color.white.opacity(0.55), lineWidth: 1)
+                .stroke(Color.white.opacity(0.65), lineWidth: 1)
         )
-        .shadow(color: Color.black.opacity(0.16), radius: 18, x: 0, y: 8)
+        .shadow(color: Color.black.opacity(0.14), radius: 18, x: 0, y: 8)
     }
 
     private func emojiButton(_ e: String) -> some View {
@@ -136,13 +145,14 @@ struct MessageActionOverlay: View {
                     .fixedSize()
                     .padding(.bottom, 1)
             }
-            .padding(.horizontal, 13)
+            .padding(.leading, message.isMine ? 12 : 18)
+            .padding(.trailing, message.isMine ? 18 : 12)
             .padding(.vertical, 8)
             .background(
-                message.isMine ? Theme.bubbleMine : Color(.secondarySystemGroupedBackground),
-                in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+                ChatBubbleShape(isMine: message.isMine)
+                    .fill(message.isMine ? Theme.bubbleMine : Color(.secondarySystemGroupedBackground))
+                    .shadow(color: Color.black.opacity(0.10), radius: 8, x: 0, y: 3)
             )
-            .shadow(color: Color.black.opacity(0.08), radius: 6, x: 0, y: 2)
         }
         .frame(maxWidth: .infinity, alignment: message.isMine ? .trailing : .leading)
         .padding(.horizontal, 2)
@@ -165,12 +175,13 @@ struct MessageActionOverlay: View {
         }
         .padding(.vertical, 6)
         .frame(maxWidth: 286)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .background(Color.white.opacity(0.45), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .stroke(Color.white.opacity(0.55), lineWidth: 1)
+                .stroke(Color.white.opacity(0.65), lineWidth: 1)
         )
-        .shadow(color: Color.black.opacity(0.18), radius: 24, x: 0, y: 10)
+        .shadow(color: Color.black.opacity(0.16), radius: 24, x: 0, y: 10)
         .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(.trailing, 2)
     }

@@ -95,7 +95,7 @@ jobs:
             name="$1"; shift
             xcrun simctl terminate "$UDID" "$BUNDLE" >/dev/null 2>&1 || true
             sleep 1
-            xcrun simctl launch "$UDID" "$BUNDLE" "$@" >/dev/null
+            xcrun simctl launch "$UDID" "$BUNDLE" "$@" > "/tmp/${name}.log" 2>&1
             sleep 6
             xcrun simctl io "$UDID" screenshot "screenshots/${name}.png"
             echo "captured $name"
@@ -107,6 +107,7 @@ jobs:
           shoot 04b-chat-menu -QLPreview chat-menu -QLPreviewDemo YES
           shoot 05-contacts -QLPreview contacts -QLPreviewDemo YES
           shoot 06-search -QLPreview search -QLPreviewDemo YES -QLPreviewQuery a
+          grep 'QLWIN' '/tmp/06-search.log' | head -260 || true
           shoot 07-transfer-file -QLPreview transfer-file -QLPreviewDemo YES
           shoot 08-group-manage -QLPreview group-manage -QLPreviewDemo YES
           shoot 09-friend-manage -QLPreview friend-manage -QLPreviewDemo YES

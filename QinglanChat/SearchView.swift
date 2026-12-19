@@ -9,7 +9,7 @@ private enum WindowChrome {
                 print("QLWIN win=\(type(of: w)) lvl=\(w.windowLevel.rawValue) frame=\(w.frame) bg=\(String(describing: w.backgroundColor)) hidden=\(w.isHidden) key=\(w.isKeyWindow) root=\(String(describing: w.rootViewController.map { type(of: $0) }))")
                 if let root = w.rootViewController?.view {
                     func dump(_ v: UIView, _ d: Int) {
-                        guard d <= 3 else { return }
+                        guard d <= 6 else { return }
                         print("QLWIN \(String(repeating: " ", count: d))\(type(of: v)) frame=\(v.frame) bg=\(String(describing: v.backgroundColor)) alpha=\(v.alpha) hidden=\(v.isHidden)")
                         for s in v.subviews { dump(s, d + 1) }
                     }

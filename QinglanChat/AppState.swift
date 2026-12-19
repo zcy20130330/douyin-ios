@@ -15,6 +15,9 @@ final class AppState: ObservableObject {
     @Published var isLoadingSearch = false
     @Published var socketConnected = false
     @Published var socketError: String?
+    @Published var starredMessageIds: Set<Int> = []
+    @Published var hiddenMessageIds: Set<Int> = []
+    @Published var messageReactions: [Int: String] = [:]
 
     let settings = SettingsStore.shared
     let api = APIClient.shared
@@ -23,7 +26,61 @@ final class AppState: ObservableObject {
     private var hasBootstrapped = false
 
     init() {
+        let ud = UserDefaults.standard
+        if let arr = ud.array(forKey: "ql_starred_msg_ids") as? [Int] { starredMessageIds = Set(arr) }
+        if let arr = ud.array(forKey: "ql_hidden_msg_ids") as? [Int] { hiddenMessageIds = Set(arr) }
+        if let dict = ud.dictionary(forKey: "ql_message_reactions") as? [String: String] {
+            var out: [Int: String] = [:]
+            for (k, v) in dict { if let id = Int(k) { out[id] = v } }
+            messageReactions = out
+        }
         setupSocket()
+    }
+
+    private func persistStars() {
+        UserDefaults.standard.set(Array(starredMessageIds), forKey: "ql_starred_msg_ids")
+    }
+
+    private func persistHidden() {
+        UserDefaults.standard.set(Array(hiddenMessageIds), forKey: "ql_hidden_msg_ids")
+    }
+
+    private func persistReactions() {
+        var out: [String: String] = [:]
+        for (k, v) in messageReactions { out[String(k)] = v }
+        UserDefaults.standard.set(out, forKey: "ql_message_reactions")
+    }
+
+    func toggleStar(_ msg: ChatMessage) {
+        if starredMessageIds.contains(msg.id) {
+            starredMessageIds.remove(msg.id)
+        } else {
+            starredMessageIds.insert(msg.id)
+        }
+        persistStars()
+    }
+
+    func toggleReaction(_ msg: ChatMessage, emoji: String) {
+        if messageReactions[msg.id] == emoji {
+            messageReactions.removeValue(forKey: msg.id)
+        } else {
+            messageReactions[msg.id] = emoji
+        }
+        persistReactions()
+    }
+
+    func deleteMessage(_ msg: ChatMessage, in key: ConversationKey) {
+        if msg.isMine, msg.messageId != nil {
+            recall(msg, in: key)
+            return
+        }
+        hiddenMessageIds.insert(msg.id)
+        persistHidden()
+        if var list = messagesByConversation[key] {
+            list.removeAll { $0.id == msg.id }
+            messagesByConversation[key] = list
+        }
+        searchMessages.removeAll { $0.id == msg.id }
     }
 
     private func setupSocket() {
@@ -191,7 +248,7 @@ final class AppState: ObservableObject {
     // MARK: - 消息读取
 
     func messages(for key: ConversationKey) -> [ChatMessage] {
-        messagesByConversation[key] ?? []
+        (messagesByConversation[key] ?? []).filter { !hiddenMessageIds.contains($0.id) }
     }
 
     func canLoadOlder(_ key: ConversationKey) -> Bool {
@@ -243,11 +300,15 @@ final class AppState: ObservableObject {
 
     // MARK: - 发送
 
-    func sendText(_ text: String, to key: ConversationKey) async throws {
+    func sendText(_ text: String, replyTo: ChatMessage? = nil, to key: ConversationKey) async throws {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        let seg = MessageSegment(type: "text", data: SegmentData(values: ["text": trimmed]))
-        try await sendSegments([seg], to: key)
+        var segs: [MessageSegment] = []
+        if let r = replyTo, let mid = r.messageId {
+            segs.append(MessageSegment(type: "reply", data: SegmentData(values: ["id": String(mid)])))
+        }
+        segs.append(MessageSegment(type: "text", data: SegmentData(values: ["text": trimmed])))
+        try await sendSegments(segs, to: key)
     }
 
     func sendImage(data: Data, filename: String, mime: String, to key: ConversationKey) async throws {
@@ -295,6 +356,13 @@ final class AppState: ObservableObject {
 
 
     func recall(_ msg: ChatMessage, in key: ConversationKey) {
+        if UserDefaults.standard.bool(forKey: "QLPreviewDemo") {
+            if var list = messagesByConversation[key] {
+                list.removeAll { $0.id == msg.id }
+                messagesByConversation[key] = list
+            }
+            return
+        }
         guard let mid = msg.messageId else { return }
         Task { @MainActor in
             do {

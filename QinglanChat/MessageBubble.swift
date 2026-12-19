@@ -1,13 +1,24 @@
 import SwiftUI
+import UIKit
 
 struct MessageBubble: View {
     let message: ChatMessage
     let isGroup: Bool
     let conversationKey: ConversationKey
+    let onLongPress: (ChatMessage) -> Void
     @EnvironmentObject var app: AppState
 
     private var hasAvatarSlot: Bool {
         !message.isMine && isGroup
+    }
+
+    private var reaction: String? {
+        app.messageReactions[message.id]
+    }
+
+    private var quotedMessage: ChatMessage? {
+        guard let rid = message.replyTo else { return nil }
+        return app.messagesByConversation[conversationKey]?.first(where: { $0.messageId == rid })
     }
 
     var body: some View {
@@ -28,21 +39,11 @@ struct MessageBubble: View {
             }
             if !message.isMine { Spacer(minLength: hasAvatarSlot ? 40 : 46) }
         }
-        .contextMenu {
-            if let text = message.text, !text.isEmpty {
-                Button {
-                    UIPasteboard.general.string = text
-                } label: {
-                    Label("复制文本", systemImage: "doc.on.doc")
-                }
-            }
-            if message.isMine && message.messageId != nil {
-                Button(role: .destructive) {
-                    app.recall(message, in: conversationKey)
-                } label: {
-                    Label("撤回消息", systemImage: "arrow.uturn.backward")
-                }
-            }
+        .padding(.bottom, reaction == nil ? 0 : 10)
+        .contentShape(Rectangle())
+        .onLongPressGesture(minimumDuration: 0.32) {
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            onLongPress(message)
         }
     }
 
@@ -62,23 +63,75 @@ struct MessageBubble: View {
     private func textBubble(_ text: String) -> some View {
         let fg = message.isMine ? Color.white : Color.primary
         let meta = message.isMine ? Color.white.opacity(0.80) : Color.secondary
-        return HStack(alignment: .bottom, spacing: 7) {
-            Text(text)
-                .font(.system(size: 16))
-                .foregroundStyle(fg)
-                .fixedSize(horizontal: false, vertical: true)
-                .layoutPriority(1)
-            metaView(meta)
+        return VStack(alignment: .leading, spacing: 5) {
+            if let q = quotedMessage {
+                replyQuote(q)
+            }
+            HStack(alignment: .bottom, spacing: 7) {
+                Text(text)
+                    .font(.system(size: 16))
+                    .foregroundStyle(fg)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .layoutPriority(1)
+                metaView(meta)
+            }
         }
         .padding(.leading, message.isMine ? 12 : 18)
         .padding(.trailing, message.isMine ? 18 : 12)
         .padding(.vertical, 8)
         .background(bubbleBackground)
+        .overlay(alignment: message.isMine ? .bottomLeading : .bottomTrailing) {
+            reactionBadge
+        }
         .frame(maxWidth: 288, alignment: message.isMine ? .trailing : .leading)
+    }
+
+    @ViewBuilder
+    private func replyQuote(_ q: ChatMessage) -> some View {
+        let accent = message.isMine ? Color.white.opacity(0.85) : Theme.brand
+        let nameColor = message.isMine ? Color.white.opacity(0.92) : Theme.brand
+        let textColor = message.isMine ? Color.white.opacity(0.78) : Color.secondary
+        let sender = q.sender?.displayName ?? (q.isMine ? "我" : "对方")
+        VStack(alignment: .leading, spacing: 2) {
+            Text(sender)
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(nameColor)
+            Text(q.displayText)
+                .font(.system(size: 12.5))
+                .foregroundStyle(textColor)
+                .lineLimit(2)
+        }
+        .padding(.leading, 8)
+        .padding(.vertical, 1)
+        .overlay(alignment: .leading) {
+            RoundedRectangle(cornerRadius: 1.5)
+                .fill(accent)
+                .frame(width: 3)
+        }
+    }
+
+    @ViewBuilder
+    private var reactionBadge: some View {
+        if let r = reaction {
+            Text(r)
+                .font(.system(size: 15))
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2)
+                .background(Capsule().fill(Color(.systemBackground)))
+                .overlay(Capsule().stroke(Color.black.opacity(0.06), lineWidth: 0.5))
+                .shadow(color: Color.black.opacity(0.10), radius: 2, x: 0, y: 1)
+                .offset(x: message.isMine ? -4 : 4, y: 8)
+                .onTapGesture { app.toggleReaction(message, emoji: r) }
+        }
     }
 
     private func metaView(_ color: Color) -> some View {
         HStack(spacing: 3) {
+            if app.starredMessageIds.contains(message.id) {
+                Image(systemName: "star.fill")
+                    .font(.system(size: 8.5))
+                    .foregroundStyle(message.isMine ? Color.yellow : Color.orange)
+            }
             Text(TimeFmt.chat(message.time))
                 .font(.system(size: 10.5))
             if message.isMine {
@@ -112,6 +165,9 @@ struct MessageBubble: View {
                             .padding(.vertical, 3)
                             .background(Color.black.opacity(0.42), in: Capsule())
                             .padding(7)
+                    }
+                    .overlay(alignment: message.isMine ? .bottomLeading : .bottomTrailing) {
+                        reactionBadge
                     }
             case .failure:
                 textBubble(fallback)
@@ -157,11 +213,14 @@ struct MessageBubble: View {
             .padding(.vertical, 10)
             .frame(minWidth: 202, maxWidth: 288, alignment: .leading)
             .background(bubbleBackground)
+            .overlay(alignment: message.isMine ? .bottomLeading : .bottomTrailing) {
+                reactionBadge
+            }
         }
         .buttonStyle(.plain)
     }
 
-    // MARK: - 气泡外观（时间/双勾在气泡内，带小尾巴）
+    // MARK: - 气泡外观
 
     private var bubbleFill: Color {
         message.isMine ? Theme.bubbleMine : Theme.bubbleOther

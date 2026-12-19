@@ -75,6 +75,7 @@ jobs:
           shoot 02-profile -QLPreview profile -QLPreviewDemo YES
           shoot 03-chat-group -QLPreview chat-group -QLPreviewDemo YES
           shoot 04-chat-friend -QLPreview chat-friend -QLPreviewDemo YES
+          shoot 04b-chat-menu -QLPreview chat-menu -QLPreviewDemo YES
           shoot 05-contacts -QLPreview contacts -QLPreviewDemo YES
           shoot 06-search -QLPreview search -QLPreviewDemo YES -QLPreviewQuery a
           shoot 07-transfer-file -QLPreview transfer-file -QLPreviewDemo YES

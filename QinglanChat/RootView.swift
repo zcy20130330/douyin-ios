@@ -55,7 +55,7 @@ struct PreviewRootView: View {
                 } else {
                     ProgressView("加载会话…")
                 }
-            case "chat-group", "chat-friend":
+            case "chat-group", "chat-friend", "chat-menu":
                 TabView {
                     NavigationStack {
                         chatContent
@@ -72,10 +72,10 @@ struct PreviewRootView: View {
             }
         }
         .task {
-            let needBootstrap = ["chat-group", "chat-friend", "group-manage", "friend-manage", "settings", "profile", "transfer-file"].contains(page)
+            let needBootstrap = ["chat-group", "chat-friend", "chat-menu", "group-manage", "friend-manage", "settings", "profile", "transfer-file"].contains(page)
             if !needBootstrap { return }
             await app.bootstrap()
-            let needTarget = ["chat-group", "chat-friend", "group-manage", "friend-manage"].contains(page)
+            let needTarget = ["chat-group", "chat-friend", "chat-menu", "group-manage", "friend-manage"].contains(page)
             guard needTarget else { return }
             if chatTarget == nil {
                 if page == "chat-group" || page == "group-manage" {

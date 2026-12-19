@@ -444,7 +444,7 @@ struct SearchMoreView: View {
                 ContentUnavailableView("没有找到结果", systemImage: "magnifyingglass", description: Text("换个关键词试试"))
             }
         }
-        .navigationTitle(route.category.title)
+        .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .chevronBackButton()
         .refreshable { await app.refreshSearchIndex(showError: true) }
@@ -490,7 +490,7 @@ struct SearchThreadDetailView: View {
                 ContentUnavailableView("没有找到相关聊天记录", systemImage: "magnifyingglass", description: Text("换个关键词试试"))
             }
         }
-        .navigationTitle("相关聊天记录")
+        .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .chevronBackButton()
     }

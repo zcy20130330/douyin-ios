@@ -101,6 +101,7 @@ struct SearchMessageThread: Identifiable {
     }
 }
 
+@MainActor
 struct SearchResults {
     let query: String
     let friends: [FriendItem]

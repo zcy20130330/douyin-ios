@@ -453,9 +453,8 @@ struct GroupChatInfoView: View {
     }
     private var noticePreview: String {
         guard let first = notices.first else { return "未设置" }
-        let line = first.text.replacingOccurrences(of: "\n", with: " ")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        return line.isEmpty ? "[图片公告]" : line
+        let t = first.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.isEmpty ? "[图片公告]" : t
     }
     private let gridCols = Array(repeating: GridItem(.flexible(), spacing: 6), count: 5)
 
@@ -492,13 +491,13 @@ struct GroupChatInfoView: View {
                             GroupNoticePage(groupId: gid, groupName: groupName,
                                             canPublish: isAdmin, notices: $notices)
                         } label: {
-                            HStack {
+                            HStack(alignment: .firstTextBaseline) {
                                 Text("群公告")
                                 Spacer(minLength: 10)
                                 Text(noticePreview)
                                     .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.85)
+                                    .multilineTextAlignment(.trailing)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
                         }
                         if isAdmin {

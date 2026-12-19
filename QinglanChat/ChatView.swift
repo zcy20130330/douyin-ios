@@ -54,12 +54,19 @@ struct ChatView: View {
         return ua != nil && ua == ub
     }
 
-    /// 群聊中同一发送者连续发言（中间没有别人插话）时不重复显示头像/名字/尾巴
-    private func isContinuation(at index: Int, in list: [ChatMessage]) -> Bool {
-        guard target.isGroup, index > 0 else { return false }
+    /// 群聊中同一发送者连续发言的位置（single/first/middle/last），用于头像、尾巴和贴边圆角
+    private func runPosition(at index: Int, in list: [ChatMessage]) -> BubbleRunPosition {
+        guard target.isGroup, index < list.count else { return .single }
         let cur = list[index]
-        guard !cur.isMine else { return false }
-        return isSameSender(list[index - 1], cur)
+        guard !cur.isMine else { return .single }
+        let prevSame = index > 0 && isSameSender(list[index - 1], cur)
+        let nextSame = index + 1 < list.count && isSameSender(cur, list[index + 1])
+        switch (prevSame, nextSame) {
+        case (false, false): return .single
+        case (false, true): return .first
+        case (true, true): return .middle
+        case (true, false): return .last
+        }
     }
 
     var body: some View {
@@ -111,15 +118,15 @@ struct ChatView: View {
                                     .padding(.top, 60)
                             }
                             ForEach(Array(messages.enumerated()), id: \.element.id) { idx, msg in
-                                let cont = isContinuation(at: idx, in: messages)
+                                let pos = runPosition(at: idx, in: messages)
                                 let compactTop: Bool = {
                                     guard idx > 0 else { return false }
-                                    if cont { return true }
+                                    if pos == .middle || pos == .last { return true }
                                     if target.isGroup && msg.isMine && messages[idx - 1].isMine { return true }
                                     return false
                                 }()
                                 MessageBubble(message: msg, isGroup: target.isGroup, conversationKey: target.key,
-                                              isContinuation: cont) { tapped in
+                                              runPosition: pos) { tapped in
                                     withAnimation(.easeOut(duration: 0.15)) {
                                         actionMessage = tapped
                                     }

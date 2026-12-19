@@ -1,20 +1,43 @@
 import SwiftUI
 import UIKit
 
+enum BubbleRunPosition {
+    case single, first, middle, last
+}
+
 struct MessageBubble: View {
     let message: ChatMessage
     let isGroup: Bool
     let conversationKey: ConversationKey
-    var isContinuation: Bool = false
+    var runPosition: BubbleRunPosition = .single
     let onLongPress: (ChatMessage) -> Void
     @EnvironmentObject var app: AppState
 
+    private var isIncomingGroup: Bool { !message.isMine && isGroup }
+
+    private var isRunStart: Bool {
+        guard isIncomingGroup else { return true }
+        return runPosition == .single || runPosition == .first
+    }
+
     private var hasAvatarSlot: Bool {
-        !message.isMine && isGroup && !isContinuation
+        isIncomingGroup && isRunStart
     }
 
     private var showsTail: Bool {
-        !(isContinuation && !message.isMine)
+        guard isIncomingGroup else { return true }
+        return runPosition == .single || runPosition == .last
+    }
+
+    /// 四个角半径（顺序：左上、左下、右上、右下；贴合侧更小，外侧更大）
+    private var bubbleRadii: (tl: CGFloat, bl: CGFloat, tr: CGFloat, br: CGFloat) {
+        guard isIncomingGroup else { return (18, 18, 18, 18) }
+        switch runPosition {
+        case .single: return (18, 18, 18, 18)
+        case .first:  return (18, 6, 18, 6)
+        case .middle: return (6, 6, 6, 6)
+        case .last:   return (6, 1, 6, 18)
+        }
     }
 
     private var reaction: String? {
@@ -29,11 +52,11 @@ struct MessageBubble: View {
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             if message.isMine { Spacer(minLength: 46) }
-            if !message.isMine && isGroup {
-                if isContinuation {
-                    Color.clear.frame(width: 36, height: 1)
-                } else {
+            if isIncomingGroup {
+                if isRunStart {
                     AvatarView(urlString: message.sender?.avatar, size: 36)
+                } else {
+                    Color.clear.frame(width: 36, height: 1)
                 }
             }
             VStack(alignment: message.isMine ? .trailing : .leading, spacing: 3) {
@@ -236,7 +259,11 @@ struct MessageBubble: View {
     }
 
     private var bubbleBackground: some View {
-        ChatBubbleShape(isMine: message.isMine, showTail: showsTail)
+        let radii = bubbleRadii
+        return ChatBubbleShape(isMine: message.isMine,
+                               topLeading: radii.tl, bottomLeading: radii.bl,
+                               topTrailing: radii.tr, bottomTrailing: radii.br,
+                               showTail: showsTail)
             .fill(bubbleFill)
             .shadow(color: Color.black.opacity(0.05), radius: 1, x: 0, y: 1)
     }
@@ -263,36 +290,51 @@ struct MessageBubble: View {
     }
 }
 
-/// 带小尾巴的气泡形状（尾巴与气泡一体，不会出现断开的三角）
+/// 气泡形状：支持四角独立圆角（continuous 平滑过渡）与一体小尾巴
 struct ChatBubbleShape: Shape {
     let isMine: Bool
+    var topLeading: CGFloat = 18
+    var bottomLeading: CGFloat = 18
+    var topTrailing: CGFloat = 18
+    var bottomTrailing: CGFloat = 18
     var showTail: Bool = true
 
     func path(in rect: CGRect) -> Path {
         let tw: CGFloat = 6      // 尾巴宽度
-        let r: CGFloat = 18      // 圆角
-        let W = rect.width
-        let H = rect.height
-        if !showTail {
-            let body = CGRect(x: isMine ? rect.minX : rect.minX + tw, y: rect.minY,
-                              width: rect.width - tw, height: rect.height)
-            return Path(roundedRect: body, cornerRadius: r, style: .continuous)
+        let H = rect.maxY
+        let bodyRect = CGRect(x: isMine ? rect.minX : rect.minX + tw,
+                              y: rect.minY,
+                              width: rect.width - tw,
+                              height: rect.height)
+        // 有尾巴的一侧底角约为 1px，方便与尾巴自然衔接
+        let effBL = (showTail && !isMine) ? min(bottomLeading, 1) : bottomLeading
+        let effBR = (showTail && isMine) ? min(bottomTrailing, 1) : bottomTrailing
+        var p = UnevenRoundedRectangle(topLeadingRadius: topLeading,
+                                       bottomLeadingRadius: effBL,
+                                       bottomTrailingRadius: effBR,
+                                       topTrailingRadius: topTrailing,
+                                       style: .continuous).path(in: bodyRect)
+        guard showTail else { return p }
+
+        var tail = Path()
+        if isMine {
+            let bx = bodyRect.maxX
+            tail.move(to: CGPoint(x: bx, y: H - 14))
+            tail.addQuadCurve(to: CGPoint(x: rect.maxX, y: H),
+                              control: CGPoint(x: bx + 1.2, y: H - 3))
+            tail.addQuadCurve(to: CGPoint(x: bx - 12, y: H),
+                              control: CGPoint(x: bx - 3, y: H))
+            tail.closeSubpath()
+        } else {
+            let bx = bodyRect.minX
+            tail.move(to: CGPoint(x: bx + 12, y: H))
+            tail.addQuadCurve(to: CGPoint(x: rect.minX, y: H),
+                              control: CGPoint(x: bx + 3, y: H))
+            tail.addQuadCurve(to: CGPoint(x: bx, y: H - 14),
+                              control: CGPoint(x: bx - 1.2, y: H - 3))
+            tail.closeSubpath()
         }
-        func P(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-            CGPoint(x: isMine ? rect.maxX - x : rect.minX + x, y: rect.minY + y)
-        }
-        var p = Path()
-        p.move(to: P(tw + r, 0))
-        p.addLine(to: P(W - r, 0))
-        p.addQuadCurve(to: P(W, r), control: P(W, 0))
-        p.addLine(to: P(W, H - r))
-        p.addQuadCurve(to: P(W - r, H), control: P(W, H))
-        p.addLine(to: P(tw + 12, H))
-        p.addQuadCurve(to: P(0, H), control: P(tw + 3, H))
-        p.addQuadCurve(to: P(tw, H - 14), control: P(tw - 1.2, H - 3))
-        p.addLine(to: P(tw, r))
-        p.addQuadCurve(to: P(tw + r, 0), control: P(tw, 0))
-        p.closeSubpath()
+        p.addPath(tail)
         return p
     }
 }

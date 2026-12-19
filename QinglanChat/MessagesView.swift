@@ -5,18 +5,18 @@ struct MessagesView: View {
     @State private var showFileTransfer = false
     @State private var showScanner = false
     @State private var showProfile = false
+    @State private var path: [ChatTarget] = []
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             VStack(spacing: 0) {
                 header
-                Divider()
                 if let err = app.bannerError {
                     errorBanner(err)
                 }
                 content
             }
-            .background(Theme.bg)
+            .background(Color(.systemBackground))
             .navigationTitle("消息")
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: ChatTarget.self) { target in
@@ -112,15 +112,21 @@ struct MessagesView: View {
                 .listRowSeparator(.hidden)
             }
             ForEach(app.conversations) { conv in
-                NavigationLink(value: app.target(for: conv.key)) {
+                Button {
+                    path.append(app.target(for: conv.key))
+                } label: {
                     ConversationRow(conv: conv)
                 }
-                .listRowBackground(Color(.secondarySystemGroupedBackground))
+                .buttonStyle(.plain)
+                .listRowSeparator(.hidden)
+                .listRowInsets(EdgeInsets(top: 9, leading: 18, bottom: 9, trailing: 16))
+                .listRowBackground(Color(.systemBackground))
             }
         }
         .listStyle(.plain)
+        .environment(\.defaultMinListRowHeight, 0)
         .scrollContentBackground(.hidden)
-        .background(Theme.bg)
+        .background(Color(.systemBackground))
         .refreshable { await app.refreshAll() }
         .overlay {
             if app.conversations.isEmpty && !app.loading {

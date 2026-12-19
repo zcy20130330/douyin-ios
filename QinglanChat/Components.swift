@@ -43,24 +43,17 @@ struct ConversationRow: View {
     let conv: Conversation
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 13) {
             AvatarView(urlString: conv.avatar, size: 50, isGroup: conv.isGroup)
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(conv.title)
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.system(size: 17, weight: .medium))
+                        .foregroundStyle(.primary)
                         .lineLimit(1)
-                    if conv.isGroup {
-                        Text("群")
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
-                    }
-                    Spacer(minLength: 4)
+                    Spacer(minLength: 6)
                     Text(TimeFmt.relative(conv.time))
-                        .font(.caption)
+                        .font(.system(size: 12.5))
                         .foregroundStyle(.secondary)
                 }
                 Text(conv.preview)
@@ -69,6 +62,7 @@ struct ConversationRow: View {
                     .lineLimit(1)
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 0)
+        .contentShape(Rectangle())
     }
 }

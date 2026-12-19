@@ -48,11 +48,27 @@ struct ChatView: View {
         !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !sending
     }
 
+    private func isSameSender(_ a: ChatMessage, _ b: ChatMessage) -> Bool {
+        if a.isMine != b.isMine { return false }
+        if a.isMine { return true }
+        let ua = a.sender?.userId ?? a.userId
+        let ub = b.sender?.userId ?? b.userId
+        return ua != nil && ua == ub
+    }
+
+    /// 群聊中同一发送者连续发言（中间没有别人插话）时不重复显示头像/名字/尾巴
+    private func isContinuation(at index: Int, in list: [ChatMessage]) -> Bool {
+        guard target.isGroup, index > 0 else { return false }
+        let cur = list[index]
+        guard !cur.isMine else { return false }
+        return isSameSender(list[index - 1], cur)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(spacing: 10) {
+                    LazyVStack(spacing: 0) {
                         if app.messagesByConversation[target.key] == nil {
                             if let err = app.bannerError {
                                 VStack(spacing: 8) {
@@ -96,13 +112,22 @@ struct ChatView: View {
                                     .foregroundStyle(.secondary)
                                     .padding(.top, 60)
                             }
-                            ForEach(messages) { msg in
-                                MessageBubble(message: msg, isGroup: target.isGroup, conversationKey: target.key) { tapped in
+                            ForEach(Array(messages.enumerated()), id: \.element.id) { idx, msg in
+                                let cont = isContinuation(at: idx, in: messages)
+                                let compactTop: Bool = {
+                                    guard idx > 0 else { return false }
+                                    if cont { return true }
+                                    if target.isGroup && msg.isMine && messages[idx - 1].isMine { return true }
+                                    return false
+                                }()
+                                MessageBubble(message: msg, isGroup: target.isGroup, conversationKey: target.key,
+                                              isContinuation: cont) { tapped in
                                     withAnimation(.easeOut(duration: 0.15)) {
                                         actionMessage = tapped
                                     }
                                 }
                                 .id(msg.id)
+                                .padding(.top, idx == 0 ? 0 : (compactTop ? 3 : 10))
                             }
                         }
                     }

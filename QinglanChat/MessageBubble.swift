@@ -5,11 +5,16 @@ struct MessageBubble: View {
     let message: ChatMessage
     let isGroup: Bool
     let conversationKey: ConversationKey
+    var isContinuation: Bool = false
     let onLongPress: (ChatMessage) -> Void
     @EnvironmentObject var app: AppState
 
     private var hasAvatarSlot: Bool {
-        !message.isMine && isGroup
+        !message.isMine && isGroup && !isContinuation
+    }
+
+    private var showsTail: Bool {
+        !(isContinuation && !message.isMine)
     }
 
     private var reaction: String? {
@@ -24,8 +29,12 @@ struct MessageBubble: View {
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             if message.isMine { Spacer(minLength: 46) }
-            if hasAvatarSlot {
-                AvatarView(urlString: message.sender?.avatar, size: 36)
+            if !message.isMine && isGroup {
+                if isContinuation {
+                    Color.clear.frame(width: 36, height: 1)
+                } else {
+                    AvatarView(urlString: message.sender?.avatar, size: 36)
+                }
             }
             VStack(alignment: message.isMine ? .trailing : .leading, spacing: 3) {
                 if hasAvatarSlot {
@@ -227,7 +236,7 @@ struct MessageBubble: View {
     }
 
     private var bubbleBackground: some View {
-        ChatBubbleShape(isMine: message.isMine)
+        ChatBubbleShape(isMine: message.isMine, showTail: showsTail)
             .fill(bubbleFill)
             .shadow(color: Color.black.opacity(0.05), radius: 1, x: 0, y: 1)
     }
@@ -257,12 +266,18 @@ struct MessageBubble: View {
 /// 带小尾巴的气泡形状（尾巴与气泡一体，不会出现断开的三角）
 struct ChatBubbleShape: Shape {
     let isMine: Bool
+    var showTail: Bool = true
 
     func path(in rect: CGRect) -> Path {
         let tw: CGFloat = 6      // 尾巴宽度
         let r: CGFloat = 18      // 圆角
         let W = rect.width
         let H = rect.height
+        if !showTail {
+            let body = CGRect(x: isMine ? rect.minX : rect.minX + tw, y: rect.minY,
+                              width: rect.width - tw, height: rect.height)
+            return Path(roundedRect: body, cornerRadius: r, style: .continuous)
+        }
         func P(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
             CGPoint(x: isMine ? rect.maxX - x : rect.minX + x, y: rect.minY + y)
         }

@@ -577,7 +577,7 @@ final class AppState: ObservableObject {
         groups = [
             GroupItem(groupId: 612812383, groupName: "鼬子树", remark: nil, avatar: groupAvatar(612812383),
                       memberCount: 7, maxMemberCount: 500,
-                      lastMessageAt: now - 120, lastSeq: 1068, lastText: "晚上好呀，今天有人一起玩吗？",
+                      lastMessageAt: now - 90, lastSeq: 1070, lastText: "今晚八点集合～",
                       lastSenderName: "晚风", lastFromSelf: false),
             GroupItem(groupId: 1132032298, groupName: "止戈垣我的世界大群", remark: nil, avatar: groupAvatar(1132032298),
                       memberCount: 386, maxMemberCount: 500,
@@ -599,7 +599,7 @@ final class AppState: ObservableObject {
 
         friends = [
             FriendItem(userId: 10001, nickname: "晚风", remark: nil, avatar: friendAvatar(193415929),
-                       lastMessageAt: now - 90, lastSeq: 1073, lastText: "好呀，等我上线",
+                       lastMessageAt: now - 90, lastSeq: 1075, lastText: "好呀，等我上线",
                        lastSenderName: "晚风", lastFromSelf: false),
             FriendItem(userId: 10002, nickname: "阿哲", remark: nil, avatar: friendAvatar(473204883),
                        lastMessageAt: now - 3600, lastSeq: 1061, lastText: "明天几点开黑？",
@@ -647,7 +647,9 @@ final class AppState: ObservableObject {
             gm(1065, 10005, "可乐", "[图片]", 1100),
             gm(1066, 10008, "松饼", "欢迎进群的新朋友～", 700),
             gm(1067, 10003, "星野", "群文件里有整合包，记得看一下", 400),
-            gm(1068, 10001, "晚风", "晚上好呀，今天有人一起玩吗？", 120)
+            gm(1068, 10003, "星野", "缺模组的话群里也上传了", 340),
+            gm(1069, 10001, "晚风", "晚上好呀，今天有人一起玩吗？", 120),
+            gm(1070, 10001, "晚风", "今晚八点集合～", 90)
         ]
         messagesByConversation[.group(gid)] = groupMsgs
         hasMoreOlder[.group(gid)] = true
@@ -660,11 +662,11 @@ final class AppState: ObservableObject {
                                time: now - ago, text: text, isSelf: mine, peerId: fid)
         }
         let friendMsgs: [ChatMessage] = [
-            fm(1069, fid, "晚风", "在吗？", 600),
-            fm(1070, meId, "可乐味の雷碧", "在的，怎么了", 520, mine: true),
-            fm(1071, fid, "晚风", "晚上一起玩吗，我新做了个建筑", 430),
-            fm(1072, meId, "可乐味の雷碧", "好啊，我上线看看", 300, mine: true),
-            fm(1073, fid, "晚风", "好呀，等我上线", 90)
+            fm(1071, fid, "晚风", "在吗？", 600),
+            fm(1072, meId, "可乐味の雷碧", "在的，怎么了", 520, mine: true),
+            fm(1073, fid, "晚风", "晚上一起玩吗，我新做了个建筑", 430),
+            fm(1074, meId, "可乐味の雷碧", "好啊，我上线看看", 300, mine: true),
+            fm(1075, fid, "晚风", "好呀，等我上线", 90)
         ]
         messagesByConversation[.friend(fid)] = friendMsgs
         hasMoreOlder[.friend(fid)] = false

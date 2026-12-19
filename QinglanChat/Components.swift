@@ -1,5 +1,33 @@
 import SwiftUI
 
+/// 统一的左上角返回按钮：只显示返回箭头，不显示上一页标题文字
+struct ChevronBackButton: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        Button {
+            dismiss()
+        } label: {
+            Image(systemName: "chevron.left")
+                .font(.system(size: 17, weight: .semibold))
+        }
+        .accessibilityLabel("返回")
+    }
+}
+
+extension View {
+    /// 隐藏系统返回文字，统一替换为左上角纯箭头返回按钮
+    func chevronBackButton() -> some View {
+        self
+            .navigationBarBackButtonHidden(true)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    ChevronBackButton()
+                }
+            }
+    }
+}
+
 struct AvatarView: View {
     let urlString: String?
     var size: CGFloat = 46

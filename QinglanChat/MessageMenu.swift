@@ -144,7 +144,6 @@ struct MessageInfoSheet: View {
     let targetTitle: String
     let targetIsGroup: Bool
     let isStarred: Bool
-    @Environment(\.dismiss) private var dismiss
 
     private static let fullFmt: DateFormatter = {
         let f = DateFormatter()
@@ -207,11 +206,7 @@ struct MessageInfoSheet: View {
             }
             .navigationTitle("消息信息")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }
-                }
-            }
+            .chevronBackButton()
         }
     }
 

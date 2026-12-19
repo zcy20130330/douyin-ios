@@ -104,11 +104,7 @@ struct ProfileView: View {
             }
             .navigationTitle("个人主页")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }
-                }
-            }
+            .chevronBackButton()
         }
     }
 
@@ -158,7 +154,6 @@ struct ConversationInfoSheet: View {
 /// 好友管理页（沿用原有只读资料）
 struct FriendInfoSheet: View {
     let target: ChatTarget
-    @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var app: AppState
     @State private var copyTip: String?
 
@@ -210,11 +205,7 @@ struct FriendInfoSheet: View {
             .listStyle(.insetGrouped)
             .navigationTitle("好友管理")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }
-                }
-            }
+            .chevronBackButton()
         }
     }
 }
@@ -363,11 +354,7 @@ struct FileTransferSheet: View {
             }
             .navigationTitle("传文件")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") { dismiss() }
-                }
-            }
+            .chevronBackButton()
             .fileImporter(isPresented: $showPicker, allowedContentTypes: [.item], allowsMultipleSelection: false) { result in
                 switch result {
                 case .success(let urls):
@@ -606,11 +593,7 @@ struct GroupChatInfoView: View {
             .listStyle(.insetGrouped)
             .navigationTitle("聊天信息")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }
-                }
-            }
+            .chevronBackButton()
             .task {
                 await loadMembers()
                 await loadNotices()
@@ -877,6 +860,7 @@ struct GroupMemberListPage: View {
         .listStyle(.insetGrouped)
         .navigationTitle("群成员")
         .navigationBarTitleDisplayMode(.inline)
+        .chevronBackButton()
     }
 }
 
@@ -966,6 +950,7 @@ struct GroupAdminPage: View {
         .listStyle(.insetGrouped)
         .navigationTitle("群管理")
         .navigationBarTitleDisplayMode(.inline)
+        .chevronBackButton()
         .task { await loadInfo() }
         .sheet(item: $selectedMember) { member in
             GroupMemberActionSheet(groupId: groupId, groupName: groupName,
@@ -1159,11 +1144,7 @@ struct GroupMemberActionSheet: View {
             .listStyle(.insetGrouped)
             .navigationTitle("成员管理")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") { dismiss() }
-                }
-            }
+            .chevronBackButton()
             .confirmationDialog("移出群聊", isPresented: $confirmKick, titleVisibility: .visible) {
                 Button("移出 \(current.displayName)", role: .destructive) { kick() }
                 Button("取消", role: .cancel) {}
@@ -1328,10 +1309,8 @@ struct GroupMemberRemoveSheet: View {
             .listStyle(.insetGrouped)
             .navigationTitle("移除成员")
             .navigationBarTitleDisplayMode(.inline)
+            .chevronBackButton()
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }
-                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(selected.isEmpty ? "移出" : "移出(\(selected.count))") {
                         confirming = true
@@ -1401,7 +1380,6 @@ struct GroupInviteSheet: View {
     let groupId: Int64
     let groupName: String
     let avatar: String?
-    @Environment(\.dismiss) private var dismiss
     @State private var copied = false
 
     private var shareText: String {
@@ -1437,11 +1415,7 @@ struct GroupInviteSheet: View {
             }
             .navigationTitle("邀请好友")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") { dismiss() }
-                }
-            }
+            .chevronBackButton()
         }
     }
 }
@@ -1475,6 +1449,7 @@ struct GroupCardEditPage: View {
         }
         .navigationTitle("我在本群的昵称")
         .navigationBarTitleDisplayMode(.inline)
+        .chevronBackButton()
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 if saving {
@@ -1558,6 +1533,7 @@ struct ChatHistorySearchPage: View {
         .listStyle(.plain)
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
+        .chevronBackButton()
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索聊天记录")
         .overlay {
             if results.isEmpty {
@@ -1569,7 +1545,6 @@ struct ChatHistorySearchPage: View {
 
 struct GroupAlbumSheet: View {
     let conversationKey: ConversationKey
-    @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var app: AppState
 
     private struct Photo: Identifiable {
@@ -1619,11 +1594,7 @@ struct GroupAlbumSheet: View {
             }
             .navigationTitle("相册")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") { dismiss() }
-                }
-            }
+            .chevronBackButton()
         }
     }
 
@@ -1664,6 +1635,7 @@ struct GroupRemarkEditPage: View {
         }
         .navigationTitle("群备注")
         .navigationBarTitleDisplayMode(.inline)
+        .chevronBackButton()
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button("保存") {
@@ -1700,6 +1672,7 @@ struct GroupNameEditPage: View {
         }
         .navigationTitle("群名称")
         .navigationBarTitleDisplayMode(.inline)
+        .chevronBackButton()
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 if saving {
@@ -1788,6 +1761,7 @@ struct GroupNoticePage: View {
         .listStyle(.insetGrouped)
         .navigationTitle("群公告")
         .navigationBarTitleDisplayMode(.inline)
+        .chevronBackButton()
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 if canPublish {
@@ -1825,11 +1799,8 @@ struct GroupNoticePage: View {
                 }
                 .navigationTitle("发布群公告")
                 .navigationBarTitleDisplayMode(.inline)
+                .chevronBackButton()
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("取消") { composing = false }
-                            .disabled(sending)
-                    }
                     ToolbarItem(placement: .confirmationAction) {
                         Button("发布") { publish() }
                             .disabled(sending || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -1928,7 +1899,6 @@ struct GroupEssenceSheet: View {
     let groupName: String
     let canManage: Bool
     let myId: Int64?
-    @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var app: AppState
     @State private var items: [EssenceMessageItem] = []
     @State private var loading = false
@@ -2014,11 +1984,7 @@ struct GroupEssenceSheet: View {
             .listStyle(.insetGrouped)
             .navigationTitle("精华消息")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") { dismiss() }
-                }
-            }
+            .chevronBackButton()
             .task { await load() }
             .refreshable { await load() }
             .alert("操作失败", isPresented: Binding(

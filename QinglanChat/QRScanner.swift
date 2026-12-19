@@ -120,12 +120,13 @@ struct QRScannerScreen: View {
                 VStack {
                     HStack {
                         Button { dismiss() } label: {
-                            Image(systemName: "xmark")
+                            Image(systemName: "chevron.left")
                                 .font(.title3.weight(.semibold))
                                 .foregroundStyle(.white)
                                 .frame(width: 42, height: 42)
                                 .background(Color.black.opacity(0.45), in: Circle())
                         }
+                        .accessibilityLabel("返回")
                         Spacer()
                     }
                     .padding(.horizontal, 20)

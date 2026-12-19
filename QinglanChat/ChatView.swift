@@ -5,7 +5,6 @@ import UniformTypeIdentifiers
 struct ChatView: View {
     let target: ChatTarget
     @EnvironmentObject var app: AppState
-    @Environment(\.dismiss) private var dismiss
     @State private var input = ""
     @State private var sending = false
     @State private var uploading = false
@@ -177,21 +176,8 @@ struct ChatView: View {
         .toolbar(.hidden, for: .tabBar)
         .navigationTitle(displayTitle)
         .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden(isPreviewMode)
+        .chevronBackButton()
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                if isPreviewMode {
-                    Button {
-                        dismiss()
-                    } label: {
-                        HStack(spacing: 3) {
-                            Image(systemName: "chevron.left")
-                                .font(.system(size: 17, weight: .semibold))
-                            Text("消息")
-                        }
-                    }
-                }
-            }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button {

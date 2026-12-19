@@ -57,6 +57,7 @@ struct PreviewRootView: View {
     @State private var chatTarget: ChatTarget?
     @State private var previewMembers: [MemberItem] = ConversationInfoSheet.demoMembers
     @State private var previewNotices: [GroupNoticeItem] = []
+    @State private var previewSearchThread: SearchMessageThread?
 
     var body: some View {
         Group {
@@ -65,6 +66,26 @@ struct PreviewRootView: View {
                 RootView(initialTab: .contacts)
             case "search":
                 RootView(initialTab: .search)
+            case "search-more-contacts":
+                NavigationStack {
+                    SearchMoreView(route: SearchMoreRoute(category: .contacts, query: "a"))
+                }
+            case "search-more-groups":
+                NavigationStack {
+                    SearchMoreView(route: SearchMoreRoute(category: .groups, query: "a"))
+                }
+            case "search-more-messages":
+                NavigationStack {
+                    SearchMoreView(route: SearchMoreRoute(category: .messages, query: "a"))
+                }
+            case "search-thread-detail":
+                if let thread = previewSearchThread {
+                    NavigationStack {
+                        SearchThreadDetailView(route: SearchThreadRoute(target: thread.target, messages: thread.messages, query: "晚"))
+                    }
+                } else {
+                    ProgressView("加载聊天记录…")
+                }
             case "settings", "profile":
                 ProfileView()
             case "astrabot-config":
@@ -121,9 +142,13 @@ struct PreviewRootView: View {
             }
         }
         .task {
-            let needBootstrap = ["chat-group", "chat-friend", "chat-menu", "chat-menu-group", "chat-menu-member", "chat-menu-admin", "group-manage", "friend-manage", "group-notice", "group-essence", "group-admin", "settings", "profile", "transfer-file", "astrabot-config", "astrabot-plugins"].contains(page)
+            let needBootstrap = ["chat-group", "chat-friend", "chat-menu", "chat-menu-group", "chat-menu-member", "chat-menu-admin", "group-manage", "friend-manage", "group-notice", "group-essence", "group-admin", "settings", "profile", "transfer-file", "astrabot-config", "astrabot-plugins", "search-more-contacts", "search-more-groups", "search-more-messages", "search-thread-detail"].contains(page)
             if !needBootstrap { return }
             await app.bootstrap()
+            if page == "search-thread-detail", previewSearchThread == nil {
+                let results = SearchResults(app: app, query: "晚")
+                previewSearchThread = results.threads.first
+            }
             let needTarget = ["chat-group", "chat-friend", "chat-menu", "chat-menu-group", "chat-menu-member", "chat-menu-admin", "group-manage", "friend-manage"].contains(page)
             guard needTarget else { return }
             if chatTarget == nil {

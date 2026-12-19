@@ -82,6 +82,17 @@ struct SearchMoreRoute: Hashable {
     let query: String
 }
 
+struct SearchThreadRoute: Hashable {
+    let target: ChatTarget
+    let messages: [ChatMessage]
+    let query: String
+}
+
+enum SearchHeaderStyle {
+    /// 分组标题与“更多”统一使用的深一点的次要文字色，提升可读性
+    static let color = Color(.label).opacity(0.68)
+}
+
 struct SearchGroupHit: Identifiable {
     let group: GroupItem
     let memberNames: [String]
@@ -228,7 +239,7 @@ struct SearchView: View {
                         if !results.threads.isEmpty {
                             Section {
                                 ForEach(results.threads) { thread in
-                                    NavigationLink(value: thread.target) {
+                                    NavigationLink(value: SearchThreadRoute(target: thread.target, messages: thread.messages, query: results.query)) {
                                         SearchThreadRow(thread: thread, query: results.query)
                                     }
                                 }
@@ -246,6 +257,9 @@ struct SearchView: View {
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索聊天记录、用户和群")
             .navigationDestination(for: SearchMoreRoute.self) { route in
                 SearchMoreView(route: route)
+            }
+            .navigationDestination(for: SearchThreadRoute.self) { route in
+                SearchThreadDetailView(route: route)
             }
             .navigationDestination(for: ChatTarget.self) { target in
                 ChatView(target: target)
@@ -285,12 +299,14 @@ struct SearchSectionHeader: View {
         HStack(alignment: .firstTextBaseline) {
             Text(verbatim: category.title)
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(SearchHeaderStyle.color)
             Spacer(minLength: 8)
             NavigationLink(value: SearchMoreRoute(category: category, query: query)) {
                 Text("更多")
                     .font(.footnote)
+                    .foregroundStyle(SearchHeaderStyle.color)
             }
+            .buttonStyle(.plain)
             .accessibilityLabel("更多\(category.title)")
         }
         .textCase(nil)
@@ -381,34 +397,50 @@ struct SearchThreadRow: View {
 struct SearchMoreView: View {
     @EnvironmentObject var app: AppState
     let route: SearchMoreRoute
+    @State private var query: String
+
+    init(route: SearchMoreRoute) {
+        self.route = route
+        _query = State(initialValue: route.query)
+    }
 
     var body: some View {
-        let results = SearchResults(app: app, query: route.query)
+        let results = SearchResults(app: app, query: query)
         List {
-            switch route.category {
-            case .contacts:
-                ForEach(results.friends) { f in
-                    NavigationLink(value: app.target(for: .friend(f.userId))) {
-                        SearchContactRow(friend: f, query: results.query)
+            Section {
+                switch route.category {
+                case .contacts:
+                    ForEach(results.friends) { f in
+                        NavigationLink(value: app.target(for: .friend(f.userId))) {
+                            SearchContactRow(friend: f, query: results.query)
+                        }
+                    }
+                case .groups:
+                    ForEach(results.groups) { hit in
+                        NavigationLink(value: app.target(for: .group(hit.group.groupId))) {
+                            SearchGroupHitRow(hit: hit, query: results.query)
+                        }
+                    }
+                case .messages:
+                    ForEach(results.threads) { thread in
+                        NavigationLink(value: SearchThreadRoute(target: thread.target, messages: thread.messages, query: results.query)) {
+                            SearchThreadRow(thread: thread, query: results.query)
+                        }
                     }
                 }
-            case .groups:
-                ForEach(results.groups) { hit in
-                    NavigationLink(value: app.target(for: .group(hit.group.groupId))) {
-                        SearchGroupHitRow(hit: hit, query: results.query)
-                    }
-                }
-            case .messages:
-                ForEach(results.threads) { thread in
-                    NavigationLink(value: thread.target) {
-                        SearchThreadRow(thread: thread, query: results.query)
-                    }
-                }
+            } header: {
+                Text(verbatim: route.category.title)
+                    .font(.footnote)
+                    .foregroundStyle(SearchHeaderStyle.color)
+                    .textCase(nil)
             }
         }
         .listStyle(.insetGrouped)
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索")
         .overlay {
-            if isEmpty(results) {
+            if results.query.isEmpty {
+                ContentUnavailableView("搜索", systemImage: "magnifyingglass", description: Text("输入关键词开始搜索"))
+            } else if isEmpty(results) {
                 ContentUnavailableView("没有找到结果", systemImage: "magnifyingglass", description: Text("换个关键词试试"))
             }
         }
@@ -423,6 +455,99 @@ struct SearchMoreView: View {
         case .contacts: return results.friends.isEmpty
         case .groups: return results.groups.isEmpty
         case .messages: return results.threads.isEmpty
+        }
+    }
+}
+
+// MARK: - 相关聊天记录页
+
+struct SearchThreadDetailView: View {
+    let route: SearchThreadRoute
+
+    var body: some View {
+        List {
+            Section {
+                NavigationLink(value: route.target) {
+                    SearchThreadDetailHeader(target: route.target, query: route.query)
+                }
+            }
+
+            Section {
+                ForEach(route.messages) { msg in
+                    NavigationLink(value: route.target) {
+                        SearchMessageHitRow(message: msg, fallbackAvatar: route.target.avatar, query: route.query)
+                    }
+                }
+            } header: {
+                Text("相关聊天记录")
+                    .font(.footnote)
+                    .foregroundStyle(SearchHeaderStyle.color)
+            }
+        }
+        .listStyle(.insetGrouped)
+        .overlay {
+            if route.messages.isEmpty {
+                ContentUnavailableView("没有找到相关聊天记录", systemImage: "magnifyingglass", description: Text("换个关键词试试"))
+            }
+        }
+        .navigationTitle("相关聊天记录")
+        .navigationBarTitleDisplayMode(.inline)
+        .chevronBackButton()
+    }
+}
+
+struct SearchThreadDetailHeader: View {
+    let target: ChatTarget
+    let query: String
+    @EnvironmentObject private var app: AppState
+
+    private var memberCount: Int? {
+        guard case .group(let gid) = target.key else { return nil }
+        return app.groups.first(where: { $0.groupId == gid })?.memberCount
+    }
+
+    private var titleText: Text {
+        let base = searchHighlightedText(target.title, query: query)
+        if let n = memberCount {
+            return base + Text(verbatim: "(\(n)人)").foregroundColor(.secondary)
+        }
+        return base
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            AvatarView(urlString: target.avatar, size: 44, isGroup: target.isGroup)
+            titleText
+                .font(.body)
+                .lineLimit(1)
+            Spacer(minLength: 0)
+        }
+    }
+}
+
+struct SearchMessageHitRow: View {
+    let message: ChatMessage
+    let fallbackAvatar: String?
+    let query: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            AvatarView(urlString: message.sender?.avatar ?? fallbackAvatar, size: 40)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(verbatim: message.sender?.displayName ?? "未知")
+                        .font(.body)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    Text(TimeFmt.chat(message.time))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                searchHighlightedText(message.displayText, query: query, base: .secondary)
+                    .font(.subheadline)
+                    .lineLimit(2)
+            }
         }
     }
 }

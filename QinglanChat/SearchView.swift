@@ -1,4 +1,20 @@
 import SwiftUI
+import UIKit
+
+private enum WindowChrome {
+    static func setBackground(_ color: UIColor) {
+        let apply: () -> Void = {
+            for scene in UIApplication.shared.connectedScenes {
+                guard let ws = scene as? UIWindowScene else { continue }
+                for window in ws.windows {
+                    window.backgroundColor = color
+                    window.rootViewController?.view.backgroundColor = color
+                }
+            }
+        }
+        if Thread.isMainThread { apply() } else { DispatchQueue.main.async(execute: apply) }
+    }
+}
 
 struct SearchView: View {
     @EnvironmentObject var app: AppState
@@ -105,6 +121,8 @@ struct SearchView: View {
             }
         }
         .background(Theme.bg.ignoresSafeArea(.all))
+        .onAppear { WindowChrome.setBackground(.systemGroupedBackground) }
+        .onDisappear { WindowChrome.setBackground(.systemBackground) }
     }
 }
 

@@ -33,24 +33,32 @@ struct MessagesView: View {
             Button {
                 showProfile = true
             } label: {
-                AvatarView(urlString: app.me?.avatar, size: 42)
+                HStack(spacing: 10) {
+                    AvatarView(urlString: app.me?.avatar, size: 38)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(app.me?.nickname?.isEmpty == false ? (app.me?.nickname ?? "我") : "青岚聊天")
+                            .font(.system(size: 17, weight: .semibold))
+                            .lineLimit(1)
+                        HStack(spacing: 5) {
+                            Circle()
+                                .fill(app.socketConnected ? Color.green : Color.orange)
+                                .frame(width: 7, height: 7)
+                            Text(statusText)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .foregroundStyle(.primary)
+                }
+                .padding(.leading, 5)
+                .padding(.trailing, 14)
+                .padding(.vertical, 5)
+                .contentShape(Capsule())
+                .qlGlass(in: Capsule())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("个人主页与设置")
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(app.me?.nickname?.isEmpty == false ? (app.me?.nickname ?? "我") : "青岚聊天")
-                    .font(.system(size: 17, weight: .semibold))
-                    .lineLimit(1)
-                HStack(spacing: 5) {
-                    Circle()
-                        .fill(app.socketConnected ? Color.green : Color.orange)
-                        .frame(width: 7, height: 7)
-                    Text(statusText)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-            }
 
             Spacer(minLength: 8)
 
@@ -67,10 +75,11 @@ struct MessagesView: View {
                 }
             } label: {
                 Image(systemName: "plus")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(Theme.brand)
-                    .frame(width: 40, height: 40)
-                    .background(Color(.secondarySystemBackground), in: Circle())
+                    .frame(width: 42, height: 42)
+                    .contentShape(Circle())
+                    .qlGlass(in: Circle())
             }
             .accessibilityLabel("更多操作")
         }

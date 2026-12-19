@@ -949,8 +949,6 @@ struct GroupAdminPage: View {
                 }
             } header: {
                 Text("成员管理")
-            } footer: {
-                Text("点击成员可禁言、设置管理员/头衔或移出群聊；左滑可快速移出。")
             }
         }
         .listStyle(.insetGrouped)
@@ -1129,8 +1127,6 @@ struct GroupMemberActionSheet: View {
                         .disabled(busyAction != nil || titleDraft.trimmingCharacters(in: .whitespacesAndNewlines) == (current.title ?? ""))
                     } header: {
                         Text("群头衔")
-                    } footer: {
-                        Text("仅群主可以修改成员头衔。")
                     }
                 }
 
@@ -1229,7 +1225,7 @@ struct GroupMemberActionSheet: View {
     }
 
     private func saveTitle() {
-        guard busyAction == nil else { return }
+        guard isOwner, busyAction == nil else { return }
         let t = titleDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         busyAction = "正在保存头衔…"
         Task { @MainActor in

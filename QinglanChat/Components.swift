@@ -28,6 +28,21 @@ extension View {
     }
 }
 
+extension View {
+    /// iOS 26 原生液态玻璃；旧系统回退到半透明材质
+    @ViewBuilder
+    func qlGlass<S: Shape>(in shape: S) -> some View {
+        if #available(iOS 26.0, *) {
+            self.glassEffect(.regular.interactive(), in: shape)
+        } else {
+            self
+                .background(.ultraThinMaterial, in: shape)
+                .overlay(shape.stroke(Color.white.opacity(0.55), lineWidth: 0.8))
+                .shadow(color: Color.black.opacity(0.08), radius: 10, x: 0, y: 4)
+        }
+    }
+}
+
 struct AvatarView: View {
     let urlString: String?
     var size: CGFloat = 46

@@ -70,7 +70,8 @@ struct MessageBubble: View {
                 .layoutPriority(1)
             metaView(meta)
         }
-        .padding(.horizontal, 12)
+        .padding(.leading, message.isMine ? 12 : 18)
+        .padding(.trailing, message.isMine ? 18 : 12)
         .padding(.vertical, 8)
         .background(bubbleBackground)
         .frame(maxWidth: 288, alignment: message.isMine ? .trailing : .leading)
@@ -81,7 +82,7 @@ struct MessageBubble: View {
             Text(TimeFmt.chat(message.time))
                 .font(.system(size: 10.5))
             if message.isMine {
-                HStack(spacing: -3.5) {
+                HStack(spacing: -1.5) {
                     Image(systemName: "checkmark")
                     Image(systemName: "checkmark")
                 }
@@ -151,9 +152,10 @@ struct MessageBubble: View {
                 }
                 metaView(meta)
             }
-            .padding(.horizontal, 12)
+            .padding(.leading, message.isMine ? 12 : 18)
+            .padding(.trailing, message.isMine ? 18 : 12)
             .padding(.vertical, 10)
-            .frame(minWidth: 196, maxWidth: 288, alignment: .leading)
+            .frame(minWidth: 202, maxWidth: 288, alignment: .leading)
             .background(bubbleBackground)
         }
         .buttonStyle(.plain)
@@ -166,17 +168,9 @@ struct MessageBubble: View {
     }
 
     private var bubbleBackground: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(bubbleFill)
-            BubbleTail()
-                .fill(bubbleFill)
-                .frame(width: 8, height: 9)
-                .scaleEffect(x: message.isMine ? -1 : 1, anchor: .center)
-                .offset(x: message.isMine ? 5 : -5, y: 0)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: message.isMine ? .bottomTrailing : .bottomLeading)
-        }
-        .shadow(color: Color.black.opacity(0.05), radius: 1, x: 0, y: 1)
+        ChatBubbleShape(isMine: message.isMine)
+            .fill(bubbleFill)
+            .shadow(color: Color.black.opacity(0.05), radius: 1, x: 0, y: 1)
     }
 
     private func downloadURL(_ seg: MessageSegment) -> URL? {
@@ -201,15 +195,29 @@ struct MessageBubble: View {
     }
 }
 
-/// 气泡底部的小尾巴
-struct BubbleTail: Shape {
+/// 带小尾巴的气泡形状（尾巴与气泡一体，不会出现断开的三角）
+struct ChatBubbleShape: Shape {
+    let isMine: Bool
+
     func path(in rect: CGRect) -> Path {
+        let tw: CGFloat = 6      // 尾巴宽度
+        let r: CGFloat = 18      // 圆角
+        let W = rect.width
+        let H = rect.height
+        func P(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: isMine ? rect.maxX - x : rect.minX + x, y: rect.minY + y)
+        }
         var p = Path()
-        p.move(to: CGPoint(x: 0, y: 0))
-        p.addQuadCurve(to: CGPoint(x: rect.width, y: rect.height * 0.92),
-                       control: CGPoint(x: rect.width * 0.30, y: rect.height * 0.55))
-        p.addQuadCurve(to: CGPoint(x: 0, y: rect.height),
-                       control: CGPoint(x: rect.width * 0.55, y: rect.height * 1.02))
+        p.move(to: P(tw + r, 0))
+        p.addLine(to: P(W - r, 0))
+        p.addQuadCurve(to: P(W, r), control: P(W, 0))
+        p.addLine(to: P(W, H - r))
+        p.addQuadCurve(to: P(W - r, H), control: P(W, H))
+        p.addLine(to: P(tw + 12, H))
+        p.addQuadCurve(to: P(0, H), control: P(tw + 3, H))
+        p.addQuadCurve(to: P(tw, H - 14), control: P(tw - 1.2, H - 3))
+        p.addLine(to: P(tw, r))
+        p.addQuadCurve(to: P(tw + r, 0), control: P(tw, 0))
         p.closeSubpath()
         return p
     }

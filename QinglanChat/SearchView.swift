@@ -2,7 +2,25 @@ import SwiftUI
 import UIKit
 
 private enum WindowChrome {
+    static func dumpWindows() {
+        for scene in UIApplication.shared.connectedScenes {
+            guard let ws = scene as? UIWindowScene else { continue }
+            for w in ws.windows {
+                print("QLWIN win=\(type(of: w)) lvl=\(w.windowLevel.rawValue) frame=\(w.frame) bg=\(String(describing: w.backgroundColor)) hidden=\(w.isHidden) key=\(w.isKeyWindow) root=\(String(describing: w.rootViewController.map { type(of: $0) }))")
+                if let root = w.rootViewController?.view {
+                    func dump(_ v: UIView, _ d: Int) {
+                        guard d <= 3 else { return }
+                        print("QLWIN \(String(repeating: " ", count: d))\(type(of: v)) frame=\(v.frame) bg=\(String(describing: v.backgroundColor)) alpha=\(v.alpha) hidden=\(v.isHidden)")
+                        for s in v.subviews { dump(s, d + 1) }
+                    }
+                    dump(root, 0)
+                }
+            }
+        }
+    }
+
     static func paintContainers(_ color: UIColor) {
+        dumpWindows()
         DispatchQueue.main.async {
             let screen = UIScreen.main.bounds
             for scene in UIApplication.shared.connectedScenes {

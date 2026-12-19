@@ -455,7 +455,13 @@ struct GroupChatInfoView: View {
         guard let first = notices.first else { return "未设置" }
         let line = first.text.replacingOccurrences(of: "\n", with: " ")
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        return line.isEmpty ? "[图片公告]" : line
+        if line.isEmpty { return "[图片公告]" }
+        let sentenceEndings: Set<Character> = ["。", "？", "！", ".", "?", "!"]
+        if let end = line.firstIndex(where: { sentenceEndings.contains($0) }) {
+            let cut = line.index(after: end)
+            return String(line[..<cut]).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return line
     }
     private let gridCols = Array(repeating: GridItem(.flexible(), spacing: 6), count: 5)
 

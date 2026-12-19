@@ -103,7 +103,7 @@ struct MessageActionOverlay: View {
             menuRow("转发", "arrowshape.turn.up.right", action: onForward)
             menuRow("复制", "doc.on.doc", action: onCopy)
             if let onRecall = onRecall {
-                menuRow("撤回", "arrow.uturn.backward", tint: .red, action: onRecall)
+                menuRow("撤回", "arrow.uturn.backward", action: onRecall)
             }
             if let onEssence = onEssence {
                 menuRow("设为精华", "star.bubble", action: onEssence)

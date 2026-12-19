@@ -352,6 +352,12 @@ struct AstrabotConfigPage: View {
     private var userBinding: Binding<String> {
         Binding(get: { app.settings.astrabotUsername }, set: { app.settings.astrabotUsername = $0 })
     }
+    private var configIDBinding: Binding<String> {
+        Binding(get: { app.settings.astrabotConfigID }, set: { app.settings.astrabotConfigID = $0 })
+    }
+    private var personaIDBinding: Binding<String> {
+        Binding(get: { app.settings.astrabotPersonaID }, set: { app.settings.astrabotPersonaID = $0 })
+    }
 
     var body: some View {
         Form {
@@ -387,7 +393,7 @@ struct AstrabotConfigPage: View {
             }
 
             Section {
-                Picker("配置文件", selection: $app.settings.astrabotConfigID) {
+                Picker("配置文件", selection: configIDBinding) {
                     Text("默认配置").tag("")
                     if !app.settings.astrabotConfigID.isEmpty,
                        !profiles.contains(where: { $0.id == app.settings.astrabotConfigID }) {
@@ -397,7 +403,7 @@ struct AstrabotConfigPage: View {
                         Text(opt.name).tag(opt.id)
                     }
                 }
-                Picker("人格", selection: $app.settings.astrabotPersonaID) {
+                Picker("人格", selection: personaIDBinding) {
                     Text("默认人格").tag("")
                     if !app.settings.astrabotPersonaID.isEmpty,
                        !personas.contains(where: { $0.id == app.settings.astrabotPersonaID }) {

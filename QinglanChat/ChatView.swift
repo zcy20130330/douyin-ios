@@ -38,6 +38,11 @@ struct ChatView: View {
         app.messages(for: target.key)
     }
 
+    private var displayTitle: String {
+        if target.isGroup { return app.target(for: target.key).title }
+        return target.title
+    }
+
     private var lastMessageId: Int? {
         messages.last?.id
     }
@@ -151,6 +156,7 @@ struct ChatView: View {
                     }
                 }
                 .task {
+                    if let gid = groupIdValue { await app.ensureGroupRole(groupId: gid) }
                     await app.loadConversationIfNeeded(target.key)
                     try? await Task.sleep(nanoseconds: 80_000_000)
                     if let last = app.messages(for: target.key).last {
@@ -169,7 +175,7 @@ struct ChatView: View {
         }
         .toolbar(.visible, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
-        .navigationTitle(target.title)
+        .navigationTitle(displayTitle)
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(isPreviewMode)
         .toolbar {
@@ -257,6 +263,7 @@ struct ChatView: View {
                         closeMenu()
                         showToast("已复制")
                     },
+                    onEssence: essenceAction(for: msg),
                     onDelete: {
                         let wasMine = msg.isMine
                         app.deleteMessage(msg, in: target.key)
@@ -385,6 +392,22 @@ struct ChatView: View {
     private func closeMenu() {
         withAnimation(.easeOut(duration: 0.14)) {
             actionMessage = nil
+        }
+    }
+
+    private func essenceAction(for msg: ChatMessage) -> (() -> Void)? {
+        guard target.isGroup, let gid = groupIdValue, let mid = msg.messageId,
+              app.isGroupAdmin(groupId: gid) else { return nil }
+        return {
+            closeMenu()
+            Task { @MainActor in
+                do {
+                    try await app.addEssenceMessage(messageId: mid)
+                    showToast("已设为精华消息")
+                } catch {
+                    errorText = "设为精华失败：\(error.localizedDescription)"
+                }
+            }
         }
     }
 

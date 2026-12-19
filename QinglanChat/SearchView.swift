@@ -11,7 +11,7 @@ struct SearchView: View {
     private var matchedGroups: [GroupItem] {
         guard !q.isEmpty else { return [] }
         return app.groups.filter { g in
-            let fields = [g.displayName, g.groupName ?? "", g.remark ?? "", String(g.groupId)]
+            let fields = [app.groupTitle(g), g.groupName ?? "", g.remark ?? "", app.groupRemarkValue(groupId: g.groupId), String(g.groupId)]
             return fields.contains { $0.lowercased().contains(q) }
         }
     }
@@ -109,11 +109,12 @@ struct SearchView: View {
 
 struct SearchGroupRow: View {
     let group: GroupItem
+    @EnvironmentObject private var app: AppState
     var body: some View {
         HStack(spacing: 12) {
             AvatarView(urlString: group.avatar, size: 42, isGroup: true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(group.displayName).font(.system(size: 15.5, weight: .medium)).lineLimit(1)
+                Text(app.groupTitle(group)).font(.system(size: 15.5, weight: .medium)).lineLimit(1)
                 Text(verbatim: "群号 \(group.groupId) · \(group.memberCount ?? 0) 人")
                     .font(.caption)
                     .foregroundStyle(.secondary)

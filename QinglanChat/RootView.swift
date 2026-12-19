@@ -37,6 +37,8 @@ struct PreviewRootView: View {
     @EnvironmentObject var app: AppState
     let page: String
     @State private var chatTarget: ChatTarget?
+    @State private var previewMembers: [MemberItem] = ConversationInfoSheet.demoMembers
+    @State private var previewNotices: [GroupNoticeItem] = []
 
     var body: some View {
         Group {
@@ -55,6 +57,31 @@ struct PreviewRootView: View {
                 } else {
                     ProgressView("加载会话…")
                 }
+            case "group-notice":
+                if let g = app.groups.first {
+                    NavigationStack {
+                        GroupNoticePage(groupId: g.groupId, groupName: app.groupTitle(g),
+                                        canPublish: true, notices: $previewNotices)
+                    }
+                } else {
+                    ProgressView("加载群公告…")
+                }
+            case "group-essence":
+                if let g = app.groups.first {
+                    GroupEssenceSheet(groupId: g.groupId, groupName: app.groupTitle(g),
+                                      canManage: true, myId: app.me?.userId)
+                } else {
+                    ProgressView("加载精华消息…")
+                }
+            case "group-admin":
+                if let g = app.groups.first {
+                    NavigationStack {
+                        GroupAdminPage(groupId: g.groupId, groupName: app.groupTitle(g),
+                                       members: $previewMembers, isOwner: true)
+                    }
+                } else {
+                    ProgressView("加载群管理…")
+                }
             case "chat-group", "chat-friend", "chat-menu":
                 TabView {
                     NavigationStack {
@@ -72,7 +99,7 @@ struct PreviewRootView: View {
             }
         }
         .task {
-            let needBootstrap = ["chat-group", "chat-friend", "chat-menu", "group-manage", "friend-manage", "settings", "profile", "transfer-file"].contains(page)
+            let needBootstrap = ["chat-group", "chat-friend", "chat-menu", "group-manage", "friend-manage", "group-notice", "group-essence", "group-admin", "settings", "profile", "transfer-file"].contains(page)
             if !needBootstrap { return }
             await app.bootstrap()
             let needTarget = ["chat-group", "chat-friend", "chat-menu", "group-manage", "friend-manage"].contains(page)

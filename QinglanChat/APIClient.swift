@@ -198,8 +198,8 @@ final class APIClient {
         return try await request("/media", method: "POST", body: body, contentType: "multipart/form-data; boundary=\(boundary)", timeout: 120)
     }
 
-    /// 调用 212 网关的 OneBot HTTP relay（群管理动作：踢人 / 退群 / 改群名片）
-    func relayAction(_ action: String, params: [String: Any]) async throws {
+    /// 调用 212 网关的 OneBot HTTP relay，返回 OneBot 响应里的 `data` 字段
+    func relayRequest(_ action: String, params: [String: Any] = [:]) async throws -> Any {
         let url = try endpointURL("/relay/\(action)")
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
@@ -222,9 +222,14 @@ final class APIClient {
         }
         let status = obj["status"] as? String
         let retcode = (obj["retcode"] as? NSNumber)?.intValue ?? (obj["retcode"] as? Int)
-        if status == "ok" && retcode == 0 { return }
+        if status == "ok" && retcode == 0 { return obj["data"] ?? [:] }
         let msg = (obj["wording"] as? String) ?? (obj["message"] as? String) ?? (obj["error"] as? String) ?? "操作失败"
         throw APIError.server(msg)
+    }
+
+    /// 调用 212 网关的 OneBot HTTP relay 并忽略返回数据（写操作）
+    func relayAction(_ action: String, params: [String: Any]) async throws {
+        _ = try await relayRequest(action, params: params)
     }
 
     func mediaURL(for id: String) -> URL? {

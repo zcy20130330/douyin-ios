@@ -56,8 +56,8 @@ struct GroupsData: Decodable {
 
 struct GroupItem: Decodable, Identifiable, Hashable {
     let groupId: Int64
-    let groupName: String?
-    let remark: String?
+    var groupName: String?
+    var remark: String?
     let avatar: String?
     let memberCount: Int?
     let maxMemberCount: Int?
@@ -377,6 +377,34 @@ struct GroupMembersData: Decodable {
     let groupId: Int64?
     let members: [MemberItem]
     let count: Int?
+}
+
+// MARK: - 群详情 / 群公告 / 精华消息
+
+struct GroupExtraInfo {
+    let groupName: String?
+    let groupRemark: String?
+    let memberCount: Int
+    let maxMemberCount: Int
+    let description: String?
+    let allShut: Bool
+}
+
+struct GroupNoticeItem: Identifiable, Hashable {
+    let id: String
+    let senderId: Int64?
+    let publishTime: Int
+    let text: String
+    let imageURLs: [String]
+}
+
+struct EssenceMessageItem: Identifiable, Hashable {
+    let id: Int64
+    let senderId: Int64?
+    let senderNick: String
+    let time: Int
+    let text: String
+    let imageURL: String?
 }
 
 // MARK: - 会话与路由模型

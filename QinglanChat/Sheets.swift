@@ -275,7 +275,7 @@ struct FileTransferSheet: View {
     private var targets: [ChatTarget] {
         var out: [ChatTarget] = []
         for g in app.groups {
-            out.append(ChatTarget(key: .group(g.groupId), title: g.displayName, avatar: g.avatar, isGroup: true))
+            out.append(ChatTarget(key: .group(g.groupId), title: app.groupTitle(g), avatar: g.avatar, isGroup: true))
         }
         for f in app.friends {
             out.append(ChatTarget(key: .friend(f.userId), title: f.displayName, avatar: f.avatar, isGroup: false))
@@ -419,8 +419,9 @@ struct GroupChatInfoView: View {
     @State private var showRemoveSheet = false
     @State private var showFileTransfer = false
     @State private var showAlbum = false
-    @State private var showStarred = false
+    @State private var showEssence = false
     @State private var showLeaveConfirm = false
+    @State private var notices: [GroupNoticeItem] = []
     @State private var leaving = false
     @State private var errorText: String?
     @State private var toast: String?
@@ -458,6 +459,17 @@ struct GroupChatInfoView: View {
         let t = (myMember?.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         return t.isEmpty ? "未设置" : t
     }
+    private var remarkDisplay: String {
+        guard let gid = groupId else { return "未设置" }
+        let r = app.groupRemarkValue(groupId: gid)
+        return r.isEmpty ? "未设置" : r
+    }
+    private var noticePreview: String {
+        guard let first = notices.first else { return "未设置" }
+        let line = first.text.replacingOccurrences(of: "\n", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return line.isEmpty ? "[图片公告]" : line
+    }
     private let gridCols = Array(repeating: GridItem(.flexible(), spacing: 6), count: 5)
 
     var body: some View {
@@ -473,20 +485,48 @@ struct GroupChatInfoView: View {
                 memberSection
 
                 Section {
-                    LabeledContent("群名称", value: groupName)
-                    LabeledContent("群备注", value: (groupItem?.remark?.isEmpty == false ? groupItem!.remark! : "未设置"))
-                    LabeledContent("群公告", value: "未设置")
-                    if isAdmin, let gid = groupId {
+                    if let gid = groupId {
+                        if isAdmin {
+                            NavigationLink {
+                                GroupNameEditPage(groupId: gid, initialName: groupName)
+                            } label: {
+                                LabeledContent("群名称", value: groupName)
+                            }
+                        } else {
+                            LabeledContent("群名称", value: groupName)
+                        }
                         NavigationLink {
-                            GroupAdminPage(groupId: gid, groupName: groupName, members: $members)
+                            GroupRemarkEditPage(groupId: gid,
+                                                initialRemark: app.groupRemarkValue(groupId: gid))
+                        } label: {
+                            LabeledContent("群备注", value: remarkDisplay)
+                        }
+                        NavigationLink {
+                            GroupNoticePage(groupId: gid, groupName: groupName,
+                                            canPublish: isAdmin, notices: $notices)
                         } label: {
                             HStack {
-                                Text("群管理")
+                                Text("群公告")
                                 Spacer(minLength: 10)
-                                Text("加群设置、发言管理等")
+                                Text(noticePreview)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.85)
+                            }
+                        }
+                        if isAdmin {
+                            NavigationLink {
+                                GroupAdminPage(groupId: gid, groupName: groupName,
+                                               members: $members, isOwner: isOwner)
+                            } label: {
+                                HStack {
+                                    Text("群管理")
+                                    Spacer(minLength: 10)
+                                    Text("全员禁言、成员管理")
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.85)
+                                }
                             }
                         }
                     }
@@ -496,7 +536,7 @@ struct GroupChatInfoView: View {
                     HStack(spacing: 0) {
                         appButton("文件", "folder.fill", Color.orange) { showFileTransfer = true }
                         appButton("相册", "photo.fill", Theme.brand) { showAlbum = true }
-                        appButton("精华消息", "star.bubble.fill", Color.green) { showStarred = true }
+                        appButton("精华消息", "star.bubble.fill", Color.green) { showEssence = true }
                     }
                     .padding(.vertical, 6)
                 } header: {
@@ -571,8 +611,14 @@ struct GroupChatInfoView: View {
                     Button("完成") { dismiss() }
                 }
             }
-            .task { await loadMembers() }
-            .refreshable { await loadMembers() }
+            .task {
+                await loadMembers()
+                await loadNotices()
+            }
+            .refreshable {
+                await loadMembers()
+                await loadNotices()
+            }
             .sheet(isPresented: $showInvite) {
                 if let gid = groupId {
                     GroupInviteSheet(groupId: gid, groupName: groupName, avatar: groupAvatar)
@@ -585,7 +631,12 @@ struct GroupChatInfoView: View {
             }
             .sheet(isPresented: $showFileTransfer) { FileTransferSheet() }
             .sheet(isPresented: $showAlbum) { GroupAlbumSheet(conversationKey: target.key) }
-            .sheet(isPresented: $showStarred) { StarredMessagesSheet(conversationKey: target.key) }
+            .sheet(isPresented: $showEssence) {
+                if let gid = groupId {
+                    GroupEssenceSheet(groupId: gid, groupName: groupName,
+                                      canManage: isAdmin, myId: myId)
+                }
+            }
             .confirmationDialog("确定退出该群聊？", isPresented: $showLeaveConfirm, titleVisibility: .visible) {
                 Button("退出群聊", role: .destructive) { leaveGroup() }
                 Button("取消", role: .cancel) {}
@@ -758,13 +809,28 @@ struct GroupChatInfoView: View {
         defer { loadingMembers = false }
         if UserDefaults.standard.bool(forKey: "QLPreviewDemo") {
             members = ConversationInfoSheet.demoMembers
+            if let uid = myId, let m = members.first(where: { $0.userId == uid }) {
+                app.groupRoles[gid] = m.role ?? "member"
+            }
             return
         }
         do {
             let data = try await app.api.groupMembers(groupId: gid)
             members = data.members
+            if let uid = myId, let m = members.first(where: { $0.userId == uid }) {
+                app.groupRoles[gid] = m.role ?? "member"
+            }
         } catch {
             memberError = "加载群成员失败：\(error.localizedDescription)"
+        }
+    }
+
+    private func loadNotices() async {
+        guard let gid = groupId else { return }
+        do {
+            notices = try await app.fetchGroupNotices(groupId: gid)
+        } catch {
+            // 保留已有公告列表；进入公告页时可重试
         }
     }
 
@@ -818,42 +884,93 @@ struct GroupAdminPage: View {
     let groupId: Int64
     let groupName: String
     @Binding var members: [MemberItem]
+    let isOwner: Bool
     @EnvironmentObject private var app: AppState
+    @State private var allShut = false
+    @State private var infoLoaded = false
+    @State private var loadingInfo = true
+    @State private var infoError: String?
+    @State private var selectedMember: MemberItem?
     @State private var pendingKick: MemberItem?
     @State private var errorText: String?
     @State private var busy = false
     @State private var toast: String?
 
-    private var kickable: [MemberItem] {
-        members.filter { $0.role != "owner" && $0.userId != app.me?.userId }
+    private var myId: Int64? { app.me?.userId }
+    private var manageable: [MemberItem] {
+        members.filter { $0.role != "owner" && $0.userId != myId }
     }
 
     var body: some View {
         List {
             Section {
-                if kickable.isEmpty {
+                if loadingInfo && !infoLoaded {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                        Text("正在加载群设置…").foregroundStyle(.secondary)
+                    }
+                } else if infoLoaded {
+                    Toggle("全员禁言", isOn: Binding(
+                        get: { allShut },
+                        set: { newValue in setWholeBan(newValue) }
+                    ))
+                    .disabled(busy)
+                } else {
+                    Button {
+                        Task { await loadInfo() }
+                    } label: {
+                        Label("加载群设置失败，点击重试", systemImage: "arrow.clockwise")
+                    }
+                    if let e = infoError {
+                        Text(e).font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+            } header: {
+                Text("群设置")
+            } footer: {
+                Text("开启全员禁言后，仅群主和管理员可以发言。")
+            }
+
+            Section {
+                if manageable.isEmpty {
                     Text("暂无可管理的成员").foregroundStyle(.secondary)
                 } else {
-                    ForEach(kickable) { member in
-                        MemberRow(member: member)
-                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                Button(role: .destructive) {
-                                    pendingKick = member
-                                } label: {
-                                    Label("移出群聊", systemImage: "person.badge.minus")
-                                }
+                    ForEach(manageable) { member in
+                        Button {
+                            selectedMember = member
+                        } label: {
+                            HStack(spacing: 8) {
+                                MemberRow(member: member)
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(Color(.tertiaryLabel))
                             }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            Button(role: .destructive) {
+                                pendingKick = member
+                            } label: {
+                                Label("移出群聊", systemImage: "person.badge.minus")
+                            }
+                        }
                     }
                 }
             } header: {
                 Text("成员管理")
             } footer: {
-                Text("左滑成员可将其移出群聊。仅群主和管理员可见此页面。")
+                Text("点击成员可禁言、设置管理员/头衔或移出群聊；左滑可快速移出。")
             }
         }
         .listStyle(.insetGrouped)
         .navigationTitle("群管理")
         .navigationBarTitleDisplayMode(.inline)
+        .task { await loadInfo() }
+        .sheet(item: $selectedMember) { member in
+            GroupMemberActionSheet(groupId: groupId, groupName: groupName,
+                                   member: member, isOwner: isOwner, members: $members)
+        }
         .confirmationDialog("移出群聊", isPresented: Binding(
             get: { pendingKick != nil },
             set: { if !$0 { pendingKick = nil } }
@@ -863,7 +980,7 @@ struct GroupAdminPage: View {
             }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("移出后对方将不在本群中。")
+            Text("移出后对方将不再位于「\(groupName)」中。")
         }
         .alert("操作失败", isPresented: Binding(
             get: { errorText != nil },
@@ -872,6 +989,15 @@ struct GroupAdminPage: View {
             Button("好", role: .cancel) {}
         } message: {
             Text(errorText ?? "")
+        }
+        .overlay {
+            if busy {
+                ZStack {
+                    Color.black.opacity(0.12).ignoresSafeArea()
+                    ProgressView().padding(18)
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+            }
         }
         .overlay(alignment: .top) {
             if let t = toast {
@@ -883,6 +1009,42 @@ struct GroupAdminPage: View {
                     .background(Capsule().fill(Color.black.opacity(0.78)))
                     .padding(.top, 8)
             }
+        }
+    }
+
+    private func loadInfo() async {
+        loadingInfo = true
+        infoError = nil
+        defer { loadingInfo = false }
+        if UserDefaults.standard.bool(forKey: "QLPreviewDemo") {
+            allShut = false
+            infoLoaded = true
+            return
+        }
+        do {
+            let detail = try await app.fetchGroupDetail(groupId: groupId)
+            allShut = detail.allShut
+            infoLoaded = true
+        } catch {
+            infoLoaded = false
+            infoError = error.localizedDescription
+        }
+    }
+
+    private func setWholeBan(_ enable: Bool) {
+        guard !busy else { return }
+        busy = true
+        let old = allShut
+        allShut = enable
+        Task { @MainActor in
+            do {
+                try await app.setGroupWholeBan(groupId: groupId, enable: enable)
+                withAnimation { toast = enable ? "已开启全员禁言" : "已关闭全员禁言" }
+            } catch {
+                allShut = old
+                errorText = "设置全员禁言失败：\(error.localizedDescription)"
+            }
+            busy = false
         }
     }
 
@@ -899,6 +1061,224 @@ struct GroupAdminPage: View {
                 errorText = "移出失败：\(error.localizedDescription)"
             }
             busy = false
+        }
+    }
+}
+
+struct GroupMemberActionSheet: View {
+    let groupId: Int64
+    let groupName: String
+    let isOwner: Bool
+    @Binding var members: [MemberItem]
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var app: AppState
+    @State private var current: MemberItem
+    @State private var titleDraft: String
+    @State private var busyAction: String?
+    @State private var errorText: String?
+    @State private var toast: String?
+    @State private var confirmKick = false
+
+    init(groupId: Int64, groupName: String, member: MemberItem, isOwner: Bool, members: Binding<[MemberItem]>) {
+        self.groupId = groupId
+        self.groupName = groupName
+        self.isOwner = isOwner
+        self._members = members
+        self._current = State(initialValue: member)
+        self._titleDraft = State(initialValue: member.title ?? "")
+    }
+
+    private var myId: Int64? { app.me?.userId }
+    private var canModerate: Bool {
+        if current.role == "owner" || current.userId == myId { return false }
+        if current.role == "admin" && !isOwner { return false }
+        return true
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    MemberRow(member: current)
+                }
+
+                if canModerate {
+                    Section("禁言") {
+                        banButton("禁言 10 分钟", duration: 600, icon: "clock")
+                        banButton("禁言 1 小时", duration: 3600, icon: "clock")
+                        banButton("禁言 1 天", duration: 86400, icon: "clock")
+                        Button {
+                            setBan(duration: 0, label: "解除禁言")
+                        } label: {
+                            Label("解除禁言", systemImage: "speaker.wave.2")
+                        }
+                        .disabled(busyAction != nil)
+                    }
+                }
+
+                if isOwner && current.userId != myId {
+                    Section("管理员") {
+                        Button {
+                            setAdmin(enable: current.role != "admin")
+                        } label: {
+                            Label(current.role == "admin" ? "取消管理员" : "设为管理员",
+                                  systemImage: current.role == "admin" ? "person.badge.minus" : "person.badge.plus")
+                        }
+                        .disabled(busyAction != nil)
+                    }
+                    Section {
+                        TextField("输入群头衔，留空清除", text: $titleDraft)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        Button {
+                            saveTitle()
+                        } label: {
+                            Label("保存头衔", systemImage: "checkmark.circle")
+                        }
+                        .disabled(busyAction != nil || titleDraft.trimmingCharacters(in: .whitespacesAndNewlines) == (current.title ?? ""))
+                    } header: {
+                        Text("群头衔")
+                    } footer: {
+                        Text("仅群主可以修改成员头衔。")
+                    }
+                }
+
+                if canModerate {
+                    Section {
+                        Button(role: .destructive) {
+                            confirmKick = true
+                        } label: {
+                            Label("移出群聊", systemImage: "person.badge.minus")
+                        }
+                        .disabled(busyAction != nil)
+                    } footer: {
+                        Text("移出后对方将不再位于「\(groupName)」中。")
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle("成员管理")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("关闭") { dismiss() }
+                }
+            }
+            .confirmationDialog("移出群聊", isPresented: $confirmKick, titleVisibility: .visible) {
+                Button("移出 \(current.displayName)", role: .destructive) { kick() }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("该成员将不再位于本群中。")
+            }
+            .alert("操作失败", isPresented: Binding(
+                get: { errorText != nil },
+                set: { if !$0 { errorText = nil } }
+            )) {
+                Button("好", role: .cancel) {}
+            } message: {
+                Text(errorText ?? "")
+            }
+            .overlay {
+                if busyAction != nil {
+                    ZStack {
+                        Color.black.opacity(0.12).ignoresSafeArea()
+                        ProgressView().padding(18)
+                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                }
+            }
+            .overlay(alignment: .top) {
+                if let t = toast {
+                    Text(t)
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(Capsule().fill(Color.black.opacity(0.78)))
+                        .padding(.top, 8)
+                }
+            }
+        }
+    }
+
+    private func banButton(_ title: String, duration: Int, icon: String) -> some View {
+        Button {
+            setBan(duration: duration, label: title)
+        } label: {
+            Label(title, systemImage: icon)
+        }
+        .disabled(busyAction != nil)
+    }
+
+    private func setBan(duration: Int, label: String) {
+        guard busyAction == nil else { return }
+        busyAction = "正在设置禁言…"
+        Task { @MainActor in
+            do {
+                try await app.setGroupBan(groupId: groupId, userId: current.userId, duration: duration)
+                toast = "\(label)：\(current.displayName)"
+            } catch {
+                errorText = "禁言设置失败：\(error.localizedDescription)"
+            }
+            busyAction = nil
+        }
+    }
+
+    private func setAdmin(enable: Bool) {
+        guard busyAction == nil else { return }
+        busyAction = enable ? "正在设为管理员…" : "正在取消管理员…"
+        Task { @MainActor in
+            do {
+                try await app.setGroupAdmin(groupId: groupId, userId: current.userId, enable: enable)
+                let updated = MemberItem(userId: current.userId, nickname: current.nickname, card: current.card,
+                                         avatar: current.avatar, role: enable ? "admin" : "member", title: current.title)
+                apply(updated)
+                toast = enable ? "已设为管理员" : "已取消管理员"
+            } catch {
+                errorText = "设置管理员失败：\(error.localizedDescription)"
+            }
+            busyAction = nil
+        }
+    }
+
+    private func saveTitle() {
+        guard busyAction == nil else { return }
+        let t = titleDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        busyAction = "正在保存头衔…"
+        Task { @MainActor in
+            do {
+                try await app.setGroupSpecialTitle(groupId: groupId, userId: current.userId, title: t)
+                let updated = MemberItem(userId: current.userId, nickname: current.nickname, card: current.card,
+                                         avatar: current.avatar, role: current.role, title: t.isEmpty ? nil : t)
+                apply(updated)
+                toast = t.isEmpty ? "已清除群头衔" : "已更新群头衔"
+            } catch {
+                errorText = "修改头衔失败：\(error.localizedDescription)"
+            }
+            busyAction = nil
+        }
+    }
+
+    private func kick() {
+        guard busyAction == nil else { return }
+        busyAction = "正在移出群聊…"
+        Task { @MainActor in
+            do {
+                try await app.kickGroupMember(groupId: groupId, userId: current.userId)
+                members.removeAll { $0.userId == current.userId }
+                busyAction = nil
+                dismiss()
+            } catch {
+                errorText = "移出失败：\(error.localizedDescription)"
+                busyAction = nil
+            }
+        }
+    }
+
+    private func apply(_ updated: MemberItem) {
+        current = updated
+        if let idx = members.firstIndex(where: { $0.userId == updated.userId }) {
+            members[idx] = updated
         }
     }
 }
@@ -1259,53 +1639,379 @@ struct GroupAlbumSheet: View {
     }
 }
 
-struct StarredMessagesSheet: View {
-    let conversationKey: ConversationKey
+// MARK: - 群名称 / 群备注 / 群公告 / 精华消息
+
+struct GroupRemarkEditPage: View {
+    let groupId: Int64
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var app: AppState
+    @State private var remark: String
 
-    private var starred: [ChatMessage] {
-        var seen = Set<Int>()
-        var out: [ChatMessage] = []
-        for m in app.messages(for: conversationKey) + app.searchMessages where app.starredMessageIds.contains(m.id) {
-            if seen.insert(m.id).inserted { out.append(m) }
-        }
-        return out.sorted { ($0.time ?? 0) > ($1.time ?? 0) }
+    init(groupId: Int64, initialRemark: String) {
+        self.groupId = groupId
+        self._remark = State(initialValue: initialRemark)
     }
 
     var body: some View {
-        NavigationStack {
-            Group {
-                if starred.isEmpty {
-                    ContentUnavailableView("暂无精华消息", systemImage: "star.bubble")
+        Form {
+            Section {
+                TextField("输入群备注", text: $remark)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+            } footer: {
+                Text("群备注仅保存在本机，会用于消息列表、聊天页标题和搜索；留空保存恢复为群名称。")
+            }
+        }
+        .navigationTitle("群备注")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("保存") {
+                    app.setGroupRemark(groupId: groupId, remark: remark)
+                    dismiss()
+                }
+            }
+        }
+    }
+}
+
+struct GroupNameEditPage: View {
+    let groupId: Int64
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var app: AppState
+    @State private var name: String
+    @State private var saving = false
+    @State private var errorText: String?
+
+    init(groupId: Int64, initialName: String) {
+        self.groupId = groupId
+        self._name = State(initialValue: initialName)
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                TextField("输入群名称", text: $name)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+            } footer: {
+                Text("仅群主和管理员可以修改群名称。")
+            }
+        }
+        .navigationTitle("群名称")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                if saving {
+                    ProgressView()
                 } else {
-                    List {
-                        ForEach(starred) { m in
-                            HStack(alignment: .top, spacing: 10) {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    HStack {
-                                        Text(m.isMine ? "我" : (m.sender?.displayName ?? "成员"))
-                                            .font(.system(size: 13, weight: .semibold))
-                                            .foregroundStyle(.secondary)
-                                        Spacer()
-                                        Text(TimeFmt.chat(m.time))
-                                            .font(.caption2)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    Text(m.displayText).font(.system(size: 15)).lineLimit(4)
-                                }
-                                Button {
-                                    app.toggleStar(m)
-                                } label: {
-                                    Image(systemName: "star.fill").foregroundStyle(Color.yellow)
-                                }
-                                .buttonStyle(.plain)
+                    Button("保存") { save() }
+                        .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
+        .alert("保存失败", isPresented: Binding(
+            get: { errorText != nil },
+            set: { if !$0 { errorText = nil } }
+        )) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(errorText ?? "")
+        }
+    }
+
+    private func save() {
+        let t = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty, !saving else { return }
+        saving = true
+        Task { @MainActor in
+            do {
+                try await app.renameGroup(groupId: groupId, newName: t)
+                saving = false
+                dismiss()
+            } catch {
+                saving = false
+                errorText = "修改群名称失败：\(error.localizedDescription)"
+            }
+        }
+    }
+}
+
+struct GroupNoticePage: View {
+    let groupId: Int64
+    let groupName: String
+    let canPublish: Bool
+    @Binding var notices: [GroupNoticeItem]
+    @EnvironmentObject private var app: AppState
+    @State private var loading = false
+    @State private var loadError: String?
+    @State private var composing = false
+    @State private var draft = ""
+    @State private var sending = false
+    @State private var composeError: String?
+
+    var body: some View {
+        List {
+            if let err = loadError {
+                Section {
+                    Label(err, systemImage: "exclamationmark.triangle.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.orange)
+                }
+            }
+            if loading && notices.isEmpty {
+                Section {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                        Text("正在加载群公告…").foregroundStyle(.secondary)
+                    }
+                }
+            } else if notices.isEmpty {
+                Section {
+                    ContentUnavailableView("暂无群公告", systemImage: "megaphone",
+                                           description: Text(canPublish ? "点击右上角「发布」写第一条群公告" : "群主或管理员发布后会显示在这里"))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 30)
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                }
+            } else {
+                Section {
+                    ForEach(notices) { notice in
+                        noticeRow(notice)
+                    }
+                } header: {
+                    Text(verbatim: "\(groupName) · 共 \(notices.count) 条")
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle("群公告")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                if canPublish {
+                    Button {
+                        draft = ""
+                        composeError = nil
+                        composing = true
+                    } label: {
+                        Label("发布", systemImage: "square.and.pencil")
+                    }
+                }
+            }
+        }
+        .task { await load() }
+        .refreshable { await load() }
+        .sheet(isPresented: $composing) {
+            NavigationStack {
+                Form {
+                    Section {
+                        TextEditor(text: $draft)
+                            .frame(minHeight: 170)
+                    } header: {
+                        Text("公告内容")
+                    } footer: {
+                        Text("发布后群成员可在群公告中看到这条内容。")
+                    }
+                    if sending {
+                        Section {
+                            HStack(spacing: 8) {
+                                ProgressView()
+                                Text("正在发布…").foregroundStyle(.secondary)
                             }
                         }
                     }
-                    .listStyle(.plain)
+                }
+                .navigationTitle("发布群公告")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("取消") { composing = false }
+                            .disabled(sending)
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("发布") { publish() }
+                            .disabled(sending || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                }
+                .alert("发布失败", isPresented: Binding(
+                    get: { composeError != nil },
+                    set: { if !$0 { composeError = nil } }
+                )) {
+                    Button("好", role: .cancel) {}
+                } message: {
+                    Text(composeError ?? "")
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func noticeRow(_ notice: GroupNoticeItem) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !notice.text.isEmpty {
+                Text(notice.text)
+                    .font(.system(size: 15))
+                    .textSelection(.enabled)
+            }
+            if !notice.imageURLs.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(notice.imageURLs, id: \.self) { urlString in
+                            if let url = URL(string: urlString) {
+                                AsyncImage(url: url) { phase in
+                                    switch phase {
+                                    case .success(let img):
+                                        img.resizable().scaledToFill()
+                                    case .failure:
+                                        Image(systemName: "photo").foregroundStyle(.secondary)
+                                    default:
+                                        ProgressView()
+                                    }
+                                }
+                                .frame(width: 112, height: 168)
+                                .background(Color(.secondarySystemFill))
+                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .clipped()
+                            }
+                        }
+                    }
+                }
+            }
+            HStack {
+                Text(TimeFmt.relative(notice.publishTime))
+                Spacer()
+                if let sid = notice.senderId {
+                    Text(verbatim: "发布者 \(sid)")
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 3)
+    }
+
+    private func load() async {
+        if notices.isEmpty { loading = true }
+        loadError = nil
+        defer { loading = false }
+        do {
+            notices = try await app.fetchGroupNotices(groupId: groupId)
+        } catch {
+            loadError = "加载群公告失败：\(error.localizedDescription)"
+        }
+    }
+
+    private func publish() {
+        let t = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty, !sending else { return }
+        sending = true
+        composeError = nil
+        Task { @MainActor in
+            do {
+                try await app.publishGroupNotice(groupId: groupId, content: t)
+                draft = ""
+                composing = false
+                sending = false
+                await load()
+            } catch {
+                sending = false
+                composeError = "发布失败：\(error.localizedDescription)"
+            }
+        }
+    }
+}
+
+struct GroupEssenceSheet: View {
+    let groupId: Int64
+    let groupName: String
+    let canManage: Bool
+    let myId: Int64?
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var app: AppState
+    @State private var items: [EssenceMessageItem] = []
+    @State private var loading = false
+    @State private var errorText: String?
+    @State private var busyId: Int64?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if loading && items.isEmpty {
+                    Section {
+                        HStack(spacing: 8) {
+                            ProgressView()
+                            Text("正在加载精华消息…").foregroundStyle(.secondary)
+                        }
+                    }
+                } else if items.isEmpty {
+                    Section {
+                        ContentUnavailableView("暂无精华消息", systemImage: "star.bubble",
+                                               description: Text("群主或管理员可在群聊中长按消息，选择「设为精华」"))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 36)
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                    }
+                } else {
+                    Section {
+                        ForEach(items) { item in
+                            let canDelete = canManage || item.senderId == myId
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack(spacing: 6) {
+                                    Text(item.senderNick)
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundStyle(.secondary)
+                                    Spacer()
+                                    if busyId == item.id {
+                                        ProgressView().controlSize(.small)
+                                    } else {
+                                        Text(TimeFmt.relative(item.time))
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                                Text(item.text)
+                                    .font(.system(size: 15))
+                                    .lineLimit(6)
+                                if let u = item.imageURL, let url = URL(string: u) {
+                                    AsyncImage(url: url) { phase in
+                                        switch phase {
+                                        case .success(let img):
+                                            img.resizable().scaledToFill()
+                                        case .failure:
+                                            Image(systemName: "photo").foregroundStyle(.secondary)
+                                        default:
+                                            ProgressView()
+                                        }
+                                    }
+                                    .frame(width: 120, height: 160)
+                                    .background(Color(.secondarySystemFill))
+                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                    .clipped()
+                                }
+                            }
+                            .padding(.vertical, 3)
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                if canDelete {
+                                    Button(role: .destructive) {
+                                        remove(item)
+                                    } label: {
+                                        Label("移出精华", systemImage: "star.slash")
+                                    }
+                                    .disabled(busyId != nil)
+                                }
+                            }
+                        }
+                    } header: {
+                        Text(verbatim: "\(groupName) · 共 \(items.count) 条")
+                    } footer: {
+                        Text("在群聊中长按消息，选择「设为精华」即可加入这里；左滑可移出精华。")
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
             .navigationTitle("精华消息")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -1313,6 +2019,40 @@ struct StarredMessagesSheet: View {
                     Button("关闭") { dismiss() }
                 }
             }
+            .task { await load() }
+            .refreshable { await load() }
+            .alert("操作失败", isPresented: Binding(
+                get: { errorText != nil },
+                set: { if !$0 { errorText = nil } }
+            )) {
+                Button("好", role: .cancel) {}
+            } message: {
+                Text(errorText ?? "")
+            }
+        }
+    }
+
+    private func load() async {
+        if items.isEmpty { loading = true }
+        defer { loading = false }
+        do {
+            items = try await app.fetchEssenceMessages(groupId: groupId)
+        } catch {
+            errorText = "加载精华消息失败：\(error.localizedDescription)"
+        }
+    }
+
+    private func remove(_ item: EssenceMessageItem) {
+        guard busyId == nil else { return }
+        busyId = item.id
+        Task { @MainActor in
+            do {
+                try await app.removeEssenceMessage(messageId: item.id)
+                items.removeAll { $0.id == item.id }
+            } catch {
+                errorText = "移出精华失败：\(error.localizedDescription)"
+            }
+            busyId = nil
         }
     }
 }

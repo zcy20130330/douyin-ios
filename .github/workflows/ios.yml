@@ -81,6 +81,9 @@ jobs:
           shoot 07-transfer-file -QLPreview transfer-file -QLPreviewDemo YES
           shoot 08-group-manage -QLPreview group-manage -QLPreviewDemo YES
           shoot 09-friend-manage -QLPreview friend-manage -QLPreviewDemo YES
+          shoot 10-group-admin -QLPreview group-admin -QLPreviewDemo YES
+          shoot 11-group-notice -QLPreview group-notice -QLPreviewDemo YES
+          shoot 12-group-essence -QLPreview group-essence -QLPreviewDemo YES
           ls -lh screenshots
 
       - name: Upload IPA artifact

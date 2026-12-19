@@ -20,6 +20,10 @@ final class AppState: ObservableObject {
     @Published var messageReactions: [Int: String] = [:]
     @Published var pinnedConversationKeys: Set<String> = []
     @Published var mutedConversationKeys: Set<String> = []
+    @Published var groupRemarks: [String: String] = [:]
+    @Published var groupRoles: [Int64: String] = [:]
+    @Published var demoNotices: [GroupNoticeItem] = []
+    @Published var demoEssenceMessageIds: Set<Int64> = []
 
     let settings = SettingsStore.shared
     let api = APIClient.shared
@@ -38,7 +42,59 @@ final class AppState: ObservableObject {
         }
         if let arr = ud.array(forKey: "ql_pinned_convs") as? [String] { pinnedConversationKeys = Set(arr) }
         if let arr = ud.array(forKey: "ql_muted_convs") as? [String] { mutedConversationKeys = Set(arr) }
+        if let dict = ud.dictionary(forKey: "ql_group_remarks") as? [String: String] { groupRemarks = dict }
         setupSocket()
+    }
+
+    // MARK: - 群备注（本地保存，类似 QQ 的群备注）
+
+    func groupRemarkValue(groupId: Int64) -> String {
+        if let local = groupRemarks[String(groupId)]?.trimmingCharacters(in: .whitespacesAndNewlines), !local.isEmpty {
+            return local
+        }
+        if let g = groups.first(where: { $0.groupId == groupId }),
+           let r = g.remark?.trimmingCharacters(in: .whitespacesAndNewlines), !r.isEmpty {
+            return r
+        }
+        return ""
+    }
+
+    func groupTitle(_ g: GroupItem) -> String {
+        if let local = groupRemarks[String(g.groupId)]?.trimmingCharacters(in: .whitespacesAndNewlines), !local.isEmpty {
+            return local
+        }
+        return g.displayName
+    }
+
+    func setGroupRemark(groupId: Int64, remark: String) {
+        let t = remark.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.isEmpty {
+            groupRemarks.removeValue(forKey: String(groupId))
+        } else {
+            groupRemarks[String(groupId)] = t
+        }
+        UserDefaults.standard.set(groupRemarks, forKey: "ql_group_remarks")
+    }
+
+    func ensureGroupRole(groupId: Int64) async {
+        if groupRoles[groupId] != nil { return }
+        if UserDefaults.standard.bool(forKey: "QLPreviewDemo") {
+            groupRoles[groupId] = "admin"
+            return
+        }
+        do {
+            let data = try await api.groupMembers(groupId: groupId)
+            if let uid = selfUserId, let m = data.members.first(where: { $0.userId == uid }) {
+                groupRoles[groupId] = m.role ?? "member"
+            }
+        } catch {
+            // 忽略：菜单里的管理操作会在拿到角色前保持隐藏
+        }
+    }
+
+    func isGroupAdmin(groupId: Int64) -> Bool {
+        let role = groupRoles[groupId] ?? "member"
+        return role == "owner" || role == "admin"
     }
 
     private func persistStars() {
@@ -145,6 +201,213 @@ final class AppState: ObservableObject {
         ])
     }
 
+    func renameGroup(groupId: Int64, newName: String) async throws {
+        let t = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { throw APIError.server("群名称不能为空") }
+        if UserDefaults.standard.bool(forKey: "QLPreviewDemo") {
+            try await Task.sleep(nanoseconds: 220_000_000)
+        } else {
+            try await api.relayAction("set_group_name", params: ["group_id": groupId, "group_name": t])
+        }
+        if let idx = groups.firstIndex(where: { $0.groupId == groupId }) {
+            groups[idx].groupName = t
+        }
+    }
+
+    func setGroupWholeBan(groupId: Int64, enable: Bool) async throws {
+        if UserDefaults.standard.bool(forKey: "QLPreviewDemo") {
+            try await Task.sleep(nanoseconds: 220_000_000)
+            return
+        }
+        try await api.relayAction("set_group_whole_ban", params: ["group_id": groupId, "enable": enable])
+    }
+
+    func setGroupBan(groupId: Int64, userId: Int64, duration: Int) async throws {
+        if UserDefaults.standard.bool(forKey: "QLPreviewDemo") {
+            try await Task.sleep(nanoseconds: 220_000_000)
+            return
+        }
+        try await api.relayAction("set_group_ban", params: [
+            "group_id": groupId,
+            "user_id": userId,
+            "duration": duration
+        ])
+    }
+
+    func setGroupAdmin(groupId: Int64, userId: Int64, enable: Bool) async throws {
+        if UserDefaults.standard.bool(forKey: "QLPreviewDemo") {
+            try await Task.sleep(nanoseconds: 220_000_000)
+            return
+        }
+        try await api.relayAction("set_group_admin", params: [
+            "group_id": groupId,
+            "user_id": userId,
+            "enable": enable
+        ])
+    }
+
+    func setGroupSpecialTitle(groupId: Int64, userId: Int64, title: String) async throws {
+        if UserDefaults.standard.bool(forKey: "QLPreviewDemo") {
+            try await Task.sleep(nanoseconds: 220_000_000)
+            return
+        }
+        try await api.relayAction("set_group_special_title", params: [
+            "group_id": groupId,
+            "user_id": userId,
+            "special_title": title,
+            "duration": -1
+        ])
+    }
+
+    func publishGroupNotice(groupId: Int64, content: String) async throws {
+        let t = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { throw APIError.server("公告内容不能为空") }
+        if UserDefaults.standard.bool(forKey: "QLPreviewDemo") {
+            try await Task.sleep(nanoseconds: 260_000_000)
+            let item = GroupNoticeItem(id: UUID().uuidString, senderId: selfUserId,
+                                       publishTime: Int(Date().timeIntervalSince1970),
+                                       text: t, imageURLs: [])
+            demoNotices.insert(item, at: 0)
+            return
+        }
+        try await api.relayAction("_send_group_notice", params: ["group_id": groupId, "content": t])
+    }
+
+    // MARK: - 群详情 / 群公告 / 精华消息读取
+
+    private func jsonInt64(_ v: Any?) -> Int64? {
+        if let n = v as? NSNumber { return n.int64Value }
+        if let s = v as? String { return Int64(s.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        return nil
+    }
+
+    private func jsonBool(_ v: Any?) -> Bool {
+        if let n = v as? NSNumber { return n.boolValue }
+        if let b = v as? Bool { return b }
+        if let s = v as? String { return s == "true" || s == "1" }
+        return false
+    }
+
+    private func decodeHTMLText(_ s: String) -> String {
+        s.replacingOccurrences(of: "&#10;", with: "\n")
+            .replacingOccurrences(of: "&#13;", with: "")
+            .replacingOccurrences(of: "&amp;", with: "&")
+            .replacingOccurrences(of: "&lt;", with: "<")
+            .replacingOccurrences(of: "&gt;", with: ">")
+            .replacingOccurrences(of: "&quot;", with: "\"")
+            .replacingOccurrences(of: "&apos;", with: "'")
+    }
+
+    func fetchGroupDetail(groupId: Int64) async throws -> GroupExtraInfo {
+        if UserDefaults.standard.bool(forKey: "QLPreviewDemo") {
+            let g = groups.first(where: { $0.groupId == groupId })
+            return GroupExtraInfo(groupName: g?.groupName, groupRemark: g?.remark,
+                                  memberCount: g?.memberCount ?? 0,
+                                  maxMemberCount: g?.maxMemberCount ?? 500,
+                                  description: nil, allShut: false)
+        }
+        let raw = try await api.relayRequest("get_group_info", params: ["group_id": groupId])
+        guard let d = raw as? [String: Any] else { throw APIError.decode("群信息格式异常") }
+        return GroupExtraInfo(
+            groupName: d["group_name"] as? String,
+            groupRemark: d["group_remark"] as? String,
+            memberCount: Int(jsonInt64(d["member_count"]) ?? 0),
+            maxMemberCount: Int(jsonInt64(d["max_member_count"]) ?? 0),
+            description: d["group_description"] as? String,
+            allShut: jsonBool(d["group_all_shut"])
+        )
+    }
+
+    func fetchGroupNotices(groupId: Int64) async throws -> [GroupNoticeItem] {
+        if UserDefaults.standard.bool(forKey: "QLPreviewDemo") {
+            return demoNotices
+        }
+        let raw = try await api.relayRequest("_get_group_notice", params: ["group_id": groupId])
+        let arr = raw as? [[String: Any]] ?? []
+        let items: [GroupNoticeItem] = arr.compactMap { d in
+            let msg = d["message"] as? [String: Any] ?? [:]
+            let text = self.decodeHTMLText(msg["text"] as? String ?? "")
+            var urls: [String] = []
+            if let imgs = msg["image"] as? [[String: Any]] {
+                urls = imgs.compactMap { $0["url"] as? String }
+            }
+            let id = (d["notice_id"] as? String) ?? UUID().uuidString
+            return GroupNoticeItem(id: id, senderId: self.jsonInt64(d["sender_id"]),
+                                   publishTime: Int(self.jsonInt64(d["publish_time"]) ?? 0),
+                                   text: text, imageURLs: urls)
+        }
+        return items.sorted { $0.publishTime > $1.publishTime }
+    }
+
+    func fetchEssenceMessages(groupId: Int64) async throws -> [EssenceMessageItem] {
+        if UserDefaults.standard.bool(forKey: "QLPreviewDemo") {
+            let list = messagesByConversation[.group(groupId)] ?? []
+            return list.filter { msg in
+                let mid = msg.messageId ?? Int64(msg.id)
+                return demoEssenceMessageIds.contains(mid)
+            }.map { msg in
+                EssenceMessageItem(id: msg.messageId ?? Int64(msg.id),
+                                   senderId: msg.sender?.userId ?? msg.userId,
+                                   senderNick: msg.sender?.displayName ?? "成员",
+                                   time: msg.time ?? 0,
+                                   text: msg.displayText,
+                                   imageURL: nil)
+            }
+        }
+        let raw = try await api.relayRequest("get_essence_msg_list", params: ["group_id": groupId])
+        let arr = raw as? [[String: Any]] ?? []
+        let items: [EssenceMessageItem] = arr.compactMap { d in
+            guard let mid = self.jsonInt64(d["message_id"]) else { return nil }
+            var parts: [String] = []
+            var imageURL: String?
+            if let content = d["content"] as? [[String: Any]] {
+                for seg in content {
+                    let type = seg["type"] as? String ?? ""
+                    let sd = seg["data"] as? [String: Any] ?? [:]
+                    switch type {
+                    case "text":
+                        if let t = sd["text"] as? String { parts.append(t) }
+                    case "image":
+                        if imageURL == nil { imageURL = sd["url"] as? String }
+                        parts.append("[图片]")
+                    case "file":
+                        parts.append("[文件] \(sd["name"] as? String ?? "文件")")
+                    case "face":
+                        parts.append("[表情]")
+                    default:
+                        break
+                    }
+                }
+            }
+            let text = parts.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+            return EssenceMessageItem(id: mid,
+                                      senderId: self.jsonInt64(d["sender_id"]),
+                                      senderNick: (d["sender_nick"] as? String) ?? "成员",
+                                      time: Int(self.jsonInt64(d["sender_time"]) ?? 0),
+                                      text: text.isEmpty ? "[消息]" : text,
+                                      imageURL: imageURL)
+        }
+        return items
+    }
+
+    func addEssenceMessage(messageId: Int64) async throws {
+        if UserDefaults.standard.bool(forKey: "QLPreviewDemo") {
+            try await Task.sleep(nanoseconds: 220_000_000)
+            demoEssenceMessageIds.insert(messageId)
+            return
+        }
+        try await api.relayAction("set_essence_msg", params: ["message_id": messageId])
+    }
+
+    func removeEssenceMessage(messageId: Int64) async throws {
+        if UserDefaults.standard.bool(forKey: "QLPreviewDemo") {
+            try await Task.sleep(nanoseconds: 220_000_000)
+            demoEssenceMessageIds.remove(messageId)
+            return
+        }
+        try await api.relayAction("delete_essence_msg", params: ["message_id": messageId])
+    }
+
     private func setupSocket() {
         socket.sinceProvider = { [weak self] in self?.latestSeq }
         socket.onHello = { [weak self] latest in
@@ -185,7 +448,7 @@ final class AppState: ObservableObject {
                 let sender = g.lastSenderName ?? ""
                 preview = (g.lastFromSelf == true || sender.isEmpty) ? text : "\(sender): \(text)"
             }
-            out.append(Conversation(key: .group(g.groupId), title: g.displayName, avatar: g.avatar,
+            out.append(Conversation(key: .group(g.groupId), title: groupTitle(g), avatar: g.avatar,
                                     preview: preview, time: g.lastMessageAt, isGroup: true))
         }
         for f in friends where f.lastMessageAt != nil || f.lastSeq != nil {
@@ -216,7 +479,7 @@ final class AppState: ObservableObject {
         switch key {
         case .group(let gid):
             if let g = groups.first(where: { $0.groupId == gid }) {
-                return ChatTarget(key: key, title: g.displayName, avatar: g.avatar, isGroup: true)
+                return ChatTarget(key: key, title: groupTitle(g), avatar: g.avatar, isGroup: true)
             }
             return ChatTarget(key: key, title: "群 \(gid)", avatar: nil, isGroup: true)
         case .friend(let uid):
@@ -670,6 +933,14 @@ final class AppState: ObservableObject {
         ]
         messagesByConversation[.friend(fid)] = friendMsgs
         hasMoreOlder[.friend(fid)] = false
+
+        groupRoles[gid] = "admin"
+        demoNotices = [
+            GroupNoticeItem(id: "demo-notice-1", senderId: 193415929, publishTime: now - 7200,
+                            text: "欢迎来到鼬子树！请文明聊天、友善交流～\n群文件里有整合包和模组，祝大家玩得开心。",
+                            imageURLs: [])
+        ]
+        demoEssenceMessageIds = [Int64(900000 + 1067)]
 
         searchMessages = groupMsgs + friendMsgs
     }

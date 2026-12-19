@@ -1,4 +1,29 @@
 import SwiftUI
+import UIKit
+
+private enum WindowChrome {
+    static func paintContainers(_ color: UIColor) {
+        DispatchQueue.main.async {
+            let screen = UIScreen.main.bounds
+            for scene in UIApplication.shared.connectedScenes {
+                guard let ws = scene as? UIWindowScene else { continue }
+                for window in ws.windows where window.windowLevel == .normal {
+                    window.backgroundColor = color
+                    guard let root = window.rootViewController?.view else { continue }
+                    root.backgroundColor = color
+                    func walk(_ view: UIView, depth: Int) {
+                        guard depth <= 2 else { return }
+                        if view.bounds.width >= screen.width * 0.9 && view.bounds.height >= screen.height * 0.35 {
+                            view.backgroundColor = color
+                        }
+                        for sub in view.subviews { walk(sub, depth: depth + 1) }
+                    }
+                    for sub in root.subviews { walk(sub, depth: 1) }
+                }
+            }
+        }
+    }
+}
 
 struct SearchView: View {
     @EnvironmentObject var app: AppState
@@ -107,6 +132,17 @@ struct SearchView: View {
         }
         .background(Theme.bg.ignoresSafeArea(.all))
         .ignoresSafeArea(.keyboard, edges: .bottom)
+        .onAppear { WindowChrome.paintContainers(.systemGroupedBackground) }
+        .onDisappear { WindowChrome.paintContainers(.systemBackground) }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            WindowChrome.paintContainers(.systemGroupedBackground)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+            WindowChrome.paintContainers(.systemGroupedBackground)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            WindowChrome.paintContainers(.systemBackground)
+        }
     }
 }
 

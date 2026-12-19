@@ -181,15 +181,6 @@ func searchHighlightedText(_ text: String, query: String, base: Color = .primary
     return result
 }
 
-private extension View {
-    func searchResultRow() -> some View {
-        self
-            .listRowInsets(EdgeInsets(top: 7, leading: 16, bottom: 7, trailing: 16))
-            .listRowSeparator(.hidden)
-            .listRowBackground(Color(.systemBackground))
-    }
-}
-
 // MARK: - 搜索页
 
 struct SearchView: View {
@@ -216,12 +207,10 @@ struct SearchView: View {
                                     NavigationLink(value: app.target(for: .friend(f.userId))) {
                                         SearchContactRow(friend: f, query: results.query)
                                     }
-                                    .searchResultRow()
                                 }
                             } header: {
                                 SearchSectionHeader(category: .contacts, query: results.query)
                             }
-                            .textCase(nil)
                         }
 
                         if !results.groups.isEmpty {
@@ -230,12 +219,10 @@ struct SearchView: View {
                                     NavigationLink(value: app.target(for: .group(hit.group.groupId))) {
                                         SearchGroupHitRow(hit: hit, query: results.query)
                                     }
-                                    .searchResultRow()
                                 }
                             } header: {
                                 SearchSectionHeader(category: .groups, query: results.query)
                             }
-                            .textCase(nil)
                         }
 
                         if !results.threads.isEmpty {
@@ -244,18 +231,13 @@ struct SearchView: View {
                                     NavigationLink(value: thread.target) {
                                         SearchThreadRow(thread: thread, query: results.query)
                                     }
-                                    .searchResultRow()
                                 }
                             } header: {
                                 SearchSectionHeader(category: .messages, query: results.query)
                             }
-                            .textCase(nil)
                         }
                     }
-                    .listStyle(.plain)
-                    .environment(\.defaultMinListRowHeight, 0)
-                    .scrollContentBackground(.hidden)
-                    .background(Theme.bg)
+                    .listStyle(.insetGrouped)
                     .refreshable { await app.refreshSearchIndex(showError: true) }
                 }
             }
@@ -300,28 +282,18 @@ struct SearchSectionHeader: View {
     let query: String
 
     var body: some View {
-        HStack(alignment: .center, spacing: 8) {
+        HStack(alignment: .firstTextBaseline) {
             Text(verbatim: category.title)
-                .font(.system(size: 15, weight: .medium))
+                .font(.footnote)
                 .foregroundStyle(.secondary)
             Spacer(minLength: 8)
             NavigationLink(value: SearchMoreRoute(category: category, query: query)) {
-                HStack(spacing: 2) {
-                    Text("更多")
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 11, weight: .semibold))
-                }
-                .font(.system(size: 14))
-                .foregroundStyle(.secondary)
-                .contentShape(Rectangle())
+                Text("更多")
+                    .font(.footnote)
             }
-            .buttonStyle(.plain)
-            .fixedSize()
             .accessibilityLabel("更多\(category.title)")
         }
         .textCase(nil)
-        .padding(.top, 8)
-        .padding(.bottom, 2)
     }
 }
 
@@ -331,20 +303,18 @@ struct SearchContactRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            AvatarView(urlString: friend.avatar, size: 48)
-            VStack(alignment: .leading, spacing: 3) {
+            AvatarView(urlString: friend.avatar, size: 44)
+            VStack(alignment: .leading, spacing: 2) {
                 searchHighlightedText(friend.displayName, query: query)
-                    .font(.system(size: 17, weight: .regular))
+                    .font(.body)
                     .lineLimit(1)
                 Text("来自分组：我的好友")
-                    .font(.system(size: 14))
+                    .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
         }
-        .padding(.vertical, 1)
-        .contentShape(Rectangle())
     }
 }
 
@@ -371,19 +341,17 @@ struct SearchGroupHitRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            AvatarView(urlString: hit.group.avatar, size: 48, isGroup: true)
-            VStack(alignment: .leading, spacing: 3) {
+            AvatarView(urlString: hit.group.avatar, size: 44, isGroup: true)
+            VStack(alignment: .leading, spacing: 2) {
                 titleText
-                    .font(.system(size: 17, weight: .regular))
+                    .font(.body)
                     .lineLimit(1)
                 subtitleText
-                    .font(.system(size: 14))
+                    .font(.subheadline)
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
         }
-        .padding(.vertical, 1)
-        .contentShape(Rectangle())
     }
 }
 
@@ -393,20 +361,18 @@ struct SearchThreadRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            AvatarView(urlString: thread.target.avatar, size: 48, isGroup: thread.target.isGroup)
-            VStack(alignment: .leading, spacing: 3) {
+            AvatarView(urlString: thread.target.avatar, size: 44, isGroup: thread.target.isGroup)
+            VStack(alignment: .leading, spacing: 2) {
                 searchHighlightedText(thread.target.title, query: query)
-                    .font(.system(size: 17, weight: .regular))
+                    .font(.body)
                     .lineLimit(1)
                 Text(verbatim: "\(thread.messages.count)条相关聊天记录")
-                    .font(.system(size: 14))
+                    .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
         }
-        .padding(.vertical, 1)
-        .contentShape(Rectangle())
     }
 }
 
@@ -425,28 +391,22 @@ struct SearchMoreView: View {
                     NavigationLink(value: app.target(for: .friend(f.userId))) {
                         SearchContactRow(friend: f, query: results.query)
                     }
-                    .searchResultRow()
                 }
             case .groups:
                 ForEach(results.groups) { hit in
                     NavigationLink(value: app.target(for: .group(hit.group.groupId))) {
                         SearchGroupHitRow(hit: hit, query: results.query)
                     }
-                    .searchResultRow()
                 }
             case .messages:
                 ForEach(results.threads) { thread in
                     NavigationLink(value: thread.target) {
                         SearchThreadRow(thread: thread, query: results.query)
                     }
-                    .searchResultRow()
                 }
             }
         }
-        .listStyle(.plain)
-        .environment(\.defaultMinListRowHeight, 0)
-        .scrollContentBackground(.hidden)
-        .background(Theme.bg)
+        .listStyle(.insetGrouped)
         .overlay {
             if isEmpty(results) {
                 ContentUnavailableView("没有找到结果", systemImage: "magnifyingglass", description: Text("换个关键词试试"))

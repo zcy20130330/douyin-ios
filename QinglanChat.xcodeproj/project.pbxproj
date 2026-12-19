@@ -23,6 +23,8 @@
 		A65ABCF810F4BFD18B7DD3B6 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1689B5ECB0D36E955C29AD8B /* RootView.swift */; };
 		67FFE3BA390840DFE810BF16 /* SearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE32282F6204DFC5DF6DD241 /* SearchView.swift */; };
 		13EEA3596CABE390E06422F8 /* Sheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C8DF31C9DAB77BA7791471B /* Sheets.swift */; };
+		B1C2D3E4F5061728394A5B6C /* AstrabotClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B5C /* AstrabotClient.swift */; };
+		B1C2D3E4F5061728394A5B6D /* AstrabotViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B5D /* AstrabotViews.swift */; };
 		F1A2B3C4D5E6F7A8B9C0D1E2 /* MessageMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A2B3C4D5E6F7A8B9C0D1E3 /* MessageMenu.swift */; };
 		838086257F85A3779D3875E5 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CC291573C4C53EC8FC7976C /* Theme.swift */; };
 		A6070B9CF28E71610AA267AE /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F4520D96AC0EDB42E750BB2B /* Assets.xcassets */; };
@@ -45,6 +47,8 @@
 		1689B5ECB0D36E955C29AD8B /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RootView.swift"; sourceTree = "<group>"; };
 		EE32282F6204DFC5DF6DD241 /* SearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SearchView.swift"; sourceTree = "<group>"; };
 		5C8DF31C9DAB77BA7791471B /* Sheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sheets.swift"; sourceTree = "<group>"; };
+		A1B2C3D4E5F60718293A4B5C /* AstrabotClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AstrabotClient.swift"; sourceTree = "<group>"; };
+		A1B2C3D4E5F60718293A4B5D /* AstrabotViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AstrabotViews.swift"; sourceTree = "<group>"; };
 		F1A2B3C4D5E6F7A8B9C0D1E3 /* MessageMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MessageMenu.swift"; sourceTree = "<group>"; };
 		2CC291573C4C53EC8FC7976C /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Theme.swift"; sourceTree = "<group>"; };
 		F4520D96AC0EDB42E750BB2B /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Assets.xcassets"; sourceTree = "<group>"; };
@@ -98,6 +102,8 @@
 				1689B5ECB0D36E955C29AD8B /* RootView.swift */,
 				EE32282F6204DFC5DF6DD241 /* SearchView.swift */,
 				5C8DF31C9DAB77BA7791471B /* Sheets.swift */,
+				A1B2C3D4E5F60718293A4B5C /* AstrabotClient.swift */,
+				A1B2C3D4E5F60718293A4B5D /* AstrabotViews.swift */,
 				F1A2B3C4D5E6F7A8B9C0D1E3 /* MessageMenu.swift */,
 				2CC291573C4C53EC8FC7976C /* Theme.swift */,
 				F4520D96AC0EDB42E750BB2B /* Assets.xcassets */,
@@ -192,6 +198,8 @@
 				A65ABCF810F4BFD18B7DD3B6 /* RootView.swift in Sources */,
 				67FFE3BA390840DFE810BF16 /* SearchView.swift in Sources */,
 				13EEA3596CABE390E06422F8 /* Sheets.swift in Sources */,
+				B1C2D3E4F5061728394A5B6C /* AstrabotClient.swift in Sources */,
+				B1C2D3E4F5061728394A5B6D /* AstrabotViews.swift in Sources */,
 				F1A2B3C4D5E6F7A8B9C0D1E2 /* MessageMenu.swift in Sources */,
 				838086257F85A3779D3875E5 /* Theme.swift in Sources */,
 			);

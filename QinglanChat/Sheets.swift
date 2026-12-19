@@ -19,6 +19,21 @@ struct ProfileView: View {
     private var allowSelfSignedBinding: Binding<Bool> {
         Binding(get: { app.settings.allowSelfSigned }, set: { app.settings.allowSelfSigned = $0 })
     }
+    private var isDemoPreview: Bool {
+        UserDefaults.standard.bool(forKey: "QLPreviewDemo")
+    }
+    private var astrabotBaseBinding: Binding<String> {
+        Binding(get: {
+            let v = app.settings.astrabotBaseURL
+            return v.isEmpty && isDemoPreview ? "http://localhost:6185" : v
+        }, set: { app.settings.astrabotBaseURL = $0 })
+    }
+    private var astrabotKeyBinding: Binding<String> {
+        Binding(get: {
+            let v = app.settings.astrabotAPIKey
+            return v.isEmpty && isDemoPreview ? "abk_preview_only" : v
+        }, set: { app.settings.astrabotAPIKey = $0 })
+    }
 
     var body: some View {
         NavigationStack {
@@ -46,6 +61,48 @@ struct ProfileView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
                     .listRowBackground(Color.clear)
+                }
+
+                Section("Astrabot") {
+                    SecureField("API Key", text: astrabotKeyBinding, prompt: Text("abk_..."))
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    TextField("服务地址", text: astrabotBaseBinding, prompt: Text("http://127.0.0.1:6185"))
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.URL)
+                    NavigationLink {
+                        AstrabotConfigPage()
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "slider.horizontal.3")
+                                .foregroundStyle(Theme.brand)
+                                .frame(width: 24)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("配置项")
+                                Text("默认用户名、配置文件与人格")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    NavigationLink {
+                        AstrabotPluginsPage()
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "puzzlepiece.extension.fill")
+                                .foregroundStyle(Theme.brand)
+                                .frame(width: 24)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("插件管理")
+                                Text(isDemoPreview ? "5 个已安装插件" : "启用、停用与重载插件")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                } footer: {
+                    Text("API Key 在 Astrabot 面板「设置 → OpenAPI」创建，建议授予 config 与 plugin 权限。")
                 }
 
                 Section("服务器设置") {

@@ -67,6 +67,10 @@ struct PreviewRootView: View {
                 RootView(initialTab: .search)
             case "settings", "profile":
                 ProfileView()
+            case "astrabot-config":
+                NavigationStack { AstrabotConfigPage() }
+            case "astrabot-plugins":
+                NavigationStack { AstrabotPluginsPage() }
             case "transfer-file":
                 FileTransferSheet()
             case "group-manage", "friend-manage":
@@ -117,7 +121,7 @@ struct PreviewRootView: View {
             }
         }
         .task {
-            let needBootstrap = ["chat-group", "chat-friend", "chat-menu", "group-manage", "friend-manage", "group-notice", "group-essence", "group-admin", "settings", "profile", "transfer-file"].contains(page)
+            let needBootstrap = ["chat-group", "chat-friend", "chat-menu", "group-manage", "friend-manage", "group-notice", "group-essence", "group-admin", "settings", "profile", "transfer-file", "astrabot-config", "astrabot-plugins"].contains(page)
             if !needBootstrap { return }
             await app.bootstrap()
             let needTarget = ["chat-group", "chat-friend", "chat-menu", "group-manage", "friend-manage"].contains(page)

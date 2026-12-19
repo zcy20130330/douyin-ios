@@ -7,15 +7,20 @@ private enum WindowChrome {
         let r = c.resolvedColor(with: traits)
         var rr: CGFloat = 0, gg: CGFloat = 0, bb: CGFloat = 0, aa: CGFloat = 0
         if r.getRed(&rr, green: &gg, blue: &bb, alpha: &aa) {
-            return aa > 0.5 && rr > 0.9 && gg > 0.9 && bb > 0.9
+            return aa > 0.5 && rr > 0.88 && gg > 0.88 && bb > 0.88
         }
         var w: CGFloat = 0
-        if r.getWhite(&w, alpha: &aa) { return aa > 0.5 && w > 0.9 }
+        if r.getWhite(&w, alpha: &aa) { return aa > 0.5 && w > 0.88 }
         return false
     }
 
+    private static func isWhiteLayer(_ v: UIView, traits: UITraitCollection) -> Bool {
+        guard let cg = v.layer.backgroundColor else { return false }
+        return isWhite(UIColor(cgColor: cg), traits: traits)
+    }
+
     private static func dump(_ v: UIView, _ d: Int, _ out: inout String) {
-        guard d <= 8 else { return }
+        guard d <= 12 else { return }
         out += "\(String(repeating: " ", count: d))\(type(of: v)) frame=\(v.frame) bg=\(String(describing: v.backgroundColor)) layerBG=\(String(describing: v.layer.backgroundColor)) alpha=\(v.alpha) hidden=\(v.isHidden) corner=\(v.layer.cornerRadius)\n"
         for s in v.subviews { dump(s, d + 1, &out) }
     }
@@ -42,27 +47,26 @@ private enum WindowChrome {
                     let traits = window.traitCollection
                     if window.windowLevel == .normal {
                         window.backgroundColor = color
-                        if let root = window.rootViewController?.view {
-                            root.backgroundColor = color
-                            func walkApp(_ view: UIView, depth: Int) {
-                                guard depth <= 6 else { return }
-                                if view.bounds.width >= screen.width * 0.9 && view.bounds.height >= screen.height * 0.35 {
-                                    view.backgroundColor = color
-                                }
-                                for sub in view.subviews { walkApp(sub, depth: depth + 1) }
+                        guard let root = window.rootViewController?.view else { continue }
+                        root.backgroundColor = color
+                        func walkApp(_ view: UIView, depth: Int) {
+                            guard depth <= 10, !view.isHidden, view.alpha > 0.01 else { return }
+                            let large = view.bounds.width >= screen.width * 0.85 && view.bounds.height >= screen.height * 0.3
+                            if large && (isWhite(view.backgroundColor, traits: traits) || isWhiteLayer(view, traits: traits)) {
+                                view.backgroundColor = color
                             }
-                            for sub in root.subviews { walkApp(sub, depth: 1) }
+                            for sub in view.subviews { walkApp(sub, depth: depth + 1) }
                         }
+                        for sub in root.subviews { walkApp(sub, depth: 1) }
                     } else {
                         guard let root = window.rootViewController?.view else { continue }
                         func walkKeyboard(_ view: UIView, depth: Int) {
-                            guard depth <= 10 else { return }
-                            let large = view.bounds.width >= screen.width * 0.8 && view.bounds.height >= 80
-                            if large && isWhite(view.backgroundColor, traits: traits) {
+                            guard depth <= 14, !view.isHidden, view.alpha > 0.01 else { return }
+                            let f = view.convert(view.bounds, to: nil)
+                            let inBottom = f.minY >= screen.height * 0.45 && f.maxY <= screen.height + 2
+                            let large = f.width >= screen.width * 0.8 && f.height >= 80
+                            if inBottom && large && (isWhite(view.backgroundColor, traits: traits) || isWhiteLayer(view, traits: traits)) {
                                 view.backgroundColor = color
-                            }
-                            if large && view.layer.backgroundColor != nil, isWhite(UIColor(cgColor: view.layer.backgroundColor!), traits: traits) {
-                                view.layer.backgroundColor = color.cgColor
                             }
                             for sub in view.subviews { walkKeyboard(sub, depth: depth + 1) }
                         }
@@ -78,6 +82,7 @@ private enum WindowChrome {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { paint(color) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { paint(color) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { paint(color) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.1) { paint(color) }
     }
 }
 struct SearchView: View {
@@ -193,7 +198,7 @@ struct SearchView: View {
             WindowChrome.paintWithDelays(.systemGroupedBackground)
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
-            WindowChrome.writeLog()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { WindowChrome.writeLog() }
             WindowChrome.paintWithDelays(.systemGroupedBackground)
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in

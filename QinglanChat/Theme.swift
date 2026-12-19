@@ -1,11 +1,12 @@
 import SwiftUI
 
 enum Theme {
-    static let brand = Color(red: 47/255, green: 111/255, blue: 94/255)
-    static let brandLight = Color(red: 127/255, green: 183/255, blue: 164/255)
-    static let bg = Color(red: 247/255, green: 248/255, blue: 246/255)
-    static let bubbleMine = Color(red: 47/255, green: 111/255, blue: 94/255)
-    static let bubbleOther = Color(.systemBackground)
+    /// 苹果系统蓝 #007AFF
+    static let brand = Color(red: 0/255, green: 122/255, blue: 255/255)
+    static let brandLight = Color(red: 100/255, green: 181/255, blue: 255/255)
+    static let bg = Color(.systemGroupedBackground)
+    static let bubbleMine = Color(red: 0/255, green: 122/255, blue: 255/255)
+    static let bubbleOther = Color(.secondarySystemGroupedBackground)
 }
 
 enum TimeFmt {

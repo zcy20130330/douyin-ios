@@ -45,12 +45,18 @@ struct PreviewRootView: View {
                 RootView(initialTab: .contacts)
             case "search":
                 RootView(initialTab: .search)
-            case "settings":
-                SettingsSheet()
+            case "settings", "profile":
+                ProfileView()
             case "addfriend":
                 AddFriendSheet()
             case "creategroup":
                 CreateGroupSheet()
+            case "group-manage", "friend-manage":
+                if let target = chatTarget {
+                    ConversationInfoSheet(target: target)
+                } else {
+                    ProgressView("加载会话…")
+                }
             case "chat-group", "chat-friend":
                 TabView {
                     NavigationStack {
@@ -68,24 +74,19 @@ struct PreviewRootView: View {
             }
         }
         .task {
-            if page != "chat-group" && page != "chat-friend" && page != "settings" && page != "addfriend" && page != "creategroup" {
-                return
-            }
+            let needBootstrap = ["chat-group", "chat-friend", "group-manage", "friend-manage", "settings", "profile", "addfriend", "creategroup"].contains(page)
+            if !needBootstrap { return }
             await app.bootstrap()
-            guard page == "chat-group" || page == "chat-friend" else { return }
-            if page == "chat-group" {
-                if chatTarget == nil {
-                    let picked = app.groups.first(where: { $0.groupId == 839177932 })
-                        ?? app.groups.first(where: { !($0.lastText ?? "").isEmpty })
-                        ?? app.groups.first
+            let needTarget = ["chat-group", "chat-friend", "group-manage", "friend-manage"].contains(page)
+            guard needTarget else { return }
+            if chatTarget == nil {
+                if page == "chat-group" || page == "group-manage" {
+                    let picked = app.groups.first(where: { !($0.lastText ?? "").isEmpty }) ?? app.groups.first
                     if let g = picked {
                         chatTarget = app.target(for: .group(g.groupId))
                     }
-                }
-            } else {
-                if chatTarget == nil {
-                    let picked = app.friends.first(where: { $0.lastMessageAt != nil || $0.lastSeq != nil })
-                        ?? app.friends.first
+                } else {
+                    let picked = app.friends.first(where: { $0.lastMessageAt != nil || $0.lastSeq != nil }) ?? app.friends.first
                     if let f = picked {
                         chatTarget = app.target(for: .friend(f.userId))
                     }

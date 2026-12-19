@@ -3,7 +3,6 @@ import SwiftUI
 struct ContactsView: View {
     @EnvironmentObject var app: AppState
     @State private var query = ""
-    @State private var showSettings = false
 
     private var filtered: [FriendItem] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -44,17 +43,6 @@ struct ContactsView: View {
             .navigationDestination(for: ChatTarget.self) { target in
                 ChatView(target: target)
             }
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        showSettings = true
-                    } label: {
-                        Image(systemName: "gearshape")
-                    }
-                    .accessibilityLabel("设置")
-                }
-            }
-            .sheet(isPresented: $showSettings) { SettingsSheet() }
             .refreshable { await app.refreshAll() }
         }
     }

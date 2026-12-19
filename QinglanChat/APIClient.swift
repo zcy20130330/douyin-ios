@@ -140,6 +140,10 @@ final class APIClient {
         return try await request("/messages", query: items)
     }
 
+    func groupMembers(groupId: Int64) async throws -> GroupMembersData {
+        try await request("/groups/\(groupId)/members")
+    }
+
     func groupHistory(groupId: Int64, count: Int = 30, messageSeq: Int? = nil) async throws -> HistoryData {
         var items: [URLQueryItem] = [URLQueryItem(name: "count", value: String(max(1, min(count, 100))))]
         if let messageSeq = messageSeq { items.append(URLQueryItem(name: "message_seq", value: String(messageSeq))) }

@@ -314,6 +314,68 @@ struct DeleteResultData: Decodable {
     let messageId: Int64?
 }
 
+// MARK: - 群成员
+
+struct MemberItem: Decodable, Identifiable, Hashable {
+    let userId: Int64
+    let nickname: String?
+    let card: String?
+    let avatar: String?
+    let role: String?
+    let title: String?
+
+    enum CodingKeys: String, CodingKey {
+        case userId, nickname, card, avatar, role, title
+    }
+
+    init(userId: Int64, nickname: String? = nil, card: String? = nil, avatar: String? = nil, role: String? = nil, title: String? = nil) {
+        self.userId = userId
+        self.nickname = nickname
+        self.card = card
+        self.avatar = avatar
+        self.role = role
+        self.title = title
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.userId = flexInt64(c, .userId) ?? 0
+        self.nickname = try? c.decode(String.self, forKey: .nickname)
+        self.card = try? c.decode(String.self, forKey: .card)
+        self.avatar = try? c.decode(String.self, forKey: .avatar)
+        self.role = try? c.decode(String.self, forKey: .role)
+        self.title = try? c.decode(String.self, forKey: .title)
+    }
+
+    var id: Int64 { userId }
+
+    var displayName: String {
+        if let card = card, !card.trimmingCharacters(in: .whitespaces).isEmpty { return card }
+        if let nickname = nickname, !nickname.isEmpty { return nickname }
+        return "QQ \(userId)"
+    }
+
+    var subtitle: String? {
+        if let nickname = nickname, !nickname.isEmpty, nickname != displayName { return nickname }
+        if let title = title, !title.isEmpty { return "头衔：\(title)" }
+        return nil
+    }
+
+    var roleBadge: String? {
+        switch role {
+        case "owner": return "群主"
+        case "admin": return "管理员"
+        default: return nil
+        }
+    }
+}
+
+struct GroupMembersData: Decodable {
+    let groupId: Int64?
+    let members: [MemberItem]
+    let count: Int?
+}
+
 // MARK: - 会话与路由模型
 
 enum ConversationKey: Hashable {

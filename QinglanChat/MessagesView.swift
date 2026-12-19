@@ -2,19 +2,15 @@ import SwiftUI
 
 struct MessagesView: View {
     @EnvironmentObject var app: AppState
-    @State private var expanded = UserDefaults.standard.bool(forKey: "QLPreviewExpanded")
     @State private var showCreateGroup = false
     @State private var showAddFriend = false
     @State private var showScanner = false
-    @State private var showSettings = false
+    @State private var showProfile = false
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
                 header
-                if expanded {
-                    actionRow
-                }
                 Divider()
                 if let err = app.bannerError {
                     errorBanner(err)
@@ -22,6 +18,7 @@ struct MessagesView: View {
                 content
             }
             .background(Theme.bg)
+            .navigationTitle("消息")
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: ChatTarget.self) { target in
                 ChatView(target: target)
@@ -30,18 +27,18 @@ struct MessagesView: View {
         .sheet(isPresented: $showCreateGroup) { CreateGroupSheet() }
         .sheet(isPresented: $showAddFriend) { AddFriendSheet() }
         .fullScreenCover(isPresented: $showScanner) { QRScannerScreen() }
-        .sheet(isPresented: $showSettings) { SettingsSheet() }
+        .sheet(isPresented: $showProfile) { ProfileView() }
     }
 
     private var header: some View {
         HStack(spacing: 12) {
             Button {
-                showSettings = true
+                showProfile = true
             } label: {
                 AvatarView(urlString: app.me?.avatar, size: 42)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("我的头像与设置")
+            .accessibilityLabel("个人主页与设置")
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(app.me?.nickname?.isEmpty == false ? (app.me?.nickname ?? "我") : "青岚聊天")
@@ -59,20 +56,30 @@ struct MessagesView: View {
 
             Spacer(minLength: 8)
 
-            Button {
-                withAnimation(.spring(response: 0.34, dampingFraction: 0.78)) {
-                    expanded.toggle()
+            Menu {
+                Button {
+                    showCreateGroup = true
+                } label: {
+                    Label("建群", systemImage: "person.3")
+                }
+                Button {
+                    showAddFriend = true
+                } label: {
+                    Label("加好友", systemImage: "person.badge.plus")
+                }
+                Button {
+                    showScanner = true
+                } label: {
+                    Label("扫一扫", systemImage: "qrcode.viewfinder")
                 }
             } label: {
-                Image(systemName: expanded ? "xmark" : "plus")
+                Image(systemName: "plus")
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(Theme.brand)
                     .frame(width: 40, height: 40)
                     .background(Color(.secondarySystemBackground), in: Circle())
-                    .rotationEffect(.degrees(expanded ? 90 : 0))
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(expanded ? "收起操作" : "展开操作")
+            .accessibilityLabel("更多操作")
         }
         .padding(.horizontal, 16)
         .padding(.top, 6)
@@ -85,44 +92,6 @@ struct MessagesView: View {
         if let err = app.socketError, !err.isEmpty { return "重连中 · \(err)" }
         if app.me?.online == true { return "在线" }
         return "离线"
-    }
-
-    private var actionRow: some View {
-        HStack(spacing: 18) {
-            actionButton(title: "建群", icon: "person.3.fill") {
-                withAnimation { expanded = false }
-                showCreateGroup = true
-            }
-            actionButton(title: "加好友", icon: "person.badge.plus") {
-                withAnimation { expanded = false }
-                showAddFriend = true
-            }
-            actionButton(title: "扫一扫", icon: "qrcode.viewfinder") {
-                withAnimation { expanded = false }
-                showScanner = true
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .trailing)
-        .padding(.horizontal, 18)
-        .padding(.bottom, 12)
-        .background(Color(.systemBackground))
-        .transition(.move(edge: .top).combined(with: .opacity))
-    }
-
-    private func actionButton(title: String, icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 5) {
-                Image(systemName: icon)
-                    .font(.system(size: 19, weight: .medium))
-                    .foregroundStyle(Theme.brand)
-                    .frame(width: 46, height: 46)
-                    .background(Theme.brand.opacity(0.10), in: Circle())
-                Text(title)
-                    .font(.caption)
-                    .foregroundStyle(.primary)
-            }
-        }
-        .buttonStyle(.plain)
     }
 
     private func errorBanner(_ err: String) -> some View {
@@ -153,7 +122,7 @@ struct MessagesView: View {
                 NavigationLink(value: app.target(for: conv.key)) {
                     ConversationRow(conv: conv)
                 }
-                .listRowBackground(Color(.systemBackground))
+                .listRowBackground(Color(.secondarySystemGroupedBackground))
             }
         }
         .listStyle(.plain)

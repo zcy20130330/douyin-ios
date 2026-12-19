@@ -421,56 +421,72 @@ final class AppState: ObservableObject {
         bannerError = nil
         loading = false
 
+        func groupAvatar(_ gid: Int64) -> String {
+            return "https://p.qlogo.cn/gh/\(gid)/\(gid)/100"
+        }
+        func friendAvatar(_ uid: Int64) -> String {
+            return "https://q1.qlogo.cn/g?b=qq&nk=\(uid)&s=100"
+        }
+
         groups = [
-            GroupItem(groupId: 839177932, groupName: "私人測試聊天群", remark: nil, avatar: nil,
+            GroupItem(groupId: 612812383, groupName: "鼬子树", remark: nil, avatar: groupAvatar(612812383),
                       memberCount: 12, maxMemberCount: 500,
                       lastMessageAt: now - 120, lastSeq: 1068, lastText: "晚上好呀，今天有人一起玩吗？",
                       lastSenderName: "晚风", lastFromSelf: false),
-            GroupItem(groupId: 1132032298, groupName: "止戈垣我的世界大群", remark: nil, avatar: nil,
+            GroupItem(groupId: 1132032298, groupName: "止戈垣我的世界大群", remark: nil, avatar: groupAvatar(1132032298),
                       memberCount: 386, maxMemberCount: 500,
                       lastMessageAt: now - 480, lastSeq: 1067, lastText: "[图片]",
                       lastSenderName: "可乐味の雷碧", lastFromSelf: true),
-            GroupItem(groupId: 771313730, groupName: "Lucky star同好闲聊群(˶╹ꇴ╹˶)", remark: nil, avatar: nil,
+            GroupItem(groupId: 771313730, groupName: "Lucky star同好闲聊群(˶╹ꇴ╹˶)", remark: nil, avatar: groupAvatar(771313730),
                       memberCount: 96, maxMemberCount: 200,
                       lastMessageAt: now - 1800, lastSeq: 1066, lastText: "有点恐怖了，在这路上走半天，一个人都没有",
                       lastSenderName: "星野", lastFromSelf: false),
-            GroupItem(groupId: 2150777720, groupName: "HRS ｜ MFL 工具箱① ·=-· 禁广", remark: nil, avatar: nil,
+            GroupItem(groupId: 2150777720, groupName: "HRS ｜ MFL 工具箱① ·=-· 禁广", remark: nil, avatar: groupAvatar(2150777720),
                       memberCount: 218, maxMemberCount: 500,
                       lastMessageAt: now - 3600, lastSeq: 1065, lastText: "gpt会不会有点太强了。",
                       lastSenderName: "橘子", lastFromSelf: false),
-            GroupItem(groupId: 1071397201, groupName: "MC与日常交流群", remark: nil, avatar: nil,
+            GroupItem(groupId: 1071397201, groupName: "MC与日常交流群", remark: nil, avatar: groupAvatar(1071397201),
                       memberCount: 154, maxMemberCount: 500,
                       lastMessageAt: now - 7200, lastSeq: 1064, lastText: "[视频]",
                       lastSenderName: "阿哲", lastFromSelf: false)
         ]
 
         friends = [
-            FriendItem(userId: 10001, nickname: "晚风", remark: nil, avatar: nil,
+            FriendItem(userId: 10001, nickname: "晚风", remark: nil, avatar: friendAvatar(193415929),
                        lastMessageAt: now - 90, lastSeq: 1073, lastText: "好呀，等我上线",
                        lastSenderName: "晚风", lastFromSelf: false),
-            FriendItem(userId: 10002, nickname: "阿哲", remark: nil, avatar: nil,
+            FriendItem(userId: 10002, nickname: "阿哲", remark: nil, avatar: friendAvatar(473204883),
                        lastMessageAt: now - 3600, lastSeq: 1061, lastText: "明天几点开黑？",
                        lastSenderName: "阿哲", lastFromSelf: false),
-            FriendItem(userId: 10003, nickname: "星野", remark: nil, avatar: nil,
+            FriendItem(userId: 10003, nickname: "星野", remark: nil, avatar: friendAvatar(921400473),
                        lastMessageAt: now - 5000, lastSeq: 1058, lastText: "收到",
                        lastSenderName: "可乐味の雷碧", lastFromSelf: true),
-            FriendItem(userId: 10004, nickname: "橘子", remark: "工具箱群管", avatar: nil,
+            FriendItem(userId: 10004, nickname: "橘子", remark: "工具箱群管", avatar: friendAvatar(1848307616),
                        lastMessageAt: nil, lastSeq: nil, lastText: nil, lastSenderName: nil, lastFromSelf: nil),
-            FriendItem(userId: 10005, nickname: "可乐", remark: nil, avatar: nil,
+            FriendItem(userId: 10005, nickname: "可乐", remark: nil, avatar: friendAvatar(2487991427),
                        lastMessageAt: nil, lastSeq: nil, lastText: nil, lastSenderName: nil, lastFromSelf: nil),
-            FriendItem(userId: 10006, nickname: "Liam", remark: nil, avatar: nil,
+            FriendItem(userId: 10006, nickname: "Liam", remark: nil, avatar: friendAvatar(2655084355),
                        lastMessageAt: nil, lastSeq: nil, lastText: nil, lastSenderName: nil, lastFromSelf: nil),
-            FriendItem(userId: 10007, nickname: "小北", remark: nil, avatar: nil,
+            FriendItem(userId: 10007, nickname: "小北", remark: nil, avatar: friendAvatar(3136560962),
                        lastMessageAt: nil, lastSeq: nil, lastText: nil, lastSenderName: nil, lastFromSelf: nil),
-            FriendItem(userId: 10008, nickname: "松饼", remark: nil, avatar: nil,
+            FriendItem(userId: 10008, nickname: "松饼", remark: nil, avatar: friendAvatar(3319085316),
                        lastMessageAt: nil, lastSeq: nil, lastText: nil, lastSenderName: nil, lastFromSelf: nil)
         ]
 
         let meId: Int64 = 2681167798
-        let gid: Int64 = 839177932
-        let gname = "私人測試聊天群"
+        let gid: Int64 = 612812383
+        let gname = "鼬子树"
+        let avatarByUser: [Int64: String] = [
+            10007: friendAvatar(3136560962),
+            10002: friendAvatar(473204883),
+            10003: friendAvatar(921400473),
+            10006: friendAvatar(2655084355),
+            10001: friendAvatar(193415929),
+            10005: friendAvatar(2487991427),
+            10008: friendAvatar(3319085316)
+        ]
         func gm(_ seq: Int, _ uid: Int64, _ name: String, _ text: String, _ ago: Int, mine: Bool = false) -> ChatMessage {
-            let sender = MessageSender(userId: uid, nickname: name)
+            let sender = MessageSender(userId: uid, nickname: name, avatar: mine ? self.me?.avatar : avatarByUser[uid])
             return ChatMessage(seq: seq, messageId: Int64(900000 + seq), messageSeq: seq, messageType: "group",
                                groupId: gid, groupName: gname, userId: uid, selfId: meId, sender: sender,
                                time: now - ago, text: text, isSelf: mine)
@@ -492,7 +508,7 @@ final class AppState: ObservableObject {
 
         let fid: Int64 = 10001
         func fm(_ seq: Int, _ uid: Int64, _ name: String, _ text: String, _ ago: Int, mine: Bool = false) -> ChatMessage {
-            let sender = MessageSender(userId: uid, nickname: name)
+            let sender = MessageSender(userId: uid, nickname: name, avatar: mine ? self.me?.avatar : avatarByUser[fid])
             return ChatMessage(seq: seq, messageId: Int64(910000 + seq), messageSeq: seq, messageType: "private",
                                groupId: nil, groupName: nil, userId: uid, selfId: meId, sender: sender,
                                time: now - ago, text: text, isSelf: mine, peerId: fid)
@@ -509,6 +525,4 @@ final class AppState: ObservableObject {
 
         searchMessages = groupMsgs + friendMsgs
     }
-
 }
-

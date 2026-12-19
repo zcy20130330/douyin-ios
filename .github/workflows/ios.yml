@@ -66,14 +66,15 @@ jobs:
             echo "captured $name"
           }
           shoot 01-messages -QLPreview messages -QLPreviewDemo YES
-          shoot 02-messages-actions -QLPreview messages -QLPreviewDemo YES -QLPreviewExpanded YES
+          shoot 02-profile -QLPreview profile -QLPreviewDemo YES
           shoot 03-chat-group -QLPreview chat-group -QLPreviewDemo YES
           shoot 04-chat-friend -QLPreview chat-friend -QLPreviewDemo YES
           shoot 05-contacts -QLPreview contacts -QLPreviewDemo YES
           shoot 06-search -QLPreview search -QLPreviewDemo YES -QLPreviewQuery a
-          shoot 07-settings -QLPreview settings -QLPreviewDemo YES
-          shoot 08-create-group -QLPreview creategroup -QLPreviewDemo YES
-          shoot 09-add-friend -QLPreview addfriend -QLPreviewDemo YES
+          shoot 07-create-group -QLPreview creategroup -QLPreviewDemo YES
+          shoot 08-add-friend -QLPreview addfriend -QLPreviewDemo YES
+          shoot 09-group-manage -QLPreview group-manage -QLPreviewDemo YES
+          shoot 10-friend-manage -QLPreview friend-manage -QLPreviewDemo YES
           ls -lh screenshots
 
       - name: Upload IPA artifact

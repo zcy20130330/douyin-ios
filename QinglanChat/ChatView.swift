@@ -5,12 +5,29 @@ import UniformTypeIdentifiers
 struct ChatView: View {
     let target: ChatTarget
     @EnvironmentObject var app: AppState
+    @Environment(\.dismiss) private var dismiss
     @State private var input = ""
     @State private var sending = false
     @State private var uploading = false
     @State private var loadingOlder = false
     @State private var photoItem: PhotosPickerItem?
     @State private var errorText: String?
+    @State private var showInfo = false
+
+    private var isPreviewMode: Bool {
+        let p = UserDefaults.standard.string(forKey: "QLPreview") ?? ""
+        return p == "chat-group" || p == "chat-friend"
+    }
+
+    private var groupIdValue: Int64? {
+        if case .group(let gid) = target.key { return gid }
+        return nil
+    }
+
+    private var friendIdValue: Int64? {
+        if case .friend(let uid) = target.key { return uid }
+        return nil
+    }
 
     private var messages: [ChatMessage] {
         app.messages(for: target.key)
@@ -103,8 +120,56 @@ struct ChatView: View {
             composer
         }
         .toolbar(.visible, for: .navigationBar)
+        .toolbar(.hidden, for: .tabBar)
         .navigationTitle(target.title)
         .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(isPreviewMode)
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                if isPreviewMode {
+                    Button {
+                        dismiss()
+                    } label: {
+                        HStack(spacing: 3) {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 17, weight: .semibold))
+                            Text("消息")
+                        }
+                    }
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button {
+                        showInfo = true
+                    } label: {
+                        Label(target.isGroup ? "群管理" : "好友管理",
+                              systemImage: target.isGroup ? "person.2" : "person.crop.circle")
+                    }
+                    if let gid = groupIdValue {
+                        Button {
+                            UIPasteboard.general.string = String(gid)
+                        } label: {
+                            Label("复制群号", systemImage: "doc.on.doc")
+                        }
+                    }
+                    if let uid = friendIdValue {
+                        Button {
+                            UIPasteboard.general.string = String(uid)
+                        } label: {
+                            Label("复制 QQ 号", systemImage: "doc.on.doc")
+                        }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .font(.system(size: 18, weight: .medium))
+                }
+                .accessibilityLabel("对话菜单")
+            }
+        }
+        .sheet(isPresented: $showInfo) {
+            ConversationInfoSheet(target: target)
+        }
         .overlay {
             if uploading {
                 ZStack {

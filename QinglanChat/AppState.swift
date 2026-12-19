@@ -22,6 +22,8 @@ final class AppState: ObservableObject {
     @Published var mutedConversationKeys: Set<String> = []
     @Published var groupRemarks: [String: String] = [:]
     @Published var groupRoles: [Int64: String] = [:]
+    /// 每个群已加载的成员角色：groupId -> userId -> owner/admin/member
+    @Published var groupMemberRoles: [Int64: [Int64: String]] = [:]
     @Published var demoNotices: [GroupNoticeItem] = []
     @Published var demoEssenceMessageIds: Set<Int64> = []
 
@@ -77,15 +79,33 @@ final class AppState: ObservableObject {
     }
 
     func ensureGroupRole(groupId: Int64) async {
-        if groupRoles[groupId] != nil { return }
+        if groupRoles[groupId] != nil && groupMemberRoles[groupId] != nil { return }
         if UserDefaults.standard.bool(forKey: "QLPreviewDemo") {
             groupRoles[groupId] = "admin"
+            groupMemberRoles[groupId] = [
+                193415929: "owner",
+                2681167798: "admin",
+                921400473: "admin",
+                473204883: "member",
+                1848307616: "member",
+                3136560962: "member",
+                3319085316: "member",
+                2655084355: "member",
+                2487991427: "member"
+            ]
             return
         }
         do {
             let data = try await api.groupMembers(groupId: groupId)
-            if let uid = selfUserId, let m = data.members.first(where: { $0.userId == uid }) {
-                groupRoles[groupId] = m.role ?? "member"
+            var map: [Int64: String] = [:]
+            for m in data.members { map[m.userId] = m.role ?? "member" }
+            groupMemberRoles[groupId] = map
+            if let uid = selfUserId ?? me?.userId {
+                if let role = map[uid] {
+                    groupRoles[groupId] = role
+                } else if let m = data.members.first(where: { $0.userId == uid }) {
+                    groupRoles[groupId] = m.role ?? "member"
+                }
             }
         } catch {
             // 忽略：菜单里的管理操作会在拿到角色前保持隐藏
@@ -95,6 +115,11 @@ final class AppState: ObservableObject {
     func isGroupAdmin(groupId: Int64) -> Bool {
         let role = groupRoles[groupId] ?? "member"
         return role == "owner" || role == "admin"
+    }
+
+    func groupMemberRole(groupId: Int64, userId: Int64?) -> String? {
+        guard let userId else { return nil }
+        return groupMemberRoles[groupId]?[userId]
     }
 
     private func persistStars() {
@@ -683,29 +708,37 @@ final class AppState: ObservableObject {
     }
 
 
-    func recall(_ msg: ChatMessage, in key: ConversationKey) {
+    /// 撤回消息：自己的消息或群主/管理员按权限撤回他人消息
+    func recallMessage(_ msg: ChatMessage, in key: ConversationKey) async throws {
         if UserDefaults.standard.bool(forKey: "QLPreviewDemo") {
-            if var list = messagesByConversation[key] {
-                list.removeAll { $0.id == msg.id }
-                messagesByConversation[key] = list
-            }
+            removeRecalledMessage(msg, in: key)
             return
         }
-        guard let mid = msg.messageId else { return }
+        guard let mid = msg.messageId else {
+            throw APIError.server("该消息暂不支持撤回")
+        }
+        _ = try await api.deleteMessage(messageId: mid)
+        removeRecalledMessage(msg, in: key)
+    }
+
+    private func removeRecalledMessage(_ msg: ChatMessage, in key: ConversationKey) {
+        if var list = messagesByConversation[key] {
+            list.removeAll { $0.id == msg.id }
+            messagesByConversation[key] = list
+        }
+        searchMessages.removeAll { $0.id == msg.id }
+        if let gid = msg.groupId, let idx = groups.firstIndex(where: { $0.groupId == gid }), groups[idx].lastSeq == msg.seq {
+            groups[idx].lastText = "[已撤回]"
+        }
+        if case .friend(let uid) = key, let idx = friends.firstIndex(where: { $0.userId == uid }), friends[idx].lastSeq == msg.seq {
+            friends[idx].lastText = "[已撤回]"
+        }
+    }
+
+    func recall(_ msg: ChatMessage, in key: ConversationKey) {
         Task { @MainActor in
             do {
-                _ = try await api.deleteMessage(messageId: mid)
-                if var list = messagesByConversation[key] {
-                    list.removeAll { $0.id == msg.id }
-                    messagesByConversation[key] = list
-                }
-                searchMessages.removeAll { $0.id == msg.id }
-                if let gid = msg.groupId, let idx = groups.firstIndex(where: { $0.groupId == gid }), groups[idx].lastSeq == msg.seq {
-                    groups[idx].lastText = "[已撤回]"
-                }
-                if case .friend(let uid) = key, let idx = friends.firstIndex(where: { $0.userId == uid }), friends[idx].lastSeq == msg.seq {
-                    friends[idx].lastText = "[已撤回]"
-                }
+                try await recallMessage(msg, in: key)
             } catch {
                 bannerError = error.localizedDescription
             }

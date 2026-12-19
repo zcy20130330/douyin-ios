@@ -24,6 +24,7 @@ struct MessageActionOverlay: View {
     let onReply: () -> Void
     let onForward: () -> Void
     let onCopy: () -> Void
+    let onRecall: (() -> Void)?
     let onEssence: (() -> Void)?
     let onDelete: () -> Void
 
@@ -101,6 +102,9 @@ struct MessageActionOverlay: View {
             menuRow("回复", "arrowshape.turn.up.left", action: onReply)
             menuRow("转发", "arrowshape.turn.up.right", action: onForward)
             menuRow("复制", "doc.on.doc", action: onCopy)
+            if let onRecall = onRecall {
+                menuRow("撤回", "arrow.uturn.backward", tint: .red, action: onRecall)
+            }
             if let onEssence = onEssence {
                 menuRow("设为精华", "star.bubble", action: onEssence)
             }

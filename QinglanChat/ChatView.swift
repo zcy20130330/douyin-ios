@@ -249,6 +249,7 @@ struct ChatView: View {
                         closeMenu()
                         showToast("已复制")
                     },
+                    onRecall: recallAction(for: msg),
                     onEssence: essenceAction(for: msg),
                     onDelete: {
                         let wasMine = msg.isMine
@@ -378,6 +379,45 @@ struct ChatView: View {
     private func closeMenu() {
         withAnimation(.easeOut(duration: 0.14)) {
             actionMessage = nil
+        }
+    }
+
+    /// 撤回权限：
+    /// - 群主：可撤回群内所有人的消息
+    /// - 管理员：无时间限制撤回自己的消息和普通成员的消息，不能撤回群主或其他管理员的消息
+    /// - 普通成员 / 私聊：只能撤回自己发出的、2 分钟内的消息
+    private func canRecall(_ msg: ChatMessage) -> Bool {
+        let hasMessageId = msg.messageId != nil || UserDefaults.standard.bool(forKey: "QLPreviewDemo")
+        guard hasMessageId else { return false }
+        if target.isGroup, let gid = groupIdValue {
+            let myRole = app.groupRoles[gid] ?? "member"
+            if myRole == "owner" {
+                return true
+            }
+            if myRole == "admin" {
+                if msg.isMine { return true }
+                let uid = msg.sender?.userId ?? msg.userId
+                let role = app.groupMemberRole(groupId: gid, userId: uid) ?? msg.sender?.role ?? "member"
+                return role == "member"
+            }
+        }
+        guard msg.isMine, let ts = msg.time else { return false }
+        let elapsed = Date().timeIntervalSince1970 - TimeInterval(ts)
+        return elapsed >= -5 && elapsed <= 120
+    }
+
+    private func recallAction(for msg: ChatMessage) -> (() -> Void)? {
+        guard canRecall(msg) else { return nil }
+        return {
+            closeMenu()
+            Task { @MainActor in
+                do {
+                    try await app.recallMessage(msg, in: target.key)
+                    showToast("已撤回")
+                } catch {
+                    errorText = "撤回失败：\(error.localizedDescription)"
+                }
+            }
         }
     }
 

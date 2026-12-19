@@ -2,47 +2,84 @@ import SwiftUI
 import UIKit
 
 private enum WindowChrome {
-    static func dumpWindows() {
+    private static func isWhite(_ c: UIColor?, traits: UITraitCollection) -> Bool {
+        guard let c else { return false }
+        let r = c.resolvedColor(with: traits)
+        var rr: CGFloat = 0, gg: CGFloat = 0, bb: CGFloat = 0, aa: CGFloat = 0
+        if r.getRed(&rr, green: &gg, blue: &bb, alpha: &aa) {
+            return aa > 0.5 && rr > 0.9 && gg > 0.9 && bb > 0.9
+        }
+        var w: CGFloat = 0
+        if r.getWhite(&w, alpha: &aa) { return aa > 0.5 && w > 0.9 }
+        return false
+    }
+
+    private static func dump(_ v: UIView, _ d: Int, _ out: inout String) {
+        guard d <= 8 else { return }
+        out += "\(String(repeating: " ", count: d))\(type(of: v)) frame=\(v.frame) bg=\(String(describing: v.backgroundColor)) layerBG=\(String(describing: v.layer.backgroundColor)) alpha=\(v.alpha) hidden=\(v.isHidden) corner=\(v.layer.cornerRadius)\n"
+        for s in v.subviews { dump(s, d + 1, &out) }
+    }
+
+    static func writeLog() {
+        var out = ""
         for scene in UIApplication.shared.connectedScenes {
             guard let ws = scene as? UIWindowScene else { continue }
             for w in ws.windows {
-                print("QLWIN win=\(type(of: w)) lvl=\(w.windowLevel.rawValue) frame=\(w.frame) bg=\(String(describing: w.backgroundColor)) hidden=\(w.isHidden) key=\(w.isKeyWindow) root=\(String(describing: w.rootViewController.map { type(of: $0) }))")
-                if let root = w.rootViewController?.view {
-                    func dump(_ v: UIView, _ d: Int) {
-                        guard d <= 6 else { return }
-                        print("QLWIN \(String(repeating: " ", count: d))\(type(of: v)) frame=\(v.frame) bg=\(String(describing: v.backgroundColor)) alpha=\(v.alpha) hidden=\(v.isHidden)")
-                        for s in v.subviews { dump(s, d + 1) }
-                    }
-                    dump(root, 0)
-                }
+                out += "WIN \(type(of: w)) lvl=\(w.windowLevel.rawValue) frame=\(w.frame) bg=\(String(describing: w.backgroundColor)) key=\(w.isKeyWindow) root=\(String(describing: w.rootViewController.map { type(of: $0) }))\n"
+                if let root = w.rootViewController?.view { dump(root, 1, &out) }
             }
         }
+        let url = URL(fileURLWithPath: NSHomeDirectory() + "/Documents/qlwin.txt")
+        try? out.write(to: url, atomically: true, encoding: .utf8)
     }
 
-    static func paintContainers(_ color: UIColor) {
-        dumpWindows()
+    static func paint(_ color: UIColor) {
         DispatchQueue.main.async {
             let screen = UIScreen.main.bounds
             for scene in UIApplication.shared.connectedScenes {
                 guard let ws = scene as? UIWindowScene else { continue }
-                for window in ws.windows where window.windowLevel == .normal {
-                    window.backgroundColor = color
-                    guard let root = window.rootViewController?.view else { continue }
-                    root.backgroundColor = color
-                    func walk(_ view: UIView, depth: Int) {
-                        guard depth <= 2 else { return }
-                        if view.bounds.width >= screen.width * 0.9 && view.bounds.height >= screen.height * 0.35 {
-                            view.backgroundColor = color
+                for window in ws.windows {
+                    let traits = window.traitCollection
+                    if window.windowLevel == .normal {
+                        window.backgroundColor = color
+                        if let root = window.rootViewController?.view {
+                            root.backgroundColor = color
+                            func walkApp(_ view: UIView, depth: Int) {
+                                guard depth <= 6 else { return }
+                                if view.bounds.width >= screen.width * 0.9 && view.bounds.height >= screen.height * 0.35 {
+                                    view.backgroundColor = color
+                                }
+                                for sub in view.subviews { walkApp(sub, depth: depth + 1) }
+                            }
+                            for sub in root.subviews { walkApp(sub, depth: 1) }
                         }
-                        for sub in view.subviews { walk(sub, depth: depth + 1) }
+                    } else {
+                        guard let root = window.rootViewController?.view else { continue }
+                        func walkKeyboard(_ view: UIView, depth: Int) {
+                            guard depth <= 10 else { return }
+                            let large = view.bounds.width >= screen.width * 0.8 && view.bounds.height >= 80
+                            if large && isWhite(view.backgroundColor, traits: traits) {
+                                view.backgroundColor = color
+                            }
+                            if large && view.layer.backgroundColor != nil, isWhite(UIColor(cgColor: view.layer.backgroundColor!), traits: traits) {
+                                view.layer.backgroundColor = color.cgColor
+                            }
+                            for sub in view.subviews { walkKeyboard(sub, depth: depth + 1) }
+                        }
+                        walkKeyboard(root, depth: 0)
                     }
-                    for sub in root.subviews { walk(sub, depth: 1) }
                 }
             }
         }
     }
-}
 
+    static func paintWithDelays(_ color: UIColor) {
+        paint(color)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { paint(color) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { paint(color) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { paint(color) }
+    }
+}
 struct SearchView: View {
     @EnvironmentObject var app: AppState
     @State private var query = UserDefaults.standard.string(forKey: "QLPreviewQuery") ?? ""
@@ -150,16 +187,17 @@ struct SearchView: View {
         }
         .background(Theme.bg.ignoresSafeArea(.all))
         .ignoresSafeArea(.keyboard, edges: .bottom)
-        .onAppear { WindowChrome.paintContainers(.systemGroupedBackground) }
-        .onDisappear { WindowChrome.paintContainers(.systemBackground) }
+        .onAppear { WindowChrome.paintWithDelays(.systemGroupedBackground) }
+        .onDisappear { WindowChrome.paintWithDelays(.systemBackground) }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-            WindowChrome.paintContainers(.systemGroupedBackground)
+            WindowChrome.paintWithDelays(.systemGroupedBackground)
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
-            WindowChrome.paintContainers(.systemGroupedBackground)
+            WindowChrome.writeLog()
+            WindowChrome.paintWithDelays(.systemGroupedBackground)
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-            WindowChrome.paintContainers(.systemBackground)
+            WindowChrome.paintWithDelays(.systemBackground)
         }
     }
 }

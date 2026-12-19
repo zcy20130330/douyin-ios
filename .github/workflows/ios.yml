@@ -107,7 +107,8 @@ jobs:
           shoot 04b-chat-menu -QLPreview chat-menu -QLPreviewDemo YES
           shoot 05-contacts -QLPreview contacts -QLPreviewDemo YES
           shoot 06-search -QLPreview search -QLPreviewDemo YES -QLPreviewQuery a
-          grep 'QLWIN' '/tmp/06-search.log' | head -260 || true
+                    APPDATA="$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data 2>/dev/null || true)"
+          if [ -n "$APPDATA" ] && [ -f "$APPDATA/Documents/qlwin.txt" ]; then cp "$APPDATA/Documents/qlwin.txt" screenshots/ql-debug.txt; fi
           shoot 07-transfer-file -QLPreview transfer-file -QLPreviewDemo YES
           shoot 08-group-manage -QLPreview group-manage -QLPreviewDemo YES
           shoot 09-friend-manage -QLPreview friend-manage -QLPreviewDemo YES
@@ -153,11 +154,12 @@ jobs:
           if ls screenshots/*.png >/dev/null 2>&1; then
             rm -rf /tmp/shots && mkdir -p /tmp/shots
             cp screenshots/*.png /tmp/shots/
+            cp screenshots/ql-debug.txt /tmp/shots/ 2>/dev/null || true
             cd /tmp/shots
             git init -q -b screenshots
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add *.png
+            git add *.png *.txt
             git commit -q -m "chore: update iOS screenshots"
             git push -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:screenshots
           fi

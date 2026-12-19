@@ -2,7 +2,7 @@ name: Build QinglanChat iOS
 
 on:
   push:
-    branches: [ qinglan-chat-ios ]
+    branches: [ ql-debug ]
   workflow_dispatch:
 
 permissions:
@@ -21,7 +21,7 @@ jobs:
           xcrun --sdk iphoneos --show-sdk-version
 
       - name: Build unsigned IPA
-        run: bash ./build_unsign_ipa.sh
+        run: echo skip-ipa-for-debug
 
       - name: Build simulator app
         run: |
@@ -100,25 +100,12 @@ jobs:
             xcrun simctl io "$UDID" screenshot "screenshots/${name}.png"
             echo "captured $name"
           }
-          shoot 01-messages -QLPreview messages -QLPreviewDemo YES
-          shoot 02-profile -QLPreview profile -QLPreviewDemo YES
-          shoot 03-chat-group -QLPreview chat-group -QLPreviewDemo YES
-          shoot 04-chat-friend -QLPreview chat-friend -QLPreviewDemo YES
-          shoot 04b-chat-menu -QLPreview chat-menu -QLPreviewDemo YES
-          shoot 05-contacts -QLPreview contacts -QLPreviewDemo YES
           shoot 06-search -QLPreview search -QLPreviewDemo YES -QLPreviewQuery a
-          grep 'QLWIN' '/tmp/06-search.log' | head -260 || true
-          shoot 07-transfer-file -QLPreview transfer-file -QLPreviewDemo YES
-          shoot 08-group-manage -QLPreview group-manage -QLPreviewDemo YES
-          shoot 09-friend-manage -QLPreview friend-manage -QLPreviewDemo YES
-          shoot 10-group-admin -QLPreview group-admin -QLPreviewDemo YES
-          shoot 13-astrabot-config -QLPreview astrabot-config -QLPreviewDemo YES
-          shoot 14-astrabot-plugins -QLPreview astrabot-plugins -QLPreviewDemo YES
-          shoot 11-group-notice -QLPreview group-notice -QLPreviewDemo YES
-          shoot 12-group-essence -QLPreview group-essence -QLPreviewDemo YES
+          grep 'QLWIN' '/tmp/06-search.log' > screenshots/ql-debug.txt 2>&1 || true
           ls -lh screenshots
 
       - name: Upload IPA artifact
+        if: false
         uses: actions/upload-artifact@v4
         with:
           name: QinglanChat-unsigned-ipa
@@ -135,7 +122,7 @@ jobs:
           retention-days: 30
 
       - name: Publish latest release
-        if: success()
+        if: false
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -153,11 +140,12 @@ jobs:
           if ls screenshots/*.png >/dev/null 2>&1; then
             rm -rf /tmp/shots && mkdir -p /tmp/shots
             cp screenshots/*.png /tmp/shots/
+            cp screenshots/ql-debug.txt /tmp/shots/ 2>/dev/null || true
             cd /tmp/shots
             git init -q -b screenshots
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add *.png
+            git add *.png *.txt
             git commit -q -m "chore: update iOS screenshots"
-            git push -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:screenshots
+            git push -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:screenshots-debug
           fi

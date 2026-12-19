@@ -1,16 +1,30 @@
 import SwiftUI
 
+enum AppTab: Hashable {
+    case messages
+    case contacts
+    case search
+}
+
 struct RootView: View {
     @EnvironmentObject var app: AppState
+    @State private var selectedTab: AppTab
+
+    init(initialTab: AppTab = .messages) {
+        _selectedTab = State(initialValue: initialTab)
+    }
 
     var body: some View {
-        TabView {
+        TabView(selection: $selectedTab) {
             MessagesView()
                 .tabItem { Label("消息", systemImage: "bubble.left.and.bubble.right.fill") }
+                .tag(AppTab.messages)
             ContactsView()
                 .tabItem { Label("联系人", systemImage: "person.2.fill") }
+                .tag(AppTab.contacts)
             SearchView()
                 .tabItem { Label("搜索", systemImage: "magnifyingglass") }
+                .tag(AppTab.search)
         }
         .tint(Theme.brand)
         .task { await app.bootstrap() }
@@ -28,9 +42,9 @@ struct PreviewRootView: View {
         Group {
             switch page {
             case "contacts":
-                ContactsView()
+                RootView(initialTab: .contacts)
             case "search":
-                SearchView()
+                RootView(initialTab: .search)
             case "settings":
                 SettingsSheet()
             case "addfriend":
@@ -38,23 +52,25 @@ struct PreviewRootView: View {
             case "creategroup":
                 CreateGroupSheet()
             case "chat-group", "chat-friend":
-                NavigationStack {
-                    if let target = chatTarget {
-                        ChatView(target: target)
-                    } else {
-                        VStack(spacing: 10) {
-                            ProgressView()
-                            Text("加载会话…").font(.footnote).foregroundStyle(.secondary)
-                        }
-                        .navigationTitle(page == "chat-group" ? "群聊" : "私聊")
-                        .navigationBarTitleDisplayMode(.inline)
+                TabView {
+                    NavigationStack {
+                        chatContent
                     }
+                    .tabItem { Label("消息", systemImage: "bubble.left.and.bubble.right.fill") }
+                    Color.clear
+                        .tabItem { Label("联系人", systemImage: "person.2.fill") }
+                    Color.clear
+                        .tabItem { Label("搜索", systemImage: "magnifyingglass") }
                 }
+                .tint(Theme.brand)
             default:
-                MessagesView()
+                RootView()
             }
         }
         .task {
+            if page != "chat-group" && page != "chat-friend" && page != "settings" && page != "addfriend" && page != "creategroup" {
+                return
+            }
             await app.bootstrap()
             guard page == "chat-group" || page == "chat-friend" else { return }
             if page == "chat-group" {
@@ -75,6 +91,20 @@ struct PreviewRootView: View {
                     }
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private var chatContent: some View {
+        if let target = chatTarget {
+            ChatView(target: target)
+        } else {
+            VStack(spacing: 10) {
+                ProgressView()
+                Text("加载会话…").font(.footnote).foregroundStyle(.secondary)
+            }
+            .navigationTitle(page == "chat-group" ? "群聊" : "私聊")
+            .navigationBarTitleDisplayMode(.inline)
         }
     }
 }

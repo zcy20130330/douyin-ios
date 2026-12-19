@@ -71,7 +71,7 @@ struct FriendRow: View {
                     .font(.system(size: 16, weight: .medium))
                     .lineLimit(1)
                 HStack(spacing: 6) {
-                    Text("QQ \(friend.userId)")
+                    Text(verbatim: "QQ \(friend.userId)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     if let nickname = friend.nickname, !nickname.isEmpty, nickname != friend.displayName {

@@ -114,7 +114,7 @@ struct SearchGroupRow: View {
             AvatarView(urlString: group.avatar, size: 42, isGroup: true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(group.displayName).font(.system(size: 15.5, weight: .medium)).lineLimit(1)
-                Text("群号 \(group.groupId) · \(group.memberCount ?? 0) 人")
+                Text(verbatim: "群号 \(group.groupId) · \(group.memberCount ?? 0) 人")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

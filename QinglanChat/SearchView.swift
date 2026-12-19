@@ -3,13 +3,21 @@ import UIKit
 
 private enum WindowChrome {
     static func setBackground(_ color: UIColor) {
-        DispatchQueue.main.async {
+        let apply: () -> Void = {
             for scene in UIApplication.shared.connectedScenes {
                 guard let ws = scene as? UIWindowScene else { continue }
-                let key = ws.windows.first(where: { $0.isKeyWindow }) ?? ws.windows.first
-                key?.backgroundColor = color
+                for window in ws.windows {
+                    window.backgroundColor = color
+                }
+            }
+            for window in UIApplication.shared.windows {
+                window.backgroundColor = color
             }
         }
+        DispatchQueue.main.async(execute: apply)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: apply)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: apply)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: apply)
     }
 }
 

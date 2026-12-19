@@ -104,7 +104,7 @@ struct PreviewRootView: View {
                 } else {
                     ProgressView("加载群管理…")
                 }
-            case "chat-group", "chat-friend", "chat-menu":
+            case "chat-group", "chat-friend", "chat-menu", "chat-menu-group", "chat-menu-member", "chat-menu-admin":
                 TabView {
                     NavigationStack {
                         chatContent
@@ -121,13 +121,13 @@ struct PreviewRootView: View {
             }
         }
         .task {
-            let needBootstrap = ["chat-group", "chat-friend", "chat-menu", "group-manage", "friend-manage", "group-notice", "group-essence", "group-admin", "settings", "profile", "transfer-file", "astrabot-config", "astrabot-plugins"].contains(page)
+            let needBootstrap = ["chat-group", "chat-friend", "chat-menu", "chat-menu-group", "chat-menu-member", "chat-menu-admin", "group-manage", "friend-manage", "group-notice", "group-essence", "group-admin", "settings", "profile", "transfer-file", "astrabot-config", "astrabot-plugins"].contains(page)
             if !needBootstrap { return }
             await app.bootstrap()
-            let needTarget = ["chat-group", "chat-friend", "chat-menu", "group-manage", "friend-manage"].contains(page)
+            let needTarget = ["chat-group", "chat-friend", "chat-menu", "chat-menu-group", "chat-menu-member", "chat-menu-admin", "group-manage", "friend-manage"].contains(page)
             guard needTarget else { return }
             if chatTarget == nil {
-                if page == "chat-group" || page == "group-manage" {
+                if page == "chat-group" || page == "group-manage" || page == "chat-menu-group" || page == "chat-menu-member" || page == "chat-menu-admin" {
                     let picked = app.groups.first(where: { !($0.lastText ?? "").isEmpty }) ?? app.groups.first
                     if let g = picked {
                         chatTarget = app.target(for: .group(g.groupId))

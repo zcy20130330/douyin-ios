@@ -161,11 +161,19 @@ struct ChatView: View {
                     if let last = app.messages(for: target.key).last {
                         proxy.scrollTo(last.id, anchor: .bottom)
                     }
-                    if UserDefaults.standard.string(forKey: "QLPreview") == "chat-menu" {
+                    let previewPage = UserDefaults.standard.string(forKey: "QLPreview") ?? ""
+                    if ["chat-menu", "chat-menu-group", "chat-menu-member", "chat-menu-admin"].contains(previewPage) {
                         try? await Task.sleep(nanoseconds: 500_000_000)
                         if actionMessage == nil {
                             let list = app.messages(for: target.key)
-                            actionMessage = list.last(where: { $0.isMine }) ?? list.last
+                            switch previewPage {
+                            case "chat-menu-member":
+                                actionMessage = list.last(where: { !$0.isMine && app.groupMemberRole(groupId: groupIdValue ?? 0, userId: $0.sender?.userId ?? $0.userId) == "member" })
+                            case "chat-menu-admin":
+                                actionMessage = list.last(where: { !$0.isMine && app.groupMemberRole(groupId: groupIdValue ?? 0, userId: $0.sender?.userId ?? $0.userId) == "admin" })
+                            default:
+                                actionMessage = list.last(where: { $0.isMine }) ?? list.last
+                            }
                         }
                     }
                 }

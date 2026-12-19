@@ -60,7 +60,7 @@ jobs:
           SELECTED_IOS="27.3"
           if [ -z "$LINE" ]; then
             echo "iOS 27.3 运行器不可用，回退到运行器已有的最高版本 iOS 上的 iPhone 17 标准款"
-            FOR VER in $(xcrun simctl list runtimes available | sed -nE 's/^iOS ([0-9]+\.[0-9]+).*/\1/p' | sort -Vu -r); do
+            for VER in $(xcrun simctl list runtimes available | sed -nE 's/^iOS ([0-9]+\.[0-9]+).*/\1/p' | sort -Vu -r); do
               CANDIDATE="$(pick_line "$VER")"
               if [ -n "$CANDIDATE" ]; then LINE="$CANDIDATE"; SELECTED_IOS="$VER"; break; fi
             done

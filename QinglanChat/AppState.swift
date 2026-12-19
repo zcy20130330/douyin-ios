@@ -18,6 +18,8 @@ final class AppState: ObservableObject {
     @Published var starredMessageIds: Set<Int> = []
     @Published var hiddenMessageIds: Set<Int> = []
     @Published var messageReactions: [Int: String] = [:]
+    @Published var pinnedConversationKeys: Set<String> = []
+    @Published var mutedConversationKeys: Set<String> = []
 
     let settings = SettingsStore.shared
     let api = APIClient.shared
@@ -34,6 +36,8 @@ final class AppState: ObservableObject {
             for (k, v) in dict { if let id = Int(k) { out[id] = v } }
             messageReactions = out
         }
+        if let arr = ud.array(forKey: "ql_pinned_convs") as? [String] { pinnedConversationKeys = Set(arr) }
+        if let arr = ud.array(forKey: "ql_muted_convs") as? [String] { mutedConversationKeys = Set(arr) }
         setupSocket()
     }
 
@@ -81,6 +85,64 @@ final class AppState: ObservableObject {
             messagesByConversation[key] = list
         }
         searchMessages.removeAll { $0.id == msg.id }
+    }
+
+    nonisolated static func keyString(_ key: ConversationKey) -> String {
+        switch key {
+        case .group(let id): return "g-\(id)"
+        case .friend(let id): return "f-\(id)"
+        }
+    }
+
+    func isPinned(_ key: ConversationKey) -> Bool { pinnedConversationKeys.contains(Self.keyString(key)) }
+    func isMuted(_ key: ConversationKey) -> Bool { mutedConversationKeys.contains(Self.keyString(key)) }
+
+    func togglePin(_ key: ConversationKey) {
+        let k = Self.keyString(key)
+        if pinnedConversationKeys.contains(k) { pinnedConversationKeys.remove(k) } else { pinnedConversationKeys.insert(k) }
+        UserDefaults.standard.set(Array(pinnedConversationKeys), forKey: "ql_pinned_convs")
+    }
+
+    func toggleMute(_ key: ConversationKey) {
+        let k = Self.keyString(key)
+        if mutedConversationKeys.contains(k) { mutedConversationKeys.remove(k) } else { mutedConversationKeys.insert(k) }
+        UserDefaults.standard.set(Array(mutedConversationKeys), forKey: "ql_muted_convs")
+    }
+
+    // MARK: - 群管理动作（经 212 relay 调用 OneBot）
+
+    func kickGroupMember(groupId: Int64, userId: Int64) async throws {
+        if UserDefaults.standard.bool(forKey: "QLPreviewDemo") {
+            try await Task.sleep(nanoseconds: 220_000_000)
+            return
+        }
+        try await api.relayAction("set_group_kick", params: [
+            "group_id": groupId,
+            "user_id": userId,
+            "reject_add_request": false
+        ])
+    }
+
+    func leaveGroup(groupId: Int64) async throws {
+        if UserDefaults.standard.bool(forKey: "QLPreviewDemo") {
+            try await Task.sleep(nanoseconds: 220_000_000)
+            groups.removeAll { $0.groupId == groupId }
+            return
+        }
+        try await api.relayAction("set_group_leave", params: ["group_id": groupId])
+        groups.removeAll { $0.groupId == groupId }
+    }
+
+    func setGroupCard(groupId: Int64, userId: Int64, card: String) async throws {
+        if UserDefaults.standard.bool(forKey: "QLPreviewDemo") {
+            try await Task.sleep(nanoseconds: 220_000_000)
+            return
+        }
+        try await api.relayAction("set_group_card", params: [
+            "group_id": groupId,
+            "user_id": userId,
+            "card": card
+        ])
     }
 
     private func setupSocket() {
@@ -139,6 +201,9 @@ final class AppState: ObservableObject {
                                     preview: preview, time: f.lastMessageAt, isGroup: false))
         }
         out.sort { a, b in
+            let pa = pinnedConversationKeys.contains(Self.keyString(a.key))
+            let pb = pinnedConversationKeys.contains(Self.keyString(b.key))
+            if pa != pb { return pa }
             let ta = a.time ?? 0
             let tb = b.time ?? 0
             if ta == tb { return a.isGroup && !b.isGroup }
@@ -511,7 +576,7 @@ final class AppState: ObservableObject {
 
         groups = [
             GroupItem(groupId: 612812383, groupName: "鼬子树", remark: nil, avatar: groupAvatar(612812383),
-                      memberCount: 12, maxMemberCount: 500,
+                      memberCount: 7, maxMemberCount: 500,
                       lastMessageAt: now - 120, lastSeq: 1068, lastText: "晚上好呀，今天有人一起玩吗？",
                       lastSenderName: "晚风", lastFromSelf: false),
             GroupItem(groupId: 1132032298, groupName: "止戈垣我的世界大群", remark: nil, avatar: groupAvatar(1132032298),

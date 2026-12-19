@@ -135,24 +135,36 @@ struct ProfileView: View {
 
 struct ConversationInfoSheet: View {
     let target: ChatTarget
+
+    var body: some View {
+        if target.isGroup {
+            GroupChatInfoView(target: target)
+        } else {
+            FriendInfoSheet(target: target)
+        }
+    }
+
+    static let demoMembers: [MemberItem] = [
+        MemberItem(userId: 193415929, nickname: "晚风", card: "晚风", avatar: "https://q1.qlogo.cn/g?b=qq&nk=193415929&s=100", role: "owner", title: "腐竹"),
+        MemberItem(userId: 2681167798, nickname: "可乐味の雷碧", card: "可乐味の雷碧", avatar: "https://q1.qlogo.cn/g?b=qq&nk=2681167798&s=100", role: "admin", title: "管理员"),
+        MemberItem(userId: 921400473, nickname: "星野", card: "星野", avatar: "https://q1.qlogo.cn/g?b=qq&nk=921400473&s=100", role: "admin", title: "建筑师"),
+        MemberItem(userId: 473204883, nickname: "阿哲", card: "阿哲", avatar: "https://q1.qlogo.cn/g?b=qq&nk=473204883&s=100", role: "member", title: "萌新"),
+        MemberItem(userId: 1848307616, nickname: "橘子", card: "橘子", avatar: "https://q1.qlogo.cn/g?b=qq&nk=1848307616&s=100", role: "member", title: nil),
+        MemberItem(userId: 3136560962, nickname: "小北", card: "小北", avatar: "https://q1.qlogo.cn/g?b=qq&nk=3136560962&s=100", role: "member", title: "水群"),
+        MemberItem(userId: 3319085316, nickname: "松饼", card: "松饼", avatar: "https://q1.qlogo.cn/g?b=qq&nk=3319085316&s=100", role: "member", title: nil)
+    ]
+}
+
+/// 好友管理页（沿用原有只读资料）
+struct FriendInfoSheet: View {
+    let target: ChatTarget
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var app: AppState
-    @State private var members: [MemberItem] = []
-    @State private var loadingMembers = false
-    @State private var memberError: String?
     @State private var copyTip: String?
 
-    private var groupIdValue: Int64? {
-        if case .group(let id) = target.key { return id }
-        return nil
-    }
     private var friendIdValue: Int64? {
         if case .friend(let id) = target.key { return id }
         return nil
-    }
-    private var groupItem: GroupItem? {
-        guard let gid = groupIdValue else { return nil }
-        return app.groups.first(where: { $0.groupId == gid })
     }
     private var friendItem: FriendItem? {
         guard let uid = friendIdValue else { return nil }
@@ -164,124 +176,47 @@ struct ConversationInfoSheet: View {
             List {
                 Section {
                     HStack(spacing: 14) {
-                        AvatarView(urlString: target.avatar ?? groupItem?.avatar ?? friendItem?.avatar, size: 60, isGroup: target.isGroup)
+                        AvatarView(urlString: target.avatar ?? friendItem?.avatar, size: 60)
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(target.title)
-                                .font(.headline)
-                                .lineLimit(2)
-                            if let gid = groupIdValue {
-                                Text(verbatim: "群号 \(gid)")
-                                    .font(.footnote)
-                                    .foregroundStyle(.secondary)
-                            }
+                            Text(target.title).font(.headline).lineLimit(2)
                             if let uid = friendIdValue {
-                                Text(verbatim: "QQ \(uid)")
-                                    .font(.footnote)
-                                    .foregroundStyle(.secondary)
+                                Text(verbatim: "QQ \(uid)").font(.footnote).foregroundStyle(.secondary)
                             }
                         }
                     }
                     .padding(.vertical, 2)
                 }
-
-                if target.isGroup {
-                    Section("群管理") {
-                        LabeledContent("群名称", value: groupItem?.displayName ?? target.title)
-                        if let count = groupItem?.memberCount {
-                            LabeledContent("群成员", value: "\(String(count)) / \(String(groupItem?.maxMemberCount ?? 0))")
+                Section("好友管理") {
+                    if let f = friendItem {
+                        LabeledContent("昵称", value: f.nickname ?? "—")
+                        if let remark = f.remark, !remark.isEmpty {
+                            LabeledContent("备注", value: remark)
                         }
+                    }
+                    if let uid = friendIdValue {
+                        LabeledContent("QQ 号", value: String(uid))
                         Button {
-                            if let gid = groupIdValue {
-                                UIPasteboard.general.string = String(gid)
-                                copyTip = "已复制群号"
-                            }
+                            UIPasteboard.general.string = String(uid)
+                            copyTip = "已复制 QQ 号"
                         } label: {
-                            Label("复制群号", systemImage: "doc.on.doc")
-                        }
-                        if let tip = copyTip {
-                            Text(tip).font(.footnote).foregroundStyle(.secondary)
+                            Label("复制 QQ 号", systemImage: "doc.on.doc")
                         }
                     }
-
-                    Section {
-                        if loadingMembers {
-                            HStack(spacing: 8) {
-                                ProgressView()
-                                Text("正在加载群成员…").foregroundStyle(.secondary)
-                            }
-                        } else if let err = memberError {
-                            Text(err).font(.footnote).foregroundStyle(.secondary)
-                        } else if members.isEmpty {
-                            Text("暂无成员信息").font(.footnote).foregroundStyle(.secondary)
-                        } else {
-                            ForEach(members) { member in
-                                MemberRow(member: member)
-                            }
-                        }
-                    } header: {
-                        Text(verbatim: "群成员（\(members.count)）")
-                    }
-                } else {
-                    Section("好友管理") {
-                        if let f = friendItem {
-                            LabeledContent("昵称", value: f.nickname ?? "—")
-                            if let remark = f.remark, !remark.isEmpty {
-                                LabeledContent("备注", value: remark)
-                            }
-                        }
-                        if let uid = friendIdValue {
-                            LabeledContent("QQ 号", value: String(uid))
-                            Button {
-                                UIPasteboard.general.string = String(uid)
-                                copyTip = "已复制 QQ 号"
-                            } label: {
-                                Label("复制 QQ 号", systemImage: "doc.on.doc")
-                            }
-                        }
-                        if let tip = copyTip {
-                            Text(tip).font(.footnote).foregroundStyle(.secondary)
-                        }
+                    if let tip = copyTip {
+                        Text(tip).font(.footnote).foregroundStyle(.secondary)
                     }
                 }
             }
-            .navigationTitle(target.isGroup ? "群管理" : "好友管理")
+            .listStyle(.insetGrouped)
+            .navigationTitle("好友管理")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("完成") { dismiss() }
                 }
             }
-            .task {
-                if target.isGroup { await loadMembers() }
-            }
         }
     }
-
-    private func loadMembers() async {
-        guard let gid = groupIdValue else { return }
-        loadingMembers = true
-        memberError = nil
-        defer { loadingMembers = false }
-        if UserDefaults.standard.bool(forKey: "QLPreviewDemo") {
-            members = ConversationInfoSheet.demoMembers
-            return
-        }
-        do {
-            let data = try await app.api.groupMembers(groupId: gid)
-            members = data.members
-        } catch {
-            memberError = "加载群成员失败：\(error.localizedDescription)"
-        }
-    }
-
-    static let demoMembers: [MemberItem] = [
-        MemberItem(userId: 193415929, nickname: "晚风", card: "晚风", avatar: "https://q1.qlogo.cn/g?b=qq&nk=193415929&s=100", role: "owner", title: "腐竹"),
-        MemberItem(userId: 921400473, nickname: "星野", card: "星野", avatar: "https://q1.qlogo.cn/g?b=qq&nk=921400473&s=100", role: "admin", title: "建筑师"),
-        MemberItem(userId: 473204883, nickname: "阿哲", card: "阿哲", avatar: "https://q1.qlogo.cn/g?b=qq&nk=473204883&s=100", role: "member", title: "萌新"),
-        MemberItem(userId: 1848307616, nickname: "橘子", card: "橘子", avatar: "https://q1.qlogo.cn/g?b=qq&nk=1848307616&s=100", role: "member", title: nil),
-        MemberItem(userId: 3136560962, nickname: "小北", card: "小北", avatar: "https://q1.qlogo.cn/g?b=qq&nk=3136560962&s=100", role: "member", title: "水群"),
-        MemberItem(userId: 3319085316, nickname: "松饼", card: "松饼", avatar: "https://q1.qlogo.cn/g?b=qq&nk=3319085316&s=100", role: "member", title: nil)
-    ]
 }
 
 struct MemberRow: View {
@@ -466,6 +401,917 @@ struct FileTransferSheet: View {
                 sentToTitle = target.title
             } catch {
                 errorText = "发送失败：\(error.localizedDescription)"
+            }
+        }
+    }
+}
+
+// MARK: - 群聊「聊天信息」页
+
+struct GroupChatInfoView: View {
+    let target: ChatTarget
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var app: AppState
+    @State private var members: [MemberItem] = []
+    @State private var loadingMembers = false
+    @State private var memberError: String?
+    @State private var showInvite = false
+    @State private var showRemoveSheet = false
+    @State private var showFileTransfer = false
+    @State private var showAlbum = false
+    @State private var showStarred = false
+    @State private var showLeaveConfirm = false
+    @State private var leaving = false
+    @State private var errorText: String?
+    @State private var toast: String?
+
+    private var groupId: Int64? {
+        if case .group(let id) = target.key { return id }
+        return nil
+    }
+    private var groupItem: GroupItem? {
+        guard let gid = groupId else { return nil }
+        return app.groups.first(where: { $0.groupId == gid })
+    }
+    private var groupName: String {
+        let n = (groupItem?.groupName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return n.isEmpty ? target.title : n
+    }
+    private var groupAvatar: String? { groupItem?.avatar ?? target.avatar }
+    private var myId: Int64? { app.me?.userId }
+    private var myMember: MemberItem? {
+        guard let uid = myId else { return nil }
+        return members.first(where: { $0.userId == uid })
+    }
+    private var myRole: String { myMember?.role ?? "member" }
+    private var isOwner: Bool { myRole == "owner" }
+    private var isAdmin: Bool { myRole == "owner" || myRole == "admin" }
+    private var memberTotal: Int {
+        if !members.isEmpty { return members.count }
+        return groupItem?.memberCount ?? 0
+    }
+    private var currentCardText: String {
+        let c = (myMember?.card ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return c.isEmpty ? "未设置" : c
+    }
+    private var currentTitleText: String {
+        let t = (myMember?.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.isEmpty ? "未设置" : t
+    }
+    private let gridCols = Array(repeating: GridItem(.flexible(), spacing: 6), count: 5)
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    headerRow
+                }
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+                .listRowInsets(EdgeInsets(top: 4, leading: 10, bottom: 2, trailing: 10))
+
+                memberSection
+
+                Section {
+                    LabeledContent("群名称", value: groupName)
+                    LabeledContent("群备注", value: (groupItem?.remark?.isEmpty == false ? groupItem!.remark! : "未设置"))
+                    LabeledContent("群公告", value: "未设置")
+                    if isAdmin, let gid = groupId {
+                        NavigationLink {
+                            GroupAdminPage(groupId: gid, groupName: groupName, members: $members)
+                        } label: {
+                            HStack {
+                                Text("群管理")
+                                Spacer(minLength: 10)
+                                Text("加群设置、发言管理等")
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.85)
+                            }
+                        }
+                    }
+                }
+
+                Section {
+                    HStack(spacing: 0) {
+                        appButton("文件", "folder.fill", Color.orange) { showFileTransfer = true }
+                        appButton("相册", "photo.fill", Theme.brand) { showAlbum = true }
+                        appButton("精华消息", "star.bubble.fill", Color.green) { showStarred = true }
+                    }
+                    .padding(.vertical, 6)
+                } header: {
+                    Text("群应用")
+                }
+
+                Section {
+                    if let gid = groupId {
+                        NavigationLink {
+                            ChatHistorySearchPage(conversationKey: target.key, title: "查找聊天记录")
+                        } label: {
+                            HStack {
+                                Text("查找聊天记录")
+                                Spacer(minLength: 10)
+                                Text("图片、视频、文件等")
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.85)
+                            }
+                        }
+                    }
+                }
+
+                Section {
+                    Toggle("设为置顶", isOn: Binding(
+                        get: { app.isPinned(target.key) },
+                        set: { _ in app.togglePin(target.key) }
+                    ))
+                    Toggle("消息免打扰", isOn: Binding(
+                        get: { app.isMuted(target.key) },
+                        set: { _ in app.toggleMute(target.key) }
+                    ))
+                }
+
+                Section {
+                    if let gid = groupId, let uid = myId {
+                        NavigationLink {
+                            GroupCardEditPage(groupId: gid, userId: uid,
+                                              initialCard: myMember?.card ?? "", members: $members)
+                        } label: {
+                            HStack {
+                                Text("我在本群的昵称")
+                                Spacer(minLength: 10)
+                                Text(currentCardText)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                        }
+                    }
+                    LabeledContent("我的群头衔", value: currentTitleText)
+                }
+
+                if !isOwner {
+                    Section {
+                        Button(role: .destructive) {
+                            showLeaveConfirm = true
+                        } label: {
+                            HStack {
+                                if leaving { ProgressView() }
+                                Text(leaving ? "正在退出…" : "退出群聊")
+                            }
+                        }
+                        .disabled(leaving)
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle("聊天信息")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
+                }
+            }
+            .task { await loadMembers() }
+            .refreshable { await loadMembers() }
+            .sheet(isPresented: $showInvite) {
+                if let gid = groupId {
+                    GroupInviteSheet(groupId: gid, groupName: groupName, avatar: groupAvatar)
+                }
+            }
+            .sheet(isPresented: $showRemoveSheet) {
+                if let gid = groupId {
+                    GroupMemberRemoveSheet(groupId: gid, groupName: groupName, members: $members)
+                }
+            }
+            .sheet(isPresented: $showFileTransfer) { FileTransferSheet() }
+            .sheet(isPresented: $showAlbum) { GroupAlbumSheet(conversationKey: target.key) }
+            .sheet(isPresented: $showStarred) { StarredMessagesSheet(conversationKey: target.key) }
+            .confirmationDialog("确定退出该群聊？", isPresented: $showLeaveConfirm, titleVisibility: .visible) {
+                Button("退出群聊", role: .destructive) { leaveGroup() }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("退出后将不再接收该群消息，可在 QQ 中重新加入。")
+            }
+            .alert("操作失败", isPresented: Binding(
+                get: { errorText != nil },
+                set: { if !$0 { errorText = nil } }
+            )) {
+                Button("好", role: .cancel) {}
+            } message: {
+                Text(errorText ?? "")
+            }
+            .overlay(alignment: .top) {
+                if let t = toast {
+                    Text(t)
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(Capsule().fill(Color.black.opacity(0.78)))
+                        .padding(.top, 8)
+                        .transition(.opacity)
+                }
+            }
+        }
+    }
+
+    // MARK: 头部
+
+    private var headerRow: some View {
+        HStack(alignment: .center, spacing: 14) {
+            AvatarView(urlString: groupAvatar, size: 64, isGroup: true)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(groupName)
+                    .font(.system(size: 22, weight: .bold))
+                    .lineLimit(2)
+                HStack(spacing: 8) {
+                    if let gid = groupId {
+                        Text(verbatim: "群号 \(gid)")
+                            .font(.system(size: 14))
+                            .foregroundStyle(.secondary)
+                    }
+                    Button {
+                        if let gid = groupId {
+                            UIPasteboard.general.string = String(gid)
+                            showToast("已复制群号")
+                        }
+                    } label: {
+                        Image(systemName: "qrcode")
+                            .font(.system(size: 16))
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("复制群号")
+                }
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    // MARK: 群成员
+
+    @ViewBuilder
+    private var memberSection: some View {
+        Section {
+            if let gid = groupId {
+                NavigationLink {
+                    GroupMemberListPage(groupId: gid, groupName: groupName, members: members)
+                } label: {
+                    HStack {
+                        Text("群成员")
+                        Spacer()
+                        if loadingMembers {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Text(verbatim: "\(memberTotal)人")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+            if let err = memberError {
+                Text(err).font(.footnote).foregroundStyle(.secondary)
+            } else {
+                VStack(alignment: .leading, spacing: 14) {
+                    LazyVGrid(columns: gridCols, spacing: 14) {
+                        ForEach(Array(members.prefix(14))) { member in
+                            VStack(spacing: 5) {
+                                AvatarView(urlString: member.avatar, size: 48)
+                                Text(member.displayName)
+                                    .font(.system(size: 11.5))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
+                                    .foregroundStyle(.primary)
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                        Button {
+                            showInvite = true
+                        } label: {
+                            VStack(spacing: 5) {
+                                Image(systemName: "plus")
+                                    .font(.system(size: 21, weight: .medium))
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 48, height: 48)
+                                    .background(Color(.secondarySystemFill), in: Circle())
+                                Text("邀请")
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.plain)
+
+                        if isAdmin {
+                            Button {
+                                showRemoveSheet = true
+                            } label: {
+                                VStack(spacing: 5) {
+                                    Image(systemName: "minus")
+                                        .font(.system(size: 21, weight: .medium))
+                                        .foregroundStyle(.secondary)
+                                        .frame(width: 48, height: 48)
+                                        .background(Color(.secondarySystemFill), in: Circle())
+                                    Text("移除")
+                                        .font(.system(size: 11.5))
+                                        .foregroundStyle(.secondary)
+                                }
+                                .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    if members.isEmpty && loadingMembers {
+                        HStack(spacing: 8) {
+                            ProgressView()
+                            Text("正在加载群成员…").font(.footnote).foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .padding(.vertical, 6)
+                .listRowSeparator(.hidden)
+            }
+        }
+    }
+
+    private func appButton(_ title: String, _ icon: String, _ color: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 7) {
+                Image(systemName: icon)
+                    .font(.system(size: 25, weight: .semibold))
+                    .foregroundStyle(color)
+                    .frame(height: 32)
+                Text(title)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func loadMembers() async {
+        guard let gid = groupId else { return }
+        if members.isEmpty { loadingMembers = true }
+        memberError = nil
+        defer { loadingMembers = false }
+        if UserDefaults.standard.bool(forKey: "QLPreviewDemo") {
+            members = ConversationInfoSheet.demoMembers
+            return
+        }
+        do {
+            let data = try await app.api.groupMembers(groupId: gid)
+            members = data.members
+        } catch {
+            memberError = "加载群成员失败：\(error.localizedDescription)"
+        }
+    }
+
+    private func leaveGroup() {
+        guard let gid = groupId else { return }
+        leaving = true
+        Task { @MainActor in
+            do {
+                try await app.leaveGroup(groupId: gid)
+                leaving = false
+                dismiss()
+            } catch {
+                leaving = false
+                errorText = "退出群聊失败：\(error.localizedDescription)"
+            }
+        }
+    }
+
+    private func showToast(_ text: String) {
+        withAnimation(.easeOut(duration: 0.15)) { toast = text }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) {
+            withAnimation(.easeIn(duration: 0.2)) {
+                if toast == text { toast = nil }
+            }
+        }
+    }
+}
+
+// MARK: - 群成员列表 / 群管理 / 批量移除
+
+struct GroupMemberListPage: View {
+    let groupId: Int64
+    let groupName: String
+    var members: [MemberItem]
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(members) { MemberRow(member: $0) }
+            } header: {
+                Text(verbatim: "群成员（\(members.count)）")
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle("群成员")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct GroupAdminPage: View {
+    let groupId: Int64
+    let groupName: String
+    @Binding var members: [MemberItem]
+    @EnvironmentObject private var app: AppState
+    @State private var pendingKick: MemberItem?
+    @State private var errorText: String?
+    @State private var busy = false
+    @State private var toast: String?
+
+    private var kickable: [MemberItem] {
+        members.filter { $0.role != "owner" && $0.userId != app.me?.userId }
+    }
+
+    var body: some View {
+        List {
+            Section {
+                if kickable.isEmpty {
+                    Text("暂无可管理的成员").foregroundStyle(.secondary)
+                } else {
+                    ForEach(kickable) { member in
+                        MemberRow(member: member)
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                Button(role: .destructive) {
+                                    pendingKick = member
+                                } label: {
+                                    Label("移出群聊", systemImage: "person.badge.minus")
+                                }
+                            }
+                    }
+                }
+            } header: {
+                Text("成员管理")
+            } footer: {
+                Text("左滑成员可将其移出群聊。仅群主和管理员可见此页面。")
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle("群管理")
+        .navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog("移出群聊", isPresented: Binding(
+            get: { pendingKick != nil },
+            set: { if !$0 { pendingKick = nil } }
+        ), titleVisibility: .visible) {
+            if let m = pendingKick {
+                Button("移出 \(m.displayName)", role: .destructive) { kick(m) }
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("移出后对方将不在本群中。")
+        }
+        .alert("操作失败", isPresented: Binding(
+            get: { errorText != nil },
+            set: { if !$0 { errorText = nil } }
+        )) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(errorText ?? "")
+        }
+        .overlay(alignment: .top) {
+            if let t = toast {
+                Text(t)
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(Capsule().fill(Color.black.opacity(0.78)))
+                    .padding(.top, 8)
+            }
+        }
+    }
+
+    private func kick(_ m: MemberItem) {
+        guard !busy else { return }
+        busy = true
+        pendingKick = nil
+        Task { @MainActor in
+            do {
+                try await app.kickGroupMember(groupId: groupId, userId: m.userId)
+                members.removeAll { $0.userId == m.userId }
+                withAnimation { toast = "已将 \(m.displayName) 移出群聊" }
+            } catch {
+                errorText = "移出失败：\(error.localizedDescription)"
+            }
+            busy = false
+        }
+    }
+}
+
+struct GroupMemberRemoveSheet: View {
+    let groupId: Int64
+    let groupName: String
+    @Binding var members: [MemberItem]
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var app: AppState
+    @State private var selected: Set<Int64> = []
+    @State private var confirming = false
+    @State private var busy = false
+    @State private var errorText: String?
+
+    private var candidates: [MemberItem] {
+        members.filter { $0.role != "owner" && $0.userId != app.me?.userId }
+    }
+    private var selectedMembers: [MemberItem] {
+        candidates.filter { selected.contains($0.userId) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(candidates) { m in
+                        Button {
+                            if selected.contains(m.userId) { selected.remove(m.userId) } else { selected.insert(m.userId) }
+                        } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: selected.contains(m.userId) ? "checkmark.circle.fill" : "circle")
+                                    .font(.system(size: 21))
+                                    .foregroundStyle(selected.contains(m.userId) ? Color.red : Color.secondary)
+                                MemberRow(member: m)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                } header: {
+                    Text("选择要移出的成员")
+                } footer: {
+                    Text("移出后对方将不在「\(groupName)」中，此操作仅群主和管理员可用。")
+                }
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle("移除成员")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(selected.isEmpty ? "移出" : "移出(\(selected.count))") {
+                        confirming = true
+                    }
+                    .disabled(selected.isEmpty || busy)
+                    .tint(.red)
+                }
+            }
+            .confirmationDialog("移出所选成员？", isPresented: $confirming, titleVisibility: .visible) {
+                Button("移出 \(selected.count) 人", role: .destructive) { kickSelected() }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("被移出的成员将不再位于本群。")
+            }
+            .alert("操作失败", isPresented: Binding(
+                get: { errorText != nil },
+                set: { if !$0 { errorText = nil } }
+            )) {
+                Button("好", role: .cancel) {}
+            } message: {
+                Text(errorText ?? "")
+            }
+            .overlay {
+                if busy {
+                    ZStack {
+                        Color.black.opacity(0.15).ignoresSafeArea()
+                        VStack(spacing: 10) {
+                            ProgressView()
+                            Text("正在移出…").font(.footnote)
+                        }
+                        .padding(18)
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                }
+            }
+        }
+    }
+
+    private func kickSelected() {
+        let targets = selectedMembers
+        guard !targets.isEmpty else { return }
+        busy = true
+        Task { @MainActor in
+            var failed: [String] = []
+            for m in targets {
+                do {
+                    try await app.kickGroupMember(groupId: groupId, userId: m.userId)
+                    members.removeAll { $0.userId == m.userId }
+                    selected.remove(m.userId)
+                } catch {
+                    failed.append("\(m.displayName)：\(error.localizedDescription)")
+                }
+            }
+            busy = false
+            if failed.isEmpty {
+                dismiss()
+            } else {
+                errorText = "部分成员移出失败：\n" + failed.joined(separator: "\n")
+            }
+        }
+    }
+}
+
+// MARK: - 邀请 / 改群昵称
+
+struct GroupInviteSheet: View {
+    let groupId: Int64
+    let groupName: String
+    let avatar: String?
+    @Environment(\.dismiss) private var dismiss
+    @State private var copied = false
+
+    private var shareText: String {
+        "加入 QQ 群「\(groupName)」\n群号：\(groupId)"
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    HStack(spacing: 14) {
+                        AvatarView(urlString: avatar, size: 56, isGroup: true)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(groupName).font(.headline).lineLimit(2)
+                            Text(verbatim: "群号 \(groupId)").font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+                Section {
+                    Button {
+                        UIPasteboard.general.string = String(groupId)
+                        copied = true
+                    } label: {
+                        Label(copied ? "已复制群号" : "复制群号", systemImage: copied ? "checkmark.circle.fill" : "doc.on.doc")
+                    }
+                    ShareLink(item: shareText) {
+                        Label("分享群名片", systemImage: "square.and.arrow.up")
+                    }
+                } footer: {
+                    Text("QQ 机器人接口不支持直接拉人入群，可复制群号或分享群名片给好友，让对方在 QQ 中搜索加入。")
+                }
+            }
+            .navigationTitle("邀请好友")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("关闭") { dismiss() }
+                }
+            }
+        }
+    }
+}
+
+struct GroupCardEditPage: View {
+    let groupId: Int64
+    let userId: Int64
+    @Binding var members: [MemberItem]
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var app: AppState
+    @State private var card: String
+    @State private var saving = false
+    @State private var errorText: String?
+
+    init(groupId: Int64, userId: Int64, initialCard: String, members: Binding<[MemberItem]>) {
+        self.groupId = groupId
+        self.userId = userId
+        self._members = members
+        self._card = State(initialValue: initialCard)
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                TextField("输入群昵称", text: $card)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+            } footer: {
+                Text("留空保存会恢复为你的 QQ 昵称。")
+            }
+        }
+        .navigationTitle("我在本群的昵称")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                if saving {
+                    ProgressView()
+                } else {
+                    Button("保存") { save() }
+                }
+            }
+        }
+        .alert("保存失败", isPresented: Binding(
+            get: { errorText != nil },
+            set: { if !$0 { errorText = nil } }
+        )) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(errorText ?? "")
+        }
+    }
+
+    private func save() {
+        let trimmed = card.trimmingCharacters(in: .whitespacesAndNewlines)
+        saving = true
+        Task { @MainActor in
+            do {
+                try await app.setGroupCard(groupId: groupId, userId: userId, card: trimmed)
+                if let idx = members.firstIndex(where: { $0.userId == userId }) {
+                    let m = members[idx]
+                    let newCard: String? = trimmed.isEmpty ? m.nickname : trimmed
+                    members[idx] = MemberItem(userId: m.userId, nickname: m.nickname, card: newCard,
+                                              avatar: m.avatar, role: m.role, title: m.title)
+                }
+                saving = false
+                dismiss()
+            } catch {
+                saving = false
+                errorText = "修改群昵称失败：\(error.localizedDescription)"
+            }
+        }
+    }
+}
+
+// MARK: - 聊天记录搜索 / 相册 / 精华消息
+
+struct ChatHistorySearchPage: View {
+    let conversationKey: ConversationKey
+    let title: String
+    @EnvironmentObject private var app: AppState
+    @State private var query = ""
+
+    private var results: [ChatMessage] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let all = app.messages(for: conversationKey).reversed()
+        guard !q.isEmpty else { return Array(all) }
+        return all.filter { m in
+            let text = (m.text ?? m.displayText).lowercased()
+            let sender = (m.sender?.displayName ?? "").lowercased()
+            return text.contains(q) || sender.contains(q)
+        }
+    }
+
+    var body: some View {
+        List {
+            ForEach(results) { m in
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text(m.isMine ? "我" : (m.sender?.displayName ?? "成员"))
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Text(TimeFmt.chat(m.time))
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    Text(m.displayText)
+                        .font(.system(size: 15))
+                        .lineLimit(3)
+                }
+                .padding(.vertical, 2)
+            }
+        }
+        .listStyle(.plain)
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索聊天记录")
+        .overlay {
+            if results.isEmpty {
+                ContentUnavailableView.search(text: query)
+            }
+        }
+    }
+}
+
+struct GroupAlbumSheet: View {
+    let conversationKey: ConversationKey
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var app: AppState
+
+    private struct Photo: Identifiable {
+        let id: Int
+        let url: URL
+    }
+
+    private var photos: [Photo] {
+        var out: [Photo] = []
+        for m in app.messages(for: conversationKey) {
+            guard let seg = m.imageSegment, let url = resolveURL(seg) else { continue }
+            out.append(Photo(id: m.id, url: url))
+        }
+        return out.reversed()
+    }
+
+    private let cols = Array(repeating: GridItem(.flexible(), spacing: 3), count: 3)
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if photos.isEmpty {
+                    ContentUnavailableView("暂无图片", systemImage: "photo.on.rectangle", description: Text("当前会话里还没有图片消息"))
+                } else {
+                    ScrollView {
+                        LazyVGrid(columns: cols, spacing: 3) {
+                            ForEach(photos) { p in
+                                Color.clear
+                                    .aspectRatio(1, contentMode: .fit)
+                                    .overlay(
+                                        AsyncImage(url: p.url) { phase in
+                                            switch phase {
+                                            case .success(let img):
+                                                img.resizable().scaledToFill()
+                                            case .failure:
+                                                Image(systemName: "photo").foregroundStyle(.secondary)
+                                            default:
+                                                ProgressView()
+                                            }
+                                        }
+                                    )
+                                    .clipped()
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("相册")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("关闭") { dismiss() }
+                }
+            }
+        }
+    }
+
+    private func resolveURL(_ seg: MessageSegment) -> URL? {
+        if let s = seg.data.values["url"], !s.isEmpty, let u = URL(string: s) { return u }
+        if let f = seg.data.values["file"] {
+            if f.hasPrefix("cpmedia:") {
+                return app.api.mediaURL(for: String(f.dropFirst("cpmedia:".count)))
+            }
+            if f.hasPrefix("http://") || f.hasPrefix("https://") { return URL(string: f) }
+        }
+        return nil
+    }
+}
+
+struct StarredMessagesSheet: View {
+    let conversationKey: ConversationKey
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var app: AppState
+
+    private var starred: [ChatMessage] {
+        var seen = Set<Int>()
+        var out: [ChatMessage] = []
+        for m in app.messages(for: conversationKey) + app.searchMessages where app.starredMessageIds.contains(m.id) {
+            if seen.insert(m.id).inserted { out.append(m) }
+        }
+        return out.sorted { ($0.time ?? 0) > ($1.time ?? 0) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if starred.isEmpty {
+                    ContentUnavailableView("暂无精华消息", systemImage: "star.bubble", description: Text("长按消息并选择「添加星标」后会出现在这里"))
+                } else {
+                    List {
+                        ForEach(starred) { m in
+                            HStack(alignment: .top, spacing: 10) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    HStack {
+                                        Text(m.isMine ? "我" : (m.sender?.displayName ?? "成员"))
+                                            .font(.system(size: 13, weight: .semibold))
+                                            .foregroundStyle(.secondary)
+                                        Spacer()
+                                        Text(TimeFmt.chat(m.time))
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Text(m.displayText).font(.system(size: 15)).lineLimit(4)
+                                }
+                                Button {
+                                    app.toggleStar(m)
+                                } label: {
+                                    Image(systemName: "star.fill").foregroundStyle(Color.yellow)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                    .listStyle(.plain)
+                }
+            }
+            .navigationTitle("精华消息")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("关闭") { dismiss() }
+                }
             }
         }
     }

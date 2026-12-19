@@ -198,6 +198,35 @@ final class APIClient {
         return try await request("/media", method: "POST", body: body, contentType: "multipart/form-data; boundary=\(boundary)", timeout: 120)
     }
 
+    /// 调用 212 网关的 OneBot HTTP relay（群管理动作：踢人 / 退群 / 改群名片）
+    func relayAction(_ action: String, params: [String: Any]) async throws {
+        let url = try endpointURL("/relay/\(action)")
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 30
+        req.setValue(SettingsStore.shared.edgeKey, forHTTPHeaderField: "X-Access-Key")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try JSONSerialization.data(withJSONObject: params)
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: req)
+        } catch {
+            throw APIError.network(error.localizedDescription)
+        }
+        guard let http = response as? HTTPURLResponse else { throw APIError.badResponse }
+        if http.statusCode == 404 { throw APIError.http(404, "接口不可用或鉴权失败，请检查 Key 与服务器地址") }
+        if http.statusCode == 401 { throw APIError.http(401, "鉴权失败，请检查 Access Key") }
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw APIError.decode("服务器返回了无法识别的响应")
+        }
+        let status = obj["status"] as? String
+        let retcode = (obj["retcode"] as? NSNumber)?.intValue ?? (obj["retcode"] as? Int)
+        if status == "ok" && retcode == 0 { return }
+        let msg = (obj["wording"] as? String) ?? (obj["message"] as? String) ?? (obj["error"] as? String) ?? "操作失败"
+        throw APIError.server(msg)
+    }
+
     func mediaURL(for id: String) -> URL? {
         guard var comps = URLComponents(string: baseURLString) else { return nil }
         var basePath = comps.path

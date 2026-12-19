@@ -104,6 +104,7 @@ struct SearchView: View {
                 }
             }
         }
+        .background(Theme.bg.ignoresSafeArea(.all))
     }
 }
 

@@ -6,32 +6,35 @@ struct MessageBubble: View {
     let conversationKey: ConversationKey
     @EnvironmentObject var app: AppState
 
+    private var hasAvatarSlot: Bool {
+        !message.isMine && isGroup
+    }
+
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
-            if message.isMine { Spacer(minLength: 44) }
-            if !message.isMine {
+            if message.isMine { Spacer(minLength: 46) }
+            if hasAvatarSlot {
                 AvatarView(urlString: message.sender?.avatar, size: 36)
             }
             VStack(alignment: message.isMine ? .trailing : .leading, spacing: 3) {
-                if !message.isMine && isGroup {
+                if hasAvatarSlot {
                     Text(message.sender?.displayName ?? "")
-                        .font(.caption)
+                        .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
-                        .padding(.horizontal, 4)
+                        .padding(.leading, 4)
+                        .lineLimit(1)
                 }
                 bubbleContent
-                Text(TimeFmt.chat(message.time))
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 4)
             }
-            if !message.isMine { Spacer(minLength: 44) }
+            if !message.isMine { Spacer(minLength: hasAvatarSlot ? 40 : 46) }
         }
         .contextMenu {
-            Button {
-                UIPasteboard.general.string = message.text ?? ""
-            } label: {
-                Label("复制文本", systemImage: "doc.on.doc")
+            if let text = message.text, !text.isEmpty {
+                Button {
+                    UIPasteboard.general.string = text
+                } label: {
+                    Label("复制文本", systemImage: "doc.on.doc")
+                }
             }
             if message.isMine && message.messageId != nil {
                 Button(role: .destructive) {
@@ -43,34 +46,84 @@ struct MessageBubble: View {
         }
     }
 
+    // MARK: - 内容
+
     @ViewBuilder
     private var bubbleContent: some View {
         if let seg = message.imageSegment, let url = imageURL(seg) {
-            AsyncImage(url: url) { phase in
-                switch phase {
-                case .success(let image):
-                    image
-                        .resizable()
-                        .scaledToFit()
-                        .frame(maxWidth: 220, maxHeight: 260)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                case .failure:
-                    textBubble(message.displayText)
-                case .empty:
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(Color(.secondarySystemBackground))
-                            .frame(width: 160, height: 120)
-                        ProgressView()
-                    }
-                @unknown default:
-                    textBubble(message.displayText)
-                }
-            }
+            imageBubble(url: url, fallback: message.displayText)
         } else if let seg = message.fileSegment {
             fileBubble(seg)
         } else {
             textBubble(message.displayText)
+        }
+    }
+
+    private func textBubble(_ text: String) -> some View {
+        let fg = message.isMine ? Color.white : Color.primary
+        let meta = message.isMine ? Color.white.opacity(0.80) : Color.secondary
+        return HStack(alignment: .bottom, spacing: 7) {
+            Text(text)
+                .font(.system(size: 16))
+                .foregroundStyle(fg)
+                .fixedSize(horizontal: false, vertical: true)
+                .layoutPriority(1)
+            metaView(meta)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(bubbleBackground)
+        .frame(maxWidth: 288, alignment: message.isMine ? .trailing : .leading)
+    }
+
+    private func metaView(_ color: Color) -> some View {
+        HStack(spacing: 3) {
+            Text(TimeFmt.chat(message.time))
+                .font(.system(size: 10.5))
+            if message.isMine {
+                HStack(spacing: -3.5) {
+                    Image(systemName: "checkmark")
+                    Image(systemName: "checkmark")
+                }
+                .font(.system(size: 8.5, weight: .bold))
+                .padding(.leading, 1)
+            }
+        }
+        .foregroundStyle(color)
+        .fixedSize()
+        .padding(.bottom, 1)
+    }
+
+    @ViewBuilder
+    private func imageBubble(url: URL, fallback: String) -> some View {
+        let meta = Color.white
+        AsyncImage(url: url) { phase in
+            switch phase {
+            case .success(let image):
+                image
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: 220, maxHeight: 260)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(alignment: .bottomTrailing) {
+                        metaView(meta)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(Color.black.opacity(0.42), in: Capsule())
+                            .padding(7)
+                    }
+            case .failure:
+                textBubble(fallback)
+            case .empty:
+                ZStack {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(Color(.secondarySystemBackground))
+                        .frame(width: 160, height: 120)
+                    ProgressView()
+                }
+            @unknown default:
+                textBubble(fallback)
+            }
         }
     }
 
@@ -81,31 +134,49 @@ struct MessageBubble: View {
             return (rawFile as NSString).lastPathComponent.isEmpty ? "文件" : (rawFile as NSString).lastPathComponent
         }()
         let fg = message.isMine ? Color.white : Color.primary
-        let sub = message.isMine ? Color.white.opacity(0.75) : Color.secondary
+        let sub = message.isMine ? Color.white.opacity(0.78) : Color.secondary
+        let meta = message.isMine ? Color.white.opacity(0.80) : Color.secondary
         return Button {
             if let url = downloadURL(seg) { openExternal(url.absoluteString) }
         } label: {
-            HStack(spacing: 10) {
-                Image(systemName: "doc.fill")
-                    .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(message.isMine ? Color.white : Theme.brand)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(name).font(.system(size: 14.5, weight: .medium)).foregroundStyle(fg).lineLimit(2)
-                    Text("文件 · 点击下载").font(.system(size: 11)).foregroundStyle(sub)
+            HStack(alignment: .bottom, spacing: 9) {
+                HStack(spacing: 10) {
+                    Image(systemName: "doc.fill")
+                        .font(.system(size: 24, weight: .semibold))
+                        .foregroundStyle(message.isMine ? Color.white : Theme.brand)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(name).font(.system(size: 15, weight: .medium)).foregroundStyle(fg).lineLimit(2)
+                        Text("文件 · 点击下载").font(.system(size: 11.5)).foregroundStyle(sub)
+                    }
                 }
-                Spacer(minLength: 4)
-                Image(systemName: "arrow.down.circle").foregroundStyle(sub)
+                metaView(meta)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
-            .frame(minWidth: 190, maxWidth: 250, alignment: .leading)
-            .background(message.isMine ? Theme.bubbleMine : Theme.bubbleOther, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 15, style: .continuous)
-                    .stroke(message.isMine ? Color.clear : Color.black.opacity(0.07), lineWidth: 0.7)
-            )
+            .frame(minWidth: 196, maxWidth: 288, alignment: .leading)
+            .background(bubbleBackground)
         }
         .buttonStyle(.plain)
+    }
+
+    // MARK: - 气泡外观（时间/双勾在气泡内，带小尾巴）
+
+    private var bubbleFill: Color {
+        message.isMine ? Theme.bubbleMine : Theme.bubbleOther
+    }
+
+    private var bubbleBackground: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(bubbleFill)
+            BubbleTail()
+                .fill(bubbleFill)
+                .frame(width: 8, height: 9)
+                .scaleEffect(x: message.isMine ? -1 : 1, anchor: .center)
+                .offset(x: message.isMine ? 5 : -5, y: 0)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: message.isMine ? .bottomTrailing : .bottomLeading)
+        }
+        .shadow(color: Color.black.opacity(0.05), radius: 1, x: 0, y: 1)
     }
 
     private func downloadURL(_ seg: MessageSegment) -> URL? {
@@ -115,19 +186,6 @@ struct MessageBubble: View {
         if let s = seg.data.values["url"], let u = URL(string: s) { return u }
         if let f = seg.data.values["file"], let u = URL(string: f) { return u }
         return nil
-    }
-
-    private func textBubble(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 15.5))
-            .foregroundStyle(message.isMine ? Color.white : Color.primary)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(message.isMine ? Theme.bubbleMine : Theme.bubbleOther, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 15, style: .continuous)
-                    .stroke(message.isMine ? Color.clear : Color.black.opacity(0.07), lineWidth: 0.7)
-            )
     }
 
     private func imageURL(_ seg: MessageSegment) -> URL? {
@@ -140,5 +198,19 @@ struct MessageBubble: View {
             if f.hasPrefix("http://") || f.hasPrefix("https://") { return URL(string: f) }
         }
         return nil
+    }
+}
+
+/// 气泡底部的小尾巴
+struct BubbleTail: Shape {
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: 0, y: 0))
+        p.addQuadCurve(to: CGPoint(x: rect.width, y: rect.height * 0.92),
+                       control: CGPoint(x: rect.width * 0.30, y: rect.height * 0.55))
+        p.addQuadCurve(to: CGPoint(x: 0, y: rect.height),
+                       control: CGPoint(x: rect.width * 0.55, y: rect.height * 1.02))
+        p.closeSubpath()
+        return p
     }
 }

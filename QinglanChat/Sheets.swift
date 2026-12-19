@@ -274,11 +274,11 @@ struct ConversationInfoSheet: View {
     }
 
     static let demoMembers: [MemberItem] = [
-        MemberItem(userId: 193415929, nickname: "晚风", card: "晚风", avatar: "https://q1.qlogo.cn/g?b=qq&nk=193415929&s=100", role: "owner", title: nil),
+        MemberItem(userId: 193415929, nickname: "晚风", card: "晚风", avatar: "https://q1.qlogo.cn/g?b=qq&nk=193415929&s=100", role: "owner", title: "腐竹"),
         MemberItem(userId: 921400473, nickname: "星野", card: "星野", avatar: "https://q1.qlogo.cn/g?b=qq&nk=921400473&s=100", role: "admin", title: "建筑师"),
-        MemberItem(userId: 473204883, nickname: "阿哲", card: "阿哲", avatar: "https://q1.qlogo.cn/g?b=qq&nk=473204883&s=100", role: "member", title: nil),
+        MemberItem(userId: 473204883, nickname: "阿哲", card: "阿哲", avatar: "https://q1.qlogo.cn/g?b=qq&nk=473204883&s=100", role: "member", title: "萌新"),
         MemberItem(userId: 1848307616, nickname: "橘子", card: "橘子", avatar: "https://q1.qlogo.cn/g?b=qq&nk=1848307616&s=100", role: "member", title: nil),
-        MemberItem(userId: 3136560962, nickname: "小北", card: "小北", avatar: "https://q1.qlogo.cn/g?b=qq&nk=3136560962&s=100", role: "member", title: nil),
+        MemberItem(userId: 3136560962, nickname: "小北", card: "小北", avatar: "https://q1.qlogo.cn/g?b=qq&nk=3136560962&s=100", role: "member", title: "水群"),
         MemberItem(userId: 3319085316, nickname: "松饼", card: "松饼", avatar: "https://q1.qlogo.cn/g?b=qq&nk=3319085316&s=100", role: "member", title: nil)
     ]
 }
@@ -286,30 +286,41 @@ struct ConversationInfoSheet: View {
 struct MemberRow: View {
     let member: MemberItem
 
+    private var badgeColor: Color {
+        switch member.role {
+        case "owner": return Color(red: 0.86, green: 0.57, blue: 0.0)   // 群主：黄色
+        case "admin": return Color(red: 0.0, green: 0.64, blue: 0.68)   // 管理员：青色
+        default: return Color(red: 0.55, green: 0.30, blue: 0.86)        // 普通成员：紫色
+        }
+    }
+
+    private var badgeText: String {
+        if let t = member.title?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty {
+            return t
+        }
+        switch member.role {
+        case "owner": return "群主"
+        case "admin": return "管理员"
+        default: return "成员"
+        }
+    }
+
     var body: some View {
         HStack(spacing: 12) {
-            AvatarView(urlString: member.avatar, size: 38)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(member.displayName)
-                    .font(.system(size: 15.5, weight: .medium))
-                    .lineLimit(1)
-                if let sub = member.subtitle {
-                    Text(sub)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-            }
-            Spacer(minLength: 4)
-            if let badge = member.roleBadge {
-                Text(badge)
-                    .font(.caption2.weight(.medium))
-                    .foregroundStyle(badge == "群主" ? Theme.brand : Color.secondary)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(Color(.secondarySystemBackground), in: Capsule())
-            }
+            AvatarView(urlString: member.avatar, size: 40)
+            Text(member.displayName)
+                .font(.system(size: 16, weight: .medium))
+                .lineLimit(1)
+            Spacer(minLength: 8)
+            Text(badgeText)
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(badgeColor)
+                .lineLimit(1)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(badgeColor.opacity(0.16), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
         }
+        .padding(.vertical, 2)
     }
 }
 

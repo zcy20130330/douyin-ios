@@ -3,16 +3,13 @@ import UIKit
 
 private enum WindowChrome {
     static func setBackground(_ color: UIColor) {
-        let apply: () -> Void = {
+        DispatchQueue.main.async {
             for scene in UIApplication.shared.connectedScenes {
                 guard let ws = scene as? UIWindowScene else { continue }
-                for window in ws.windows {
-                    window.backgroundColor = color
-                    window.rootViewController?.view.backgroundColor = color
-                }
+                let key = ws.windows.first(where: { $0.isKeyWindow }) ?? ws.windows.first
+                key?.backgroundColor = color
             }
         }
-        if Thread.isMainThread { apply() } else { DispatchQueue.main.async(execute: apply) }
     }
 }
 
@@ -123,6 +120,12 @@ struct SearchView: View {
         .background(Theme.bg.ignoresSafeArea(.all))
         .onAppear { WindowChrome.setBackground(.systemGroupedBackground) }
         .onDisappear { WindowChrome.setBackground(.systemBackground) }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            WindowChrome.setBackground(.systemGroupedBackground)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+            WindowChrome.setBackground(.systemGroupedBackground)
+        }
     }
 }
 

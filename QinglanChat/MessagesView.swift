@@ -53,9 +53,10 @@ struct MessagesView: View {
                     .foregroundStyle(.primary)
                 }
                 .padding(.leading, 5)
-                .padding(.trailing, 10)
+                .padding(.trailing, 14)
                 .padding(.vertical, 5)
                 .contentShape(Capsule())
+                .qlGlass(in: Capsule())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("个人主页与设置")
@@ -79,6 +80,7 @@ struct MessagesView: View {
                     .foregroundStyle(Color.primary)
                     .frame(width: 42, height: 42)
                     .contentShape(Circle())
+                    .qlGlass(in: Circle())
             }
             .qlTapOnly()
             .accessibilityLabel("更多操作")
@@ -86,6 +88,8 @@ struct MessagesView: View {
         .padding(.horizontal, 16)
         .padding(.top, 6)
         .padding(.bottom, 10)
+        // 让玻璃控件及其下方阴影盖在会话列表之上，避免列表白底把阴影拦腰截断
+        .zIndex(1)
     }
 
     private var statusText: String {

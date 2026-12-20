@@ -86,7 +86,8 @@ struct MessagesView: View {
         .padding(.horizontal, 16)
         .padding(.top, 6)
         .padding(.bottom, 10)
-        .background(Color(.systemBackground))
+        // 让玻璃控件及其下方阴影盖在会话列表之上，避免列表白底把阴影拦腰截断
+        .zIndex(1)
     }
 
     private var statusText: String {

@@ -234,7 +234,6 @@ struct ChatView: View {
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     composer
                 }
-            }
         }
         .toolbar(.visible, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)

@@ -25,6 +25,7 @@ struct ChatView: View {
     @State private var shareItem: ShareItem?
     @State private var toastText: String?
     @State private var entryAnimationEnabled = false
+    @State private var rowFrames: [Int: CGRect] = [:]
     @FocusState private var inputFocused: Bool
 
     init(target: ChatTarget, initialMessageId: Int? = nil) {
@@ -102,6 +103,10 @@ struct ChatView: View {
 
     var body: some View {
         ScrollViewReader { proxy in
+            GeometryReader { scrollGeo in
+                let scrollGlobal = scrollGeo.frame(in: .global)
+                let pinGlobalY = scrollGlobal.minY + scrollGeo.safeAreaInsets.top
+                let sticky = stickyGroupAvatar(frames: rowFrames, pinGlobalY: pinGlobalY)
                 ScrollView {
                     LazyVStack(spacing: 0) {
                         if app.messagesByConversation[target.key] == nil {
@@ -147,15 +152,30 @@ struct ChatView: View {
                                     if target.isGroup && msg.isMine && messages[idx - 1].isMine { return true }
                                     return false
                                 }()
+                                let prevIsEvent = idx > 0 && messages[idx - 1].isSystemEvent
+                                let rowTopPadding: CGFloat = {
+                                    guard idx > 0 else { return 0 }
+                                    if msg.isSystemEvent { return prevIsEvent ? 4 : 6 }
+                                    if prevIsEvent { return 6 }
+                                    return compactTop ? 3 : 10
+                                }()
                                 MessageBubble(message: msg, isGroup: target.isGroup, conversationKey: target.key,
-                                              runPosition: pos) { tapped in
+                                              runPosition: pos, hideAvatar: sticky?.firstId == msg.id) { tapped in
                                     withAnimation(.easeOut(duration: 0.15)) {
                                         actionMessage = tapped
                                     }
                                 }
+                                .background(
+                                    GeometryReader { rowGeo in
+                                        Color.clear.preference(
+                                            key: ChatRowFramePreferenceKey.self,
+                                            value: [msg.id: rowGeo.frame(in: .global)]
+                                        )
+                                    }
+                                )
                                 .id(msg.id)
                                 .transition(messageEntryTransition)
-                                .padding(.top, idx == 0 ? 0 : (compactTop ? 3 : 10))
+                                .padding(.top, rowTopPadding)
                                 .background(
                                     RoundedRectangle(cornerRadius: 14, style: .continuous)
                                         .fill(highlightedMessageId == msg.id ? Theme.brand.opacity(0.12) : Color.clear)
@@ -187,6 +207,9 @@ struct ChatView: View {
                 }
                 .onPreferenceChange(ChatScrollOffsetKey.self) { offset in
                     handleScrollOffset(offset, proxy: proxy)
+                }
+                .onPreferenceChange(ChatRowFramePreferenceKey.self) { frames in
+                    if frames != rowFrames { rowFrames = frames }
                 }
                 .onChange(of: lastMessageId) { _, newId in
                     guard let newId = newId, !pendingInitialLocate else { return }
@@ -253,6 +276,19 @@ struct ChatView: View {
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     composer
                 }
+                .overlay(alignment: .topLeading) {
+                    if let sticky = sticky {
+                        stickyAvatarLayer(sticky,
+                                          pinGlobalY: pinGlobalY,
+                                          scrollGlobal: scrollGlobal,
+                                          scrollSize: scrollGeo.size,
+                                          safeLeading: scrollGeo.safeAreaInsets.leading)
+                    }
+                }
+            }
+        }
+        .onChange(of: target.key) { _, _ in
+            rowFrames = [:]
         }
         .toolbar(.visible, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
@@ -656,6 +692,79 @@ struct ChatView: View {
         }
     }
 
+    // MARK: - 群聊连续消息头像吸顶
+
+    /// 找出视口顶部正在经过的连续消息段：首条头像滑到顶部后固定，直到末条消息顶部触顶再随它滑出
+    private func stickyGroupAvatar(frames: [Int: CGRect], pinGlobalY: CGFloat) -> StickyGroupAvatar? {
+        guard target.isGroup else { return nil }
+        let list = messages
+        guard list.count > 1 else { return nil }
+        let avatarSize: CGFloat = 36
+        var i = 0
+        while i < list.count {
+            let first = list[i]
+            guard !first.isMine, !first.isSystemEvent,
+                  let uid = first.sender?.userId ?? first.userId else {
+                i += 1
+                continue
+            }
+            var j = i
+            while j + 1 < list.count {
+                let next = list[j + 1]
+                guard !next.isMine, !next.isSystemEvent,
+                      let nid = next.sender?.userId ?? next.userId,
+                      nid == uid else { break }
+                j += 1
+            }
+            if j > i {
+                var anyVisible = false
+                var k = i
+                while k <= j {
+                    if frames[list[k].id] != nil {
+                        anyVisible = true
+                        break
+                    }
+                    k += 1
+                }
+                if anyVisible {
+                    let firstTop = frames[first.id]?.minY ?? -CGFloat.greatestFiniteMagnitude
+                    let lastTop = frames[list[j].id]?.minY ?? CGFloat.greatestFiniteMagnitude
+                    if firstTop < pinGlobalY {
+                        let y = max(firstTop, min(pinGlobalY, lastTop))
+                        if y > pinGlobalY - avatarSize - 0.5 && y <= pinGlobalY + 0.5 {
+                            return StickyGroupAvatar(firstId: first.id,
+                                                     avatarURL: first.sender?.avatar,
+                                                     yGlobal: y)
+                        }
+                    }
+                }
+            }
+            i = j + 1
+        }
+        return nil
+    }
+
+    @ViewBuilder
+    private func stickyAvatarLayer(_ sticky: StickyGroupAvatar,
+                                   pinGlobalY: CGFloat,
+                                   scrollGlobal: CGRect,
+                                   scrollSize: CGSize,
+                                   safeLeading: CGFloat) -> some View {
+        let topOffset = max(0, pinGlobalY - scrollGlobal.minY)
+        let yInLayer = sticky.yGlobal - pinGlobalY
+        ZStack(alignment: .topLeading) {
+            AvatarView(urlString: sticky.avatarURL, size: 36)
+                .offset(x: 12 + safeLeading, y: yInLayer)
+                .accessibilityHidden(true)
+        }
+        .frame(width: scrollSize.width,
+               height: max(0, scrollSize.height - topOffset),
+               alignment: .topLeading)
+        .clipped()
+        .offset(y: topOffset)
+        .allowsHitTesting(false)
+    }
+
     // MARK: - 向上滑接近顶部时自动加载更早消息
 
     private func handleScrollOffset(_ offset: CGFloat, proxy: ScrollViewProxy) {
@@ -682,6 +791,19 @@ struct ChatView: View {
             try? await Task.sleep(nanoseconds: 60_000_000)
             proxy.scrollTo(anchorId, anchor: .top)
         }
+    }
+}
+
+private struct StickyGroupAvatar {
+    let firstId: Int
+    let avatarURL: String?
+    let yGlobal: CGFloat
+}
+
+private struct ChatRowFramePreferenceKey: PreferenceKey {
+    static var defaultValue: [Int: CGRect] = [:]
+    static func reduce(value: inout [Int: CGRect], nextValue: () -> [Int: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
     }
 }
 

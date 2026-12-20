@@ -10,6 +10,8 @@ struct MessageBubble: View {
     let isGroup: Bool
     let conversationKey: ConversationKey
     var runPosition: BubbleRunPosition = .single
+    /// 群聊连续消息的头像被吸顶浮层接管时，隐藏首条消息里的原头像
+    var hideAvatar: Bool = false
     let onLongPress: (ChatMessage) -> Void
     @EnvironmentObject var app: AppState
     @StateObject private var imageLoader = RetryableImageLoader()
@@ -59,7 +61,7 @@ struct MessageBubble: View {
         .background(Capsule().fill(Color(.secondarySystemGroupedBackground)))
         .overlay(Capsule().stroke(Color.primary.opacity(0.05), lineWidth: 0.5))
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 5)
+        .padding(.vertical, 3)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(message.displayText)
     }
@@ -69,7 +71,11 @@ struct MessageBubble: View {
             if message.isMine { Spacer(minLength: 46) }
             if isIncomingGroup {
                 if isRunStart {
-                    AvatarView(urlString: message.sender?.avatar, size: 36)
+                    if hideAvatar {
+                        Color.clear.frame(width: 36, height: 36)
+                    } else {
+                        AvatarView(urlString: message.sender?.avatar, size: 36)
+                    }
                 } else {
                     Color.clear.frame(width: 36, height: 1)
                 }

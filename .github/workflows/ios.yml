@@ -9,7 +9,8 @@ permissions:
   contents: write
 
 jobs:
-  build:
+  ipa:
+    name: Build unsigned IPA
     runs-on: macos-26
     steps:
       - name: Checkout
@@ -20,8 +21,44 @@ jobs:
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
 
+      - name: Cache device DerivedData
+        uses: actions/cache@v4
+        with:
+          path: build/DerivedData
+          key: ${{ runner.os }}-${{ runner.arch }}-ipa-derived-${{ hashFiles('QinglanChat.xcodeproj/project.pbxproj', '.github/workflows/ios.yml') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-ipa-derived-
+
       - name: Build unsigned IPA
         run: bash ./build_unsign_ipa.sh
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: QinglanChat-unsigned-ipa
+          path: build/QinglanChat-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 30
+
+  screenshots:
+    name: Build simulator app and capture screenshots
+    runs-on: macos-26
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Xcode and SDK info
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Cache simulator DerivedData
+        uses: actions/cache@v4
+        with:
+          path: build/SimDerived
+          key: ${{ runner.os }}-${{ runner.arch }}-sim-derived-${{ hashFiles('QinglanChat.xcodeproj/project.pbxproj', '.github/workflows/ios.yml') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-sim-derived-
 
       - name: Build simulator app
         run: |
@@ -33,6 +70,8 @@ jobs:
             -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build/SimDerived \
+            ONLY_ACTIVE_ARCH=YES \
+            COMPILER_INDEX_STORE_ENABLE=NO \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
@@ -94,9 +133,9 @@ jobs:
           shoot() {
             name="$1"; shift
             xcrun simctl terminate "$UDID" "$BUNDLE" >/dev/null 2>&1 || true
-            sleep 1
+            sleep 0.3
             xcrun simctl launch "$UDID" "$BUNDLE" "$@" >/dev/null
-            sleep 6
+            sleep 2.5
             xcrun simctl io "$UDID" screenshot "screenshots/${name}.png"
             echo "captured $name"
           }
@@ -128,14 +167,6 @@ jobs:
           shoot 12-group-essence -QLPreview group-essence -QLPreviewDemo YES
           ls -lh screenshots
 
-      - name: Upload IPA artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: QinglanChat-unsigned-ipa
-          path: build/QinglanChat-unsigned.ipa
-          if-no-files-found: error
-          retention-days: 30
-
       - name: Upload screenshots artifact
         uses: actions/upload-artifact@v4
         with:
@@ -144,25 +175,53 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  publish:
+    name: Publish IPA and screenshots
+    needs: [ ipa, screenshots ]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download IPA artifact
+        if: needs.ipa.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: QinglanChat-unsigned-ipa
+          path: dist/ipa
+
+      - name: Download screenshots artifact
+        if: needs.screenshots.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: QinglanChat-ui-screenshots
+          path: dist/shots
+
       - name: Publish latest release
-        if: success()
+        if: needs.ipa.result == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
+          set -euo pipefail
+          IPA="$(find dist/ipa -name 'QinglanChat-unsigned.ipa' -print -quit)"
+          SHOTS=()
+          if [ -d dist/shots ] && ls dist/shots/*.png >/dev/null 2>&1; then
+            SHOTS=(dist/shots/*.png)
+          fi
           gh release delete ios-latest --yes --cleanup-tag || true
-          gh release create ios-latest build/QinglanChat-unsigned.ipa screenshots/*.png \
+          gh release create ios-latest "$IPA" "${SHOTS[@]}" \
             --target "$GITHUB_SHA" \
             --title "QinglanChat iOS 最新构建" \
             --notes "自动构建产物：未签名 IPA（无需签名可导入 AltStore/Sideloadly 重签）+ 各页面模拟器截图。截图使用演示数据；IPA 已内置 212 服务器连接配置，安装后直接连接。"
 
       - name: Publish screenshots branch
-        if: always()
+        if: needs.screenshots.result == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ls screenshots/*.png >/dev/null 2>&1; then
+          set -euo pipefail
+          if ls dist/shots/*.png >/dev/null 2>&1; then
             rm -rf /tmp/shots && mkdir -p /tmp/shots
-            cp screenshots/*.png /tmp/shots/
+            cp dist/shots/*.png /tmp/shots/
             cd /tmp/shots
             git init -q -b screenshots
             git config user.name "github-actions[bot]"
@@ -171,3 +230,7 @@ jobs:
             git commit -q -m "chore: update iOS screenshots"
             git push -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:screenshots
           fi
+
+      - name: Fail if build jobs failed
+        if: needs.ipa.result != 'success' || needs.screenshots.result != 'success'
+        run: exit 1

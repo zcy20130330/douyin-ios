@@ -426,6 +426,7 @@ struct ChatView: View {
                 .foregroundStyle(Color.black)
         }
         .tint(Color.black)
+        .qlTapOnly()
         .accessibilityLabel("对话菜单")
     }
 
@@ -477,6 +478,7 @@ struct ChatView: View {
                     .contentShape(Circle())
                     .qlGlassCircleSurface()
             }
+            .qlTapOnly()
             .disabled(uploading || sending)
             .accessibilityLabel("添加附件")
 

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ContactsView: View {
     @EnvironmentObject var app: AppState
+    @State private var showFriendRequests = false
 
     var body: some View {
         NavigationStack {
@@ -26,6 +27,24 @@ struct ContactsView: View {
             .navigationBarTitleDisplayMode(.large)
             .navigationDestination(for: ChatTarget.self) { target in
                 ChatView(target: target)
+            }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        showFriendRequests = true
+                    } label: {
+                        Image(systemName: "person.badge.plus")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(Color.black)
+                    }
+                    .tint(Color.black)
+                    .accessibilityLabel("好友申请")
+                }
+            }
+            .sheet(isPresented: $showFriendRequests) {
+                NavigationStack {
+                    FriendRequestsPage()
+                }
             }
             .refreshable { await app.refreshAll() }
         }

@@ -20,6 +20,8 @@ final class AppState: ObservableObject {
     @Published var isLoadingSearch = false
     @Published var socketConnected = false
     @Published var socketError: String?
+    /// 收到新的好友申请事件时自增，供好友申请页实时刷新
+    @Published var friendRequestsRevision = 0
     @Published var starredMessageIds: Set<Int> = []
     @Published var hiddenMessageIds: Set<Int> = []
     @Published var messageReactions: [Int: String] = [:]
@@ -1027,6 +1029,9 @@ final class AppState: ObservableObject {
     private func ingestEvent(_ ev: OneBotEvent) {
         let post = (ev.postType ?? "").lowercased()
         guard post != "message_sent" else { return }
+        if post == "request", (ev.requestType ?? "").lowercased() == "friend" {
+            friendRequestsRevision += 1
+        }
         let myId = selfUserId ?? ev.selfId
         guard let formatted = formatEvent(ev, selfId: myId) else { return }
 

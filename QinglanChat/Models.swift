@@ -756,6 +756,76 @@ struct GroupJoinDecisionResult: Decodable {
     let approved: Bool?
 }
 
+// MARK: - 好友申请
+
+struct FriendRequestsData: Decodable {
+    let requests: [FriendRequestItem]
+    let count: Int?
+}
+
+struct FriendRequestItem: Decodable, Identifiable, Hashable {
+    let flag: String
+    let userId: Int64
+    let nickname: String?
+    let avatar: String?
+    let message: String?
+    let time: Int?
+    let source: String?
+
+    enum CodingKeys: String, CodingKey {
+        case flag, userId, nickname, avatar, message, time, source
+    }
+
+    init(flag: String, userId: Int64, nickname: String?, avatar: String?,
+         message: String?, time: Int? = nil, source: String? = nil) {
+        self.flag = flag
+        self.userId = userId
+        self.nickname = nickname
+        self.avatar = avatar
+        self.message = message
+        self.time = time
+        self.source = source
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.flag = (try? c.decode(String.self, forKey: .flag)) ?? ""
+        self.userId = flexInt64(c, .userId) ?? 0
+        self.nickname = try? c.decodeIfPresent(String.self, forKey: .nickname)
+        self.avatar = try? c.decodeIfPresent(String.self, forKey: .avatar)
+        self.message = try? c.decodeIfPresent(String.self, forKey: .message)
+        self.time = flexInt(c, .time)
+        self.source = try? c.decodeIfPresent(String.self, forKey: .source)
+    }
+
+    var id: String { flag }
+    var displayName: String {
+        let n = (nickname ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return n.isEmpty ? "QQ \(userId)" : n
+    }
+    var applicationText: String {
+        let m = (message ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return m.isEmpty ? "请求添加你为好友" : m
+    }
+
+    static let demo: [FriendRequestItem] = [
+        FriendRequestItem(flag: "demo-friend-1", userId: 2745018396, nickname: "青柠",
+                          avatar: "https://q1.qlogo.cn/g?b=qq&nk=2745018396&s=100",
+                          message: "我是群里的青柠，想加你好友一起玩生存。", time: 1797742800, source: "doubt"),
+        FriendRequestItem(flag: "demo-friend-2", userId: 3569028262, nickname: "阿屿",
+                          avatar: "https://q1.qlogo.cn/g?b=qq&nk=3569028262&s=100",
+                          message: "在红石交流群看到你，想请教一下刷铁机的问题。", time: 1797741900, source: "doubt"),
+        FriendRequestItem(flag: "demo-friend-3", userId: 193415929, nickname: "小满",
+                          avatar: "https://q1.qlogo.cn/g?b=qq&nk=193415929&s=100",
+                          message: "", time: 1797741000, source: "event")
+    ]
+}
+
+struct FriendDecisionResult: Decodable {
+    let flag: String?
+    let approved: Bool?
+}
+
 // MARK: - 会话与路由模型
 
 enum ConversationKey: Hashable {

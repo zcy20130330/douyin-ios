@@ -206,6 +206,7 @@ struct MessageBubble: View {
                 .shadow(color: Color.black.opacity(0.10), radius: 2, x: 0, y: 1)
                 .offset(x: message.isMine ? -4 : 4, y: 8)
                 .onTapGesture { app.toggleReaction(message, emoji: r) }
+                .qlTapOnly()
         }
     }
 
@@ -272,6 +273,7 @@ struct MessageBubble: View {
                     .fill(Color(.secondarySystemGroupedBackground)))
             }
             .buttonStyle(.plain)
+            .qlTapOnly()
             .accessibilityLabel("图片加载失败，点击重试")
         } else {
             ZStack {
@@ -322,6 +324,7 @@ struct MessageBubble: View {
             }
         }
         .buttonStyle(.plain)
+        .qlTapOnly()
     }
 
     // MARK: - 气泡外观

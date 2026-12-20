@@ -280,6 +280,22 @@ final class APIClient {
                                  body: body, contentType: "application/json", timeout: 40)
     }
 
+    // MARK: - 好友申请
+
+    func friendRequests() async throws -> FriendRequestsData {
+        try await request("/friend-requests", timeout: 40)
+    }
+
+    func decideFriendRequest(flag: String, approve: Bool) async throws -> FriendDecisionResult {
+        struct Body: Encodable {
+            let flag: String
+            let approve: Bool
+        }
+        let body = try JSONEncoder().encode(Body(flag: flag, approve: approve))
+        return try await request("/friend-requests/decision", method: "POST",
+                                 body: body, contentType: "application/json", timeout: 40)
+    }
+
     func websocketURL(sinceSeq: Int?) -> URL? {
         guard var comps = URLComponents(string: baseURLString) else { return nil }
         comps.scheme = (comps.scheme == "https") ? "wss" : "ws"

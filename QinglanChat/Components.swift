@@ -31,6 +31,16 @@ extension View {
 }
 
 extension View {
+    /// 让点击展开的控件只响应点按：长按被消费但不触发任何操作
+    func qlTapOnly() -> some View {
+        self.highPriorityGesture(
+            LongPressGesture(minimumDuration: 0.32)
+                .onEnded { _ in }
+        )
+    }
+}
+
+extension View {
     /// iOS 26 原生液态玻璃；旧系统回退到半透明材质
     @ViewBuilder
     func qlGlass<S: Shape>(in shape: S) -> some View {

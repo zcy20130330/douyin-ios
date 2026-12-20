@@ -1659,6 +1659,191 @@ private struct GroupJoinRequestRow: View {
     }
 }
 
+// MARK: - 好友申请审核
+
+struct FriendRequestsPage: View {
+    @EnvironmentObject private var app: AppState
+    @State private var requests: [FriendRequestItem] = []
+    @State private var loading = true
+    @State private var errorText: String?
+    @State private var processingFlag: String?
+    @State private var toast: String?
+
+    private var isDemoPreview: Bool {
+        UserDefaults.standard.bool(forKey: "QLPreviewDemo")
+    }
+
+    var body: some View {
+        List {
+            if loading && requests.isEmpty {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text("正在加载好友申请…").foregroundStyle(.secondary)
+                }
+            } else if let e = errorText, requests.isEmpty {
+                Section {
+                    Button {
+                        Task { await load() }
+                    } label: {
+                        Label("加载失败，点击重试", systemImage: "arrow.clockwise")
+                    }
+                    Text(e).font(.footnote).foregroundStyle(.secondary)
+                }
+            } else if requests.isEmpty {
+                ContentUnavailableView("暂无好友申请", systemImage: "person.badge.plus",
+                                       description: Text("新的好友申请会显示在这里"))
+                    .listRowBackground(Color.clear)
+            } else {
+                Section {
+                    ForEach(requests) { req in
+                        FriendRequestRow(
+                            request: req,
+                            processing: processingFlag == req.flag,
+                            disabled: processingFlag != nil
+                        ) { approve in
+                            decide(req, approve: approve)
+                        }
+                        .transition(.asymmetric(insertion: .opacity,
+                                                removal: .move(edge: .trailing).combined(with: .opacity)))
+                    }
+                } header: {
+                    Text("\(requests.count) 条待处理 · 点按同意，长按可选择拒绝")
+                        .textCase(nil)
+                } footer: {
+                    Text("仅显示未处理的好友申请；同意或拒绝后会立即从列表移除。")
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle("好友申请")
+        .navigationBarTitleDisplayMode(.inline)
+        .chevronBackButton()
+        .task { await load() }
+        .refreshable { await load() }
+        .onChange(of: app.friendRequestsRevision) { _, _ in
+            Task { await load() }
+        }
+        .alert("操作失败", isPresented: Binding(
+            get: { errorText != nil && !requests.isEmpty },
+            set: { if !$0 { errorText = nil } }
+        )) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(errorText ?? "")
+        }
+        .overlay(alignment: .top) {
+            if let t = toast {
+                Text(t)
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(Capsule().fill(Color.black.opacity(0.78)))
+                    .padding(.top, 8)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+    }
+
+    private func load() async {
+        loading = true
+        if isDemoPreview {
+            requests = FriendRequestItem.demo
+            errorText = nil
+            loading = false
+            return
+        }
+        defer { loading = false }
+        do {
+            let data = try await app.api.friendRequests()
+            withAnimation { requests = data.requests }
+            errorText = nil
+        } catch {
+            errorText = error.localizedDescription
+        }
+    }
+
+    private func decide(_ req: FriendRequestItem, approve: Bool) {
+        guard processingFlag == nil else { return }
+        processingFlag = req.flag
+        Task { @MainActor in
+            do {
+                if isDemoPreview {
+                    try? await Task.sleep(nanoseconds: 250_000_000)
+                } else {
+                    _ = try await app.api.decideFriendRequest(flag: req.flag, approve: approve)
+                }
+                withAnimation(.snappy) {
+                    requests.removeAll { $0.flag == req.flag }
+                    toast = approve ? "已同意 \(req.displayName) 的好友申请" : "已拒绝 \(req.displayName) 的好友申请"
+                }
+                if approve && !isDemoPreview {
+                    await app.refreshAll()
+                }
+            } catch {
+                errorText = error.localizedDescription
+            }
+            processingFlag = nil
+        }
+    }
+}
+
+private struct FriendRequestRow: View {
+    let request: FriendRequestItem
+    let processing: Bool
+    let disabled: Bool
+    var onDecision: (Bool) -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            AvatarView(urlString: request.avatar, size: 48)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(request.displayName)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                Text(verbatim: "QQ \(request.userId)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text(request.applicationText)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 2)
+            }
+            Spacer(minLength: 6)
+            if processing {
+                ProgressView()
+                    .frame(width: 58, height: 32)
+            } else {
+                Menu {
+                    Button {
+                        onDecision(true)
+                    } label: {
+                        Label("同意", systemImage: "checkmark.circle")
+                    }
+                    Button(role: .destructive) {
+                        onDecision(false)
+                    } label: {
+                        Label("拒绝", systemImage: "xmark.circle")
+                    }
+                } label: {
+                    Text("同意")
+                        .font(.system(size: 14.5, weight: .semibold))
+                } primaryAction: {
+                    onDecision(true)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .tint(Color.primary)
+                .disabled(disabled)
+                .accessibilityLabel("同意好友申请，长按可选择拒绝")
+            }
+        }
+        .padding(.vertical, 4)
+    }
+}
+
 struct GroupMemberActionSheet: View {
     let groupId: Int64
     let groupName: String

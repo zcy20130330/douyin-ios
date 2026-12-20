@@ -120,6 +120,7 @@ jobs:
           shoot 09-friend-manage -QLPreview friend-manage -QLPreviewDemo YES
           shoot 10-group-admin -QLPreview group-admin -QLPreviewDemo YES
           shoot 15-group-join-requests -QLPreview group-join-requests -QLPreviewDemo YES
+          shoot 16-friend-requests -QLPreview friend-requests -QLPreviewDemo YES
           shoot 13-astrabot-config -QLPreview astrabot-config -QLPreviewDemo YES
           shoot 14-astrabot-plugins -QLPreview astrabot-plugins -QLPreviewDemo YES
           shoot 11-group-notice -QLPreview group-notice -QLPreviewDemo YES

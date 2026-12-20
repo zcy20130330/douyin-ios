@@ -81,6 +81,7 @@ struct MessagesView: View {
                     .contentShape(Circle())
                     .qlGlass(in: Circle())
             }
+            .qlTapOnly()
             .accessibilityLabel("更多操作")
         }
         .padding(.horizontal, 16)

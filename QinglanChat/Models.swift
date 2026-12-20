@@ -773,7 +773,7 @@ struct QQContactCard: Hashable {
         let idSource = summary + " " + brief + " " + decoded
         guard let id = firstID(in: idSource) else { return nil }
         let isGroup = summary.contains("群") || brief.contains("群") || lower.contains("group")
-        let cover = clean(firstMatch("<picture[^>]*cover=\"([^\"]*)\"", in: decoded) ?? "")
+        let cover = clean(firstMatch("<picture[^>]*cover=\"([^\"]*)\"", in: decoded) ?? "") ?? ""
         return QQContactCard(kind: isGroup ? .group : .qq, id: id,
                              name: title.isEmpty ? nil : title,
                              avatar: cover.isEmpty ? nil : cover)

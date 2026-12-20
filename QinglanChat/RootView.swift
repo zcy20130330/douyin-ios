@@ -67,22 +67,14 @@ struct PreviewRootView: View {
             case "search":
                 RootView(initialTab: .search)
             case "search-more-contacts":
-                NavigationStack {
-                    SearchMoreView(route: SearchMoreRoute(category: .contacts, query: "a"))
-                }
+                SearchView(initialMoreCategory: .contacts)
             case "search-more-groups":
-                NavigationStack {
-                    SearchMoreView(route: SearchMoreRoute(category: .groups, query: "a"))
-                }
+                SearchView(initialMoreCategory: .groups)
             case "search-more-messages":
-                NavigationStack {
-                    SearchMoreView(route: SearchMoreRoute(category: .messages, query: "a"))
-                }
+                SearchView(initialMoreCategory: .messages)
             case "search-thread-detail":
                 if let thread = previewSearchThread {
-                    NavigationStack {
-                        SearchThreadDetailView(route: SearchThreadRoute(target: thread.target, messages: thread.messages, query: "晚"))
-                    }
+                    SearchView(initialThreadTarget: thread.target)
                 } else {
                     ProgressView("加载聊天记录…")
                 }

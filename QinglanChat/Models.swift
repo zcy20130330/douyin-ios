@@ -764,7 +764,7 @@ struct QQContactCard: Hashable {
             .replacingOccurrences(of: "&amp;", with: "&")
         let lower = decoded.lowercased()
         let contactLike = lower.contains("推荐联系人") || lower.contains("个人名片") || lower.contains("群名片")
-            || lower.contains("contact.lua") || lower.contains("type="contact"") || lower.contains("qq号")
+            || lower.contains("contact.lua") || lower.contains("type=\"contact\"") || lower.contains("qq号")
             || lower.contains("群号")
         guard contactLike, decoded.contains("<msg") else { return nil }
         let title = cleanXMLText(firstMatch("<title[^>]*>(.*?)</title>", in: decoded) ?? "")

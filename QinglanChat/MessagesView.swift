@@ -60,10 +60,10 @@ struct MessagesView: View {
                     }
                 }
             }
+            .fixedSize(horizontal: true, vertical: false)
             .padding(.vertical, 2)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
         .accessibilityLabel("个人主页与设置")
     }
 

@@ -330,6 +330,10 @@ struct ChatView: View {
                                 }
                             )
                     }
+                    .onPreferenceChange(ChatComposerTopKey.self) { top in
+                        if top.isFinite && top > 0 && top < 10_000 { composerTopGlobal = top }
+                        resetNewMessageStateIfAtBottom(frames: rowFrames)
+                    }
                 }
                 .overlay(alignment: .topLeading) {
                     if let sticky = sticky {
@@ -340,10 +344,6 @@ struct ChatView: View {
                     }
                 }
                 .animation(.easeOut(duration: 0.18), value: shouldShowScrollToBottom)
-            }
-            .onPreferenceChange(ChatComposerTopKey.self) { top in
-                if top.isFinite && top > 0 { composerTopGlobal = top }
-                resetNewMessageStateIfAtBottom(frames: rowFrames)
             }
         }
         .onAppear {
@@ -838,7 +838,10 @@ struct ChatView: View {
     // MARK: - 新消息跟随与苹果「信息」式回到底部
 
     private var bottomVisibleLimit: CGFloat {
-        composerTopGlobal.isFinite ? composerTopGlobal : UIScreen.main.bounds.height
+        if composerTopGlobal.isFinite && composerTopGlobal > 0 && composerTopGlobal < 10_000 {
+            return composerTopGlobal
+        }
+        return UIScreen.main.bounds.height
     }
 
     private func isNearBottom(frames: [Int: CGRect]) -> Bool {

@@ -518,6 +518,244 @@ struct EssenceMessageItem: Identifiable, Hashable {
     let imageURL: String?
 }
 
+
+// MARK: - 控制台概览 / Token / API Key
+
+struct ConsoleOverview: Decodable {
+    let serverTime: Int?
+    let bot: ConsoleBotInfo
+    let tokens: ConsoleTokens
+    let messages: ConsoleMessageStats
+    let providers: [ConsoleProvider]
+
+    static let demo = ConsoleOverview(
+        serverTime: 1797743200,
+        bot: ConsoleBotInfo(
+            online: true, userId: 2681167798, nickname: "可乐味の雷碧", onebotOk: true,
+            onebotVersion: "SnowLuma 2.2.1", upstreamConnected: true,
+            astrbot: ConsoleAstrbotInfo(state: "active", subState: "running", pid: 18422,
+                                         uptimeS: 338400, memoryMb: 486.2,
+                                         startedAt: "", snowluma: ConsoleSnowlumaInfo(status: "running", startedAt: "")),
+            gateway: ConsoleGatewayInfo(uptimeS: 48220, wsClients: 1, upstreamConnected: true, latestSeq: 5140)
+        ),
+        tokens: ConsoleTokens(
+            today: ConsoleTokenUsage(input: 1417595, inputUncached: 883963, inputCached: 533632,
+                                     output: 1088, total: 1418683, calls: 28),
+            total: ConsoleTokenUsage(input: 86320412, inputUncached: 61590311, inputCached: 24730101,
+                                     output: 628840, total: 86949252, calls: 2523),
+            last7: [
+                ConsoleTokenDay(date: "2026-12-14", input: 8123400, inputCached: 2100400, output: 68020, total: 8191420, calls: 241),
+                ConsoleTokenDay(date: "2026-12-15", input: 10223110, inputCached: 3120800, output: 75410, total: 10298520, calls: 318),
+                ConsoleTokenDay(date: "2026-12-16", input: 9632100, inputCached: 2890400, output: 70110, total: 9702210, calls: 296),
+                ConsoleTokenDay(date: "2026-12-18", input: 11884220, inputCached: 3620800, output: 84220, total: 11968440, calls: 355),
+                ConsoleTokenDay(date: "2026-12-19", input: 9902100, inputCached: 3217020, output: 80120, total: 9982220, calls: 301),
+                ConsoleTokenDay(date: "2026-12-20", input: 1417595, inputCached: 533632, output: 1088, total: 1418683, calls: 28)
+            ]
+        ),
+        messages: ConsoleMessageStats(gatewayTotal: 5138, gatewayToday: 1122, gatewayApiSent: 0,
+                                      gatewayGroups: 28, latestSeq: 5140, repliesBotTotal: 624,
+                                      repliesBotToday: 25, llmCompletedTotal: 2523, llmCompletedToday: 25,
+                                      llmErrorTotal: 74, incomingPlatformTotal: 12207, incomingPlatformToday: 95),
+        providers: [
+            ConsoleProvider(target: "provider:deepseek:api_key", providerId: "deepseek", kind: "provider_inline",
+                            label: "deepseek", type: "openai_chat_completion", apiBase: "https://api.deepseek.com",
+                            model: "deepseek-chat", field: "api_key", keyMasked: "sk-2…eae0（35 位）", keySet: true, enable: true),
+            ConsoleProvider(target: "provider:workbuddy:api_key", providerId: "workbuddy", kind: "provider_inline",
+                            label: "workbuddy", type: "openai_chat_completion", apiBase: "https://api.workbuddy.cn",
+                            model: "workbuddy-large", field: "api_key", keyMasked: "wbk_…5b35（52 位）", keySet: true, enable: true),
+            ConsoleProvider(target: "source:openai-responses", providerId: "openai-responses", kind: "provider_source",
+                            label: "openai-responses", type: "openai_responses", apiBase: "https://api.openai.com/v1",
+                            model: "gpt-5", field: "key", keyMasked: "sk-R…A5z7（51 位）", keySet: true, enable: true)
+        ]
+    )
+}
+
+struct ConsoleBotInfo: Decodable {
+    let online: Bool?
+    let userId: Int64?
+    let nickname: String?
+    let onebotOk: Bool?
+    let onebotVersion: String?
+    let upstreamConnected: Bool?
+    let astrbot: ConsoleAstrbotInfo
+    let gateway: ConsoleGatewayInfo
+}
+
+struct ConsoleAstrbotInfo: Decodable {
+    let state: String?
+    let subState: String?
+    let pid: Int?
+    let uptimeS: Int?
+    let memoryMb: Double?
+    let startedAt: String?
+    let snowluma: ConsoleSnowlumaInfo?
+}
+
+struct ConsoleSnowlumaInfo: Decodable {
+    let status: String?
+    let startedAt: String?
+}
+
+struct ConsoleGatewayInfo: Decodable {
+    let uptimeS: Int?
+    let wsClients: Int?
+    let upstreamConnected: Bool?
+    let latestSeq: Int?
+}
+
+struct ConsoleTokens: Decodable {
+    let today: ConsoleTokenUsage?
+    let total: ConsoleTokenUsage?
+    let last7: [ConsoleTokenDay]?
+}
+
+struct ConsoleTokenUsage: Decodable {
+    let input: Int64?
+    let inputUncached: Int64?
+    let inputCached: Int64?
+    let output: Int64?
+    let total: Int64?
+    let calls: Int?
+}
+
+struct ConsoleTokenDay: Decodable, Identifiable {
+    let date: String
+    let input: Int64?
+    let inputCached: Int64?
+    let output: Int64?
+    let total: Int64?
+    let calls: Int?
+    var id: String { date }
+}
+
+struct ConsoleMessageStats: Decodable {
+    let gatewayTotal: Int?
+    let gatewayToday: Int?
+    let gatewayApiSent: Int?
+    let gatewayGroups: Int?
+    let latestSeq: Int?
+    let repliesBotTotal: Int?
+    let repliesBotToday: Int?
+    let llmCompletedTotal: Int?
+    let llmCompletedToday: Int?
+    let llmErrorTotal: Int?
+    let incomingPlatformTotal: Int?
+    let incomingPlatformToday: Int?
+}
+
+struct ConsoleProvider: Decodable, Identifiable, Hashable {
+    let target: String
+    let providerId: String?
+    let kind: String?
+    let label: String?
+    let type: String?
+    let apiBase: String?
+    let model: String?
+    let field: String?
+    let keyMasked: String?
+    let keySet: Bool?
+    let enable: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case target, label, type, apiBase, model, field, keyMasked, keySet, enable, kind
+        case providerId = "id"
+    }
+
+    var id: String { target }
+    var displayLabel: String {
+        let l = (label ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return l.isEmpty ? (providerId ?? target) : l
+    }
+    var fieldLabel: String {
+        switch field {
+        case "api_key": return "API Key"
+        case "embedding_api_key": return "Embedding Key"
+        case "rerank_api_key": return "Rerank Key"
+        case "key": return "Key"
+        default: return field ?? "Key"
+        }
+    }
+}
+
+struct ConsoleProviderKeyResult: Decodable {
+    let target: String?
+    let description: String?
+    let keyMasked: String?
+    let backup: String?
+    let restarted: Bool?
+    let restartMessage: String?
+}
+
+// MARK: - 入群申请
+
+struct GroupJoinRequestsData: Decodable {
+    let requests: [GroupJoinRequestItem]
+    let count: Int?
+}
+
+struct GroupJoinRequestItem: Decodable, Identifiable, Hashable {
+    let flag: String
+    let userId: Int64
+    let nickname: String?
+    let avatar: String?
+    let message: String?
+    let time: Int?
+    let requestId: String?
+
+    enum CodingKeys: String, CodingKey {
+        case flag, userId, nickname, avatar, message, time, requestId
+    }
+
+    init(flag: String, userId: Int64, nickname: String?, avatar: String?,
+         message: String?, time: Int? = nil, requestId: String? = nil) {
+        self.flag = flag
+        self.userId = userId
+        self.nickname = nickname
+        self.avatar = avatar
+        self.message = message
+        self.time = time
+        self.requestId = requestId
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.flag = (try? c.decode(String.self, forKey: .flag)) ?? ""
+        self.userId = flexInt64(c, .userId) ?? 0
+        self.nickname = try? c.decodeIfPresent(String.self, forKey: .nickname)
+        self.avatar = try? c.decodeIfPresent(String.self, forKey: .avatar)
+        self.message = try? c.decodeIfPresent(String.self, forKey: .message)
+        self.time = flexInt(c, .time)
+        self.requestId = try? c.decodeIfPresent(String.self, forKey: .requestId)
+    }
+
+    var id: String { flag }
+    var displayName: String {
+        let n = (nickname ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return n.isEmpty ? "QQ \(userId)" : n
+    }
+    var applicationText: String {
+        let m = (message ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return m.isEmpty ? "未填写申请信息" : m
+    }
+
+    static let demo: [GroupJoinRequestItem] = [
+        GroupJoinRequestItem(flag: "demo-1", userId: 2487991427, nickname: "可乐",
+                             avatar: "https://q1.qlogo.cn/g?b=qq&nk=2487991427&s=100",
+                             message: "我是晚风拉进来的，想进群学一下建筑和红石。", time: 1797742800),
+        GroupJoinRequestItem(flag: "demo-2", userId: 3136560962, nickname: "小北",
+                             avatar: "https://q1.qlogo.cn/g?b=qq&nk=3136560962&s=100",
+                             message: "朋友推荐来的，平时主要玩生存和模组，希望能加入一起玩。", time: 1797741900),
+        GroupJoinRequestItem(flag: "demo-3", userId: 3319085316, nickname: "松饼",
+                             avatar: "https://q1.qlogo.cn/g?b=qq&nk=3319085316&s=100",
+                             message: "想进群看一下群文件和整合包，谢谢管理员。", time: 1797741000)
+    ]
+}
+
+struct GroupJoinDecisionResult: Decodable {
+    let flag: String?
+    let approved: Bool?
+}
+
 // MARK: - 会话与路由模型
 
 enum ConversationKey: Hashable {

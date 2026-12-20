@@ -92,14 +92,22 @@ final class APIClient {
             throw APIError.network(error.localizedDescription)
         }
         guard let http = response as? HTTPURLResponse else { throw APIError.badResponse }
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        if let env = try? decoder.decode(APIEnvelope<T>.self, from: data) {
+            if env.ok, let d = env.data {
+                return d
+            }
+            if let msg = env.error?.message, !msg.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                throw APIError.server(msg)
+            }
+        }
         if http.statusCode == 404 {
             throw APIError.http(404, "接口不可用或鉴权失败，请检查 Key 与服务器地址")
         }
         if http.statusCode == 401 {
             throw APIError.http(401, "鉴权失败，请检查 Access Key")
         }
-        let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
         do {
             let env = try decoder.decode(APIEnvelope<T>.self, from: data)
             if env.ok, let d = env.data {
@@ -238,6 +246,38 @@ final class APIClient {
         comps.path = basePath + "/edge/v1/client/media/\(id)"
         comps.queryItems = [URLQueryItem(name: "key", value: SettingsStore.shared.edgeKey)]
         return comps.url
+    }
+
+    // MARK: - 控制台
+
+    func consoleOverview() async throws -> ConsoleOverview {
+        try await request("/console/overview", timeout: 40)
+    }
+
+    func setConsoleProviderKey(target: String, key: String) async throws -> ConsoleProviderKeyResult {
+        struct Body: Encodable {
+            let target: String
+            let key: String
+        }
+        let body = try JSONEncoder().encode(Body(target: target, key: key))
+        return try await request("/console/provider_key", method: "POST", body: body,
+                                 contentType: "application/json", timeout: 110)
+    }
+
+    // MARK: - 入群申请
+
+    func groupJoinRequests(groupId: Int64) async throws -> GroupJoinRequestsData {
+        try await request("/groups/\(groupId)/join-requests", timeout: 40)
+    }
+
+    func decideGroupJoinRequest(groupId: Int64, flag: String, approve: Bool) async throws -> GroupJoinDecisionResult {
+        struct Body: Encodable {
+            let flag: String
+            let approve: Bool
+        }
+        let body = try JSONEncoder().encode(Body(flag: flag, approve: approve))
+        return try await request("/groups/\(groupId)/join-requests/decision", method: "POST",
+                                 body: body, contentType: "application/json", timeout: 40)
     }
 
     func websocketURL(sinceSeq: Int?) -> URL? {

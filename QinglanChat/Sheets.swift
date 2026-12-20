@@ -5,6 +5,13 @@ import UniformTypeIdentifiers
 
 struct ProfileView: View {
     @EnvironmentObject var app: AppState
+    @State private var console: ConsoleOverview?
+    @State private var consoleLoading = false
+    @State private var consoleError: String?
+    @State private var consoleUpdatedAt: Date?
+    @State private var editingProvider: ConsoleProvider?
+    @State private var toast: String?
+
     private var isDemoPreview: Bool {
         UserDefaults.standard.bool(forKey: "QLPreviewDemo")
     }
@@ -22,84 +29,501 @@ struct ProfileView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    VStack(spacing: 10) {
-                        AvatarView(urlString: app.me?.avatar, size: 84)
-                        Text(app.me?.nickname?.isEmpty == false ? (app.me?.nickname ?? "我") : "QQ")
-                            .font(.title3.weight(.semibold))
-                            .lineLimit(1)
-                        HStack(spacing: 6) {
-                            Circle()
-                                .fill(app.socketConnected ? Color.green : Color.orange)
-                                .frame(width: 7, height: 7)
-                            Text(app.socketConnected ? "在线" : "离线")
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                        }
-                        if let uid = app.me?.userId {
-                            Text(verbatim: "QQ \(uid)")
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
-                    .listRowBackground(Color.clear)
-                }
-
-                Section {
-                    SecureField("API Key", text: astrabotKeyBinding, prompt: Text("abk_..."))
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    TextField("服务地址", text: astrabotBaseBinding, prompt: Text("http://127.0.0.1:6185"))
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .keyboardType(.URL)
-                    NavigationLink {
-                        AstrabotConfigPage()
-                    } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "slider.horizontal.3")
-                                .foregroundStyle(Theme.brand)
-                                .frame(width: 24)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("配置项")
-                                Text("默认用户名、配置文件与人格")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                    NavigationLink {
-                        AstrabotPluginsPage()
-                    } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "puzzlepiece.extension.fill")
-                                .foregroundStyle(Theme.brand)
-                                .frame(width: 24)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("插件管理")
-                                Text(isDemoPreview ? "5 个已安装插件" : "启用、停用与重载插件")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                } header: {
-                    Text("Astrabot")
-                } footer: {
-                    Text("API Key 在 Astrabot 面板「设置 → OpenAPI」创建，建议授予 config 与 plugin 权限。")
-                }
-
+        List {
+            profileSection
+            consoleSection
+            if let c = console {
+                tokenSection(c)
+                messageSection(c)
+                providerSection(c)
             }
-            .navigationTitle("个人主页")
-            .navigationBarTitleDisplayMode(.inline)
-            .chevronBackButton()
+            astrabotSection
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle("个人主页")
+        .navigationBarTitleDisplayMode(.inline)
+        .chevronBackButton()
+        .task { await loadConsoleIfNeeded() }
+        .refreshable { await loadConsole() }
+        .sheet(item: $editingProvider) { provider in
+            ConsoleProviderKeySheet(provider: provider) { message in
+                withAnimation { toast = message }
+                Task { await loadConsole() }
+            }
+        }
+        .overlay(alignment: .top) {
+            if let t = toast {
+                Text(t)
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(Capsule().fill(Color.black.opacity(0.78)))
+                    .padding(.top, 8)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
         }
     }
 
+    // MARK: 头部资料
+
+    private var profileSection: some View {
+        Section {
+            VStack(spacing: 10) {
+                AvatarView(urlString: app.me?.avatar, size: 84)
+                Text(app.me?.nickname?.isEmpty == false ? (app.me?.nickname ?? "我") : "QQ")
+                    .font(.title3.weight(.semibold))
+                    .lineLimit(1)
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(app.socketConnected ? Color.green : Color.orange)
+                        .frame(width: 7, height: 7)
+                    Text(app.socketConnected ? "在线" : "离线")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                if let uid = app.me?.userId {
+                    Text(verbatim: "QQ \(uid)")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 8)
+            .listRowBackground(Color.clear)
+        }
+    }
+
+    // MARK: 控制台概览
+
+    private var consoleSection: some View {
+        Section {
+            if let c = console {
+                HStack(spacing: 12) {
+                    Circle()
+                        .fill(c.bot.online == true ? Color.green : Color.orange)
+                        .frame(width: 10, height: 10)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(c.bot.online == true ? "机器人在线" : "机器人离线")
+                            .font(.system(size: 16, weight: .semibold))
+                        Text("QQ \(c.bot.userId ?? 0) · \(c.bot.nickname ?? "—") · OneBot \(c.bot.onebotOk == true ? "正常" : "异常")")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                    Spacer(minLength: 6)
+                    if consoleLoading { ProgressView() }
+                }
+                consoleInfoRow("AstrBot 服务",
+                               value: "\(c.bot.astrbot.state ?? "unknown") · \(self.duration(c.bot.astrbot.uptimeS))",
+                               detail: "内存 \(self.memoryText(c.bot.astrbot.memoryMb)) · PID \(c.bot.astrbot.pid.map(String.init) ?? "—")")
+                consoleInfoRow("SnowLuma 容器",
+                               value: c.bot.astrbot.snowluma?.status ?? "unknown",
+                               detail: nil)
+                consoleInfoRow("客户端网关",
+                               value: "运行 \(self.duration(c.bot.gateway.uptimeS)) · WS \(c.bot.gateway.wsClients ?? 0)",
+                               detail: "最新消息序号 \(c.bot.gateway.latestSeq ?? 0) · 上游 \(c.bot.gateway.upstreamConnected == true ? "已连接" : "断开")")
+                consoleInfoRow("群缓存与归档",
+                               value: "\(c.messages.gatewayGroups ?? 0) 个群 · \(self.num(c.messages.gatewayTotal)) 条消息",
+                               detail: "今日新增 \(self.num(c.messages.gatewayToday)) 条 · 客户端发出 \(self.num(c.messages.gatewayApiSent)) 条")
+            } else if consoleLoading {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text("正在读取控制台数据…").foregroundStyle(.secondary)
+                }
+            } else {
+                Button {
+                    Task { await loadConsole() }
+                } label: {
+                    Label("读取控制台失败，点击重试", systemImage: "arrow.clockwise")
+                }
+                if let e = consoleError {
+                    Text(e).font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+        } header: {
+            HStack {
+                Text("控制台")
+                Spacer()
+                if let t = consoleUpdatedAt {
+                    Text("更新于 \(t.formatted(date: .omitted, time: .shortened))")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                        .textCase(nil)
+                }
+            }
+        } footer: {
+            Text("机器人、AstrBot、SnowLuma 与客户端网关状态；下拉可刷新。")
+        }
+    }
+
+    private func consoleInfoRow(_ title: String, value: String, detail: String?) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            Text(title)
+            Spacer(minLength: 10)
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(value)
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                if let detail, !detail.isEmpty {
+                    Text(detail)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                }
+            }
+        }
+    }
+
+    // MARK: Token 消耗
+
+    private func tokenSection(_ c: ConsoleOverview) -> some View {
+        Section {
+            if let today = c.tokens.today {
+                consoleInfoRow("今日 Token", value: self.num(today.total),
+                               detail: "调用 \(self.num(today.calls)) 次")
+                consoleInfoRow("今日输入", value: self.num(today.input),
+                               detail: "未缓存 \(self.num(today.inputUncached)) · 缓存 \(self.num(today.inputCached))")
+                consoleInfoRow("今日输出", value: self.num(today.output), detail: nil)
+            }
+            if let total = c.tokens.total {
+                consoleInfoRow("累计 Token", value: self.num(total.total),
+                               detail: "调用 \(self.num(total.calls)) 次")
+                consoleInfoRow("累计输入 / 输出", value: "\(self.num(total.input)) / \(self.num(total.output))",
+                               detail: "缓存命中 \(self.num(total.inputCached))")
+            }
+            if let days = c.tokens.last7, !days.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("最近 7 天")
+                        .font(.subheadline.weight(.semibold))
+                    ForEach(days.reversed()) { day in
+                        HStack(spacing: 10) {
+                            Text(day.date)
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Text("\(self.num(day.total))")
+                                .font(.caption.weight(.medium).monospacedDigit())
+                            Text("· \(self.num(day.calls)) 次")
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .frame(width: 54, alignment: .trailing)
+                        }
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+        } header: {
+            Text("Token 消耗")
+        } footer: {
+            Text("数据来自 AstrBot 统计库；合计 = 输入（未缓存 + 缓存）+ 输出。")
+        }
+    }
+
+    // MARK: 消息统计
+
+    private func messageSection(_ c: ConsoleOverview) -> some View {
+        let m = c.messages
+        return Section {
+            consoleInfoRow("今日回复消息", value: "\(self.num(m.repliesBotToday)) 条",
+                           detail: "累计 \(self.num(m.repliesBotTotal)) 条")
+            consoleInfoRow("今日模型调用", value: "\(self.num(m.llmCompletedToday)) 次",
+                           detail: "累计 \(self.num(m.llmCompletedTotal)) 次 · 异常 \(self.num(m.llmErrorTotal)) 次")
+            consoleInfoRow("今日接收消息", value: "\(self.num(m.incomingPlatformToday)) 条",
+                           detail: "累计 \(self.num(m.incomingPlatformTotal)) 条")
+            consoleInfoRow("网关归档消息", value: "\(self.num(m.gatewayTotal)) 条",
+                           detail: "今日 \(self.num(m.gatewayToday)) 条 · 最新序号 \(m.latestSeq ?? 0)")
+        } header: {
+            Text("消息统计")
+        }
+    }
+
+    // MARK: API Key 配置
+
+    private func providerSection(_ c: ConsoleOverview) -> some View {
+        Section {
+            if c.providers.isEmpty {
+                Text("暂无可配置的 API Key").foregroundStyle(.secondary)
+            } else {
+                ForEach(c.providers) { p in
+                    Button {
+                        editingProvider = p
+                    } label: {
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack(spacing: 6) {
+                                    Text(p.displayLabel)
+                                        .font(.system(size: 15.5, weight: .semibold))
+                                        .foregroundStyle(.primary)
+                                    if p.enable == false {
+                                        Text("已禁用")
+                                            .font(.caption2.weight(.medium))
+                                            .foregroundStyle(.secondary)
+                                            .padding(.horizontal, 5)
+                                            .padding(.vertical, 1.5)
+                                            .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 4))
+                                    }
+                                }
+                                Text(self.providerMeta(p))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                Text("当前 \(p.fieldLabel)：\(p.keyMasked ?? "（未设置）")")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            Spacer(minLength: 8)
+                            Text("修改")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.primary)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(Color(.tertiarySystemFill), in: Capsule())
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        } header: {
+            Text("API Key 配置")
+        } footer: {
+            Text("点按任意一项修改 Key，保存后写入 AstrBot 配置并自动重启机器人。\(c.providers.count) 个可配置项。")
+        }
+    }
+
+    // MARK: Astrabot 面板接口
+
+    private var astrabotSection: some View {
+        Section {
+            SecureField("API Key", text: astrabotKeyBinding, prompt: Text("abk_..."))
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            TextField("服务地址", text: astrabotBaseBinding, prompt: Text("http://127.0.0.1:6185"))
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .keyboardType(.URL)
+            NavigationLink {
+                AstrabotConfigPage()
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "slider.horizontal.3")
+                        .foregroundStyle(Theme.brand)
+                        .frame(width: 24)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("配置项")
+                        Text("默认用户名、配置文件与人格")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            NavigationLink {
+                AstrabotPluginsPage()
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "puzzlepiece.extension.fill")
+                        .foregroundStyle(Theme.brand)
+                        .frame(width: 24)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("插件管理")
+                        Text(isDemoPreview ? "5 个已安装插件" : "启用、停用与重载插件")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+        } header: {
+            Text("Astrabot 面板")
+        } footer: {
+            Text("用于直连 Astrabot OpenAPI 查看配置项与插件；API Key 在 Astrabot 面板「设置 → OpenAPI」创建。")
+        }
+    }
+
+    // MARK: 数据加载与格式化
+
+    private func loadConsoleIfNeeded() async {
+        if console != nil || consoleLoading { return }
+        await loadConsole()
+    }
+
+    private func loadConsole() async {
+        if consoleLoading { return }
+        if isDemoPreview {
+            console = .demo
+            consoleUpdatedAt = Date()
+            consoleError = nil
+            return
+        }
+        consoleLoading = true
+        consoleError = nil
+        defer { consoleLoading = false }
+        do {
+            let data = try await app.api.consoleOverview()
+            withAnimation { console = data }
+            consoleUpdatedAt = Date()
+        } catch {
+            consoleError = error.localizedDescription
+            if console == nil { console = nil }
+        }
+    }
+
+    private func num(_ value: Int?) -> String {
+        num(Int64(value ?? 0))
+    }
+
+    private func num(_ value: Int64?) -> String {
+        let f = NumberFormatter()
+        f.numberStyle = .decimal
+        f.groupingSeparator = ","
+        let n = NSNumber(value: value ?? 0)
+        return f.string(from: n) ?? "\(value ?? 0)"
+    }
+
+    private func duration(_ seconds: Int?) -> String {
+        guard let seconds, seconds >= 0 else { return "—" }
+        let d = seconds / 86400
+        let h = (seconds % 86400) / 3600
+        let m = (seconds % 3600) / 60
+        if d > 0 { return "\(d)天\(h)小时" }
+        if h > 0 { return "\(h)小时\(m)分" }
+        if m > 0 { return "\(m)分" }
+        return "\(seconds)秒"
+    }
+
+    private func memoryText(_ mb: Double?) -> String {
+        guard let mb else { return "—" }
+        return String(format: "%.1f MB", mb)
+    }
+
+    private func providerMeta(_ p: ConsoleProvider) -> String {
+        var parts: [String] = []
+        if let t = p.type, !t.isEmpty { parts.append(t) }
+        if let m = p.model, !m.isEmpty { parts.append(m) }
+        if let b = p.apiBase, !b.isEmpty { parts.append(b) }
+        if parts.isEmpty { parts.append(p.kind == "provider_source" ? "provider source" : "provider") }
+        return parts.joined(separator: " · ")
+    }
+}
+
+// MARK: - 修改 Provider API Key
+
+struct ConsoleProviderKeySheet: View {
+    let provider: ConsoleProvider
+    var onSaved: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var key = ""
+    @State private var saving = false
+    @State private var errorText: String?
+    @State private var savedMessage: String?
+    @State private var showSavedAlert = false
+
+    private var isDemoPreview: Bool {
+        UserDefaults.standard.bool(forKey: "QLPreviewDemo")
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    LabeledContent("配置项", value: provider.displayLabel)
+                    if let t = provider.type, !t.isEmpty {
+                        LabeledContent("类型", value: t)
+                    }
+                    if let m = provider.model, !m.isEmpty {
+                        LabeledContent("模型", value: m)
+                    }
+                    if let b = provider.apiBase, !b.isEmpty {
+                        LabeledContent("接口", value: b)
+                    }
+                    LabeledContent("字段", value: provider.field ?? "key")
+                    LabeledContent("当前 Key", value: provider.keyMasked ?? "（未设置）")
+                } header: {
+                    Text("当前配置")
+                }
+
+                Section {
+                    SecureField("输入新的 \(provider.fieldLabel)", text: $key)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                } header: {
+                    Text("新的 API Key")
+                } footer: {
+                    Text("保存后会把新 Key 写入 AstrBot 配置、生成备份并重启机器人，重启期间机器人短暂离线。")
+                }
+
+                if let e = errorText {
+                    Section {
+                        Text(e).font(.footnote).foregroundStyle(.red)
+                    }
+                }
+
+                Section {
+                    Button {
+                        Task { await save() }
+                    } label: {
+                        HStack(spacing: 8) {
+                            if saving { ProgressView() }
+                            Text(saving ? "正在保存并重启机器人…" : "保存并重启机器人")
+                                .fontWeight(.semibold)
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                    .disabled(saving || key.trimmingCharacters(in: .whitespacesAndNewlines).count < 4)
+                }
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle("修改 \(provider.displayLabel)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }.disabled(saving)
+                }
+            }
+            .alert("已保存", isPresented: $showSavedAlert) {
+                Button("好") {
+                    onSaved(savedMessage ?? "API Key 已更新")
+                    dismiss()
+                }
+            } message: {
+                Text(savedMessage ?? "")
+            }
+        }
+    }
+
+    private func save() async {
+        let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count >= 4 else {
+            errorText = "请输入有效的新 Key（至少 4 位）"
+            return
+        }
+        if isDemoPreview {
+            savedMessage = "演示模式：已模拟保存 \(provider.displayLabel) 的新 Key，并重启 AstrBot。"
+            showSavedAlert = true
+            return
+        }
+        saving = true
+        errorText = nil
+        defer { saving = false }
+        do {
+            let res = try await APIClient.shared.setConsoleProviderKey(target: provider.target, key: trimmed)
+            var msg = "已更新 \(res.keyMasked ?? provider.displayLabel)"
+            if res.restarted == true {
+                msg += "，AstrBot 已重启"
+            } else if let rm = res.restartMessage, !rm.isEmpty {
+                msg += "，重启状态：\(rm)"
+            }
+            if let b = res.backup, !b.isEmpty { msg += "（备份 \(b)）" }
+            savedMessage = msg
+            showSavedAlert = true
+        } catch {
+            errorText = error.localizedDescription
+        }
+    }
 }
 
 // MARK: - 对话信息与管理
@@ -869,6 +1293,29 @@ struct GroupAdminPage: View {
     var body: some View {
         List {
             Section {
+                NavigationLink {
+                    GroupJoinRequestsPage(groupId: groupId, groupName: groupName)
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "person.crop.circle.badge.plus")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(Theme.brand)
+                            .frame(width: 26)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("入群申请")
+                            Text("查看、同意或拒绝待处理的申请")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            } header: {
+                Text("审核")
+            } footer: {
+                Text("仅群主和管理员可见；已处理的申请会自动消失。")
+            }
+
+            Section {
                 if loadingInfo && !infoLoaded {
                     HStack(spacing: 8) {
                         ProgressView()
@@ -1026,6 +1473,187 @@ struct GroupAdminPage: View {
             }
             busy = false
         }
+    }
+}
+
+// MARK: - 入群申请审核
+
+struct GroupJoinRequestsPage: View {
+    let groupId: Int64
+    let groupName: String
+    @EnvironmentObject private var app: AppState
+    @State private var requests: [GroupJoinRequestItem] = []
+    @State private var loading = true
+    @State private var errorText: String?
+    @State private var processingFlag: String?
+    @State private var toast: String?
+
+    private var isDemoPreview: Bool {
+        UserDefaults.standard.bool(forKey: "QLPreviewDemo")
+    }
+
+    var body: some View {
+        List {
+            if loading && requests.isEmpty {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text("正在加载入群申请…").foregroundStyle(.secondary)
+                }
+            } else if let e = errorText, requests.isEmpty {
+                Section {
+                    Button {
+                        Task { await load() }
+                    } label: {
+                        Label("加载失败，点击重试", systemImage: "arrow.clockwise")
+                    }
+                    Text(e).font(.footnote).foregroundStyle(.secondary)
+                }
+            } else if requests.isEmpty {
+                ContentUnavailableView("暂无入群申请", systemImage: "person.crop.circle.badge.checkmark",
+                                       description: Text("新的入群申请会显示在这里"))
+                    .listRowBackground(Color.clear)
+            } else {
+                Section {
+                    ForEach(requests) { req in
+                        GroupJoinRequestRow(
+                            request: req,
+                            processing: processingFlag == req.flag,
+                            disabled: processingFlag != nil
+                        ) { approve in
+                            decide(req, approve: approve)
+                        }
+                        .transition(.asymmetric(insertion: .opacity,
+                                                removal: .move(edge: .trailing).combined(with: .opacity)))
+                    }
+                } header: {
+                    Text("\(requests.count) 条待处理 · 点按同意，长按可选择拒绝")
+                        .textCase(nil)
+                } footer: {
+                    Text("仅显示未处理的申请；同意或拒绝后会立即从列表移除。")
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle("入群申请")
+        .navigationBarTitleDisplayMode(.inline)
+        .chevronBackButton()
+        .task { await load() }
+        .refreshable { await load() }
+        .alert("操作失败", isPresented: Binding(
+            get: { errorText != nil && !requests.isEmpty },
+            set: { if !$0 { errorText = nil } }
+        )) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(errorText ?? "")
+        }
+        .overlay(alignment: .top) {
+            if let t = toast {
+                Text(t)
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(Capsule().fill(Color.black.opacity(0.78)))
+                    .padding(.top, 8)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+    }
+
+    private func load() async {
+        loading = true
+        if isDemoPreview {
+            requests = GroupJoinRequestItem.demo
+            errorText = nil
+            loading = false
+            return
+        }
+        defer { loading = false }
+        do {
+            let data = try await app.api.groupJoinRequests(groupId: groupId)
+            withAnimation { requests = data.requests }
+            errorText = nil
+        } catch {
+            errorText = error.localizedDescription
+        }
+    }
+
+    private func decide(_ req: GroupJoinRequestItem, approve: Bool) {
+        guard processingFlag == nil else { return }
+        processingFlag = req.flag
+        Task { @MainActor in
+            do {
+                if isDemoPreview {
+                    try? await Task.sleep(nanoseconds: 250_000_000)
+                } else {
+                    _ = try await app.api.decideGroupJoinRequest(groupId: groupId, flag: req.flag, approve: approve)
+                }
+                withAnimation(.snappy) {
+                    requests.removeAll { $0.flag == req.flag }
+                    toast = approve ? "已同意 \(req.displayName) 的申请" : "已拒绝 \(req.displayName) 的申请"
+                }
+            } catch {
+                errorText = error.localizedDescription
+            }
+            processingFlag = nil
+        }
+    }
+}
+
+private struct GroupJoinRequestRow: View {
+    let request: GroupJoinRequestItem
+    let processing: Bool
+    let disabled: Bool
+    var onDecision: (Bool) -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            AvatarView(urlString: request.avatar, size: 48)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(request.displayName)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                Text(verbatim: "QQ \(request.userId)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text(request.applicationText)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 2)
+            }
+            Spacer(minLength: 6)
+            if processing {
+                ProgressView()
+                    .frame(width: 58, height: 32)
+            } else {
+                Menu {
+                    Button {
+                        onDecision(true)
+                    } label: {
+                        Label("同意", systemImage: "checkmark.circle")
+                    }
+                    Button(role: .destructive) {
+                        onDecision(false)
+                    } label: {
+                        Label("拒绝", systemImage: "xmark.circle")
+                    }
+                } label: {
+                    Text("同意")
+                        .font(.system(size: 14.5, weight: .semibold))
+                } primaryAction: {
+                    onDecision(true)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .tint(Color.primary)
+                .disabled(disabled)
+                .accessibilityLabel("同意入群申请，长按可选择拒绝")
+            }
+        }
+        .padding(.vertical, 4)
     }
 }
 

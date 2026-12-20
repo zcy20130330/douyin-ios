@@ -124,6 +124,10 @@ struct PreviewRootView: View {
                 } else {
                     ProgressView("加载群管理…")
                 }
+            case "group-join-requests":
+                NavigationStack {
+                    GroupJoinRequestsPage(groupId: 612812383, groupName: "鼬子树")
+                }
             case "chat-group", "chat-friend", "chat-menu", "chat-menu-group", "chat-menu-member", "chat-menu-admin", "chat-locate":
                 TabView {
                     NavigationStack {
@@ -141,7 +145,7 @@ struct PreviewRootView: View {
             }
         }
         .task {
-            let needBootstrap = ["chat-group", "chat-friend", "chat-locate", "chat-menu", "chat-menu-group", "chat-menu-member", "chat-menu-admin", "group-manage", "friend-manage", "group-notice", "group-essence", "group-admin", "settings", "profile", "transfer-file", "astrabot-config", "astrabot-plugins", "search-more-contacts", "search-more-groups", "search-more-messages", "search-thread-detail"].contains(page)
+            let needBootstrap = ["chat-group", "chat-friend", "chat-locate", "chat-menu", "chat-menu-group", "chat-menu-member", "chat-menu-admin", "group-manage", "friend-manage", "group-notice", "group-essence", "group-admin", "group-join-requests", "settings", "profile", "transfer-file", "astrabot-config", "astrabot-plugins", "search-more-contacts", "search-more-groups", "search-more-messages", "search-thread-detail"].contains(page)
             if !needBootstrap { return }
             await app.bootstrap()
             if page == "search-thread-detail", previewSearchThread == nil {

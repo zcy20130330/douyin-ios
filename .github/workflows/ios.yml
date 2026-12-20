@@ -119,6 +119,7 @@ jobs:
           shoot 08-group-manage -QLPreview group-manage -QLPreviewDemo YES
           shoot 09-friend-manage -QLPreview friend-manage -QLPreviewDemo YES
           shoot 10-group-admin -QLPreview group-admin -QLPreviewDemo YES
+          shoot 15-group-join-requests -QLPreview group-join-requests -QLPreviewDemo YES
           shoot 13-astrabot-config -QLPreview astrabot-config -QLPreviewDemo YES
           shoot 14-astrabot-plugins -QLPreview astrabot-plugins -QLPreviewDemo YES
           shoot 11-group-notice -QLPreview group-notice -QLPreviewDemo YES
@@ -150,7 +151,7 @@ jobs:
           gh release create ios-latest build/QinglanChat-unsigned.ipa screenshots/*.png \
             --target "$GITHUB_SHA" \
             --title "QinglanChat iOS 最新构建" \
-            --notes "自动构建产物：未签名 IPA（无需签名可导入 AltStore/Sideloadly 重签）+ 各页面模拟器截图。截图使用演示数据；IPA 不内置 212 Access Key，首次使用请在设置页填写。"
+            --notes "自动构建产物：未签名 IPA（无需签名可导入 AltStore/Sideloadly 重签）+ 各页面模拟器截图。截图使用演示数据；IPA 已内置 212 服务器连接配置，安装后直接连接。"
 
       - name: Publish screenshots branch
         if: always()

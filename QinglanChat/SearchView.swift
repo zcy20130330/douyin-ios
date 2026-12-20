@@ -247,7 +247,6 @@ struct SearchView: View {
                 }
             }
             .ignoresSafeArea(.keyboard, edges: .bottom)
-            .toolbar(.hidden, for: .tabBar)
             .navigationTitle("搜索")
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索聊天记录、用户和群")
             .navigationDestination(for: ChatTarget.self) { target in

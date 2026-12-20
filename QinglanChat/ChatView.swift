@@ -26,7 +26,6 @@ struct ChatView: View {
     @State private var toastText: String?
     @State private var entryAnimationEnabled = false
     @State private var rowFrames: [Int: CGRect] = [:]
-    @State private var registeredChatVisibility = false
     @State private var composerTopGlobal: CGFloat = .greatestFiniteMagnitude
     @State private var newMessagesAnchorId: Int?
     @State private var newMessagesWhileAway = 0
@@ -344,18 +343,6 @@ struct ChatView: View {
                     }
                 }
                 .animation(.easeOut(duration: 0.18), value: shouldShowScrollToBottom)
-            }
-        }
-        .onAppear {
-            if !registeredChatVisibility {
-                registeredChatVisibility = true
-                app.chatDidAppear()
-            }
-        }
-        .onDisappear {
-            if registeredChatVisibility {
-                registeredChatVisibility = false
-                app.chatDidDisappear()
             }
         }
         .onChange(of: target.key) { _, _ in

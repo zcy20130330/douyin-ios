@@ -19,7 +19,6 @@ struct MessagesView: View {
             .navigationTitle("消息")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.visible, for: .navigationBar)
-            .toolbar(.hidden, for: .tabBar)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     profileToolbarButton

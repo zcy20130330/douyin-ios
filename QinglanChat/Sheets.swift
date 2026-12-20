@@ -749,15 +749,42 @@ struct FriendInfoSheet: View {
     }
 }
 
-/// 修改好友备注：输入时自动保存，拖拽关闭/点完成也会保存
+/// 修改好友备注：使用统一的单字段自动保存弹窗
 struct FriendRemarkEditorSheet: View {
     let userId: Int64
     let initialRemark: String
     let nickname: String
     @EnvironmentObject private var app: AppState
+
+    var body: some View {
+        QLTextEditSheet(
+            title: "修改备注",
+            placeholder: "输入备注（留空则清除）",
+            headerText: "昵称：\(nickname)",
+            initialText: initialRemark,
+            allowEmpty: true,
+            idleFooter: "修改后会自动保存，留空则清除备注并显示昵称"
+        ) { value in
+            try await app.setFriendRemark(userId: userId, remark: value)
+        }
+    }
+}
+
+/// 统一风格的单字段编辑弹窗：好友备注、群备注、群名称、群昵称共用同一套布局与自动保存交互
+struct QLTextEditSheet: View {
+    let title: String
+    let placeholder: String
+    var headerText: String? = nil
+    let initialText: String
+    var canEdit: Bool = true
+    var allowEmpty: Bool = true
+    var emptyErrorText: String = "内容不能为空"
+    let idleFooter: String
+    let onSave: (String) async throws -> Void
+
     @Environment(\.dismiss) private var dismiss
     @State private var text: String = ""
-    @State private var savedRemark: String = ""
+    @State private var savedText: String = ""
     @State private var saveState: SaveState = .idle
     @State private var saveTask: Task<Void, Never>?
     @FocusState private var focused: Bool
@@ -774,19 +801,30 @@ struct FriendRemarkEditorSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("输入备注（留空则清除）", text: $text)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .submitLabel(.done)
-                        .focused($focused)
-                        .onSubmit { finish() }
+                    if canEdit {
+                        TextField(placeholder, text: $text)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .submitLabel(.done)
+                            .focused($focused)
+                            .onSubmit { finish() }
+                    } else {
+                        Text(initialText)
+                            .font(.system(size: 17))
+                            .foregroundStyle(.primary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                            .padding(.vertical, 2)
+                    }
                 } header: {
-                    Text("昵称：\(nickname)")
+                    if let headerText, !headerText.isEmpty {
+                        Text(headerText)
+                    }
                 } footer: {
                     saveFooter
                 }
             }
-            .navigationTitle("修改备注")
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -799,35 +837,45 @@ struct FriendRemarkEditorSheet: View {
         .presentationDetents([.height(230)])
         .presentationDragIndicator(.visible)
         .onAppear {
-            text = initialRemark
-            savedRemark = initialRemark
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { focused = true }
+            text = initialText
+            savedText = initialText
+            if canEdit {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { focused = true }
+            }
         }
         .onChange(of: text) { _, newValue in
+            guard canEdit else { return }
             scheduleAutoSave(newValue)
         }
         .onDisappear {
             saveTask?.cancel()
+            guard canEdit else { return }
             let value = trimmedText
-            if value != savedRemark {
-                Task { @MainActor in
-                    try? await app.setFriendRemark(userId: userId, remark: value)
-                }
+            guard (allowEmpty || !value.isEmpty), value != savedText else { return }
+            let saveAction = onSave
+            Task { @MainActor in
+                try? await saveAction(value)
             }
         }
     }
 
     @ViewBuilder
     private var saveFooter: some View {
-        switch saveState {
-        case .saving:
-            Text("正在自动保存…")
-        case .saved:
-            Text("已自动保存")
-        case .failed(let message):
-            Text("保存失败：\(message)").foregroundStyle(.red)
-        case .idle:
-            Text("修改后会自动保存，留空则清除备注并显示昵称")
+        if !canEdit {
+            Text(idleFooter)
+        } else if !allowEmpty && trimmedText.isEmpty {
+            Text(emptyErrorText).foregroundStyle(.red)
+        } else {
+            switch saveState {
+            case .saving:
+                Text("正在自动保存…")
+            case .saved:
+                Text("已自动保存")
+            case .failed(let message):
+                Text("保存失败：\(message)").foregroundStyle(.red)
+            case .idle:
+                Text(idleFooter)
+            }
         }
     }
 
@@ -835,41 +883,57 @@ struct FriendRemarkEditorSheet: View {
     private func scheduleAutoSave(_ value: String) {
         saveTask?.cancel()
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed == savedRemark {
+        if !allowEmpty && trimmed.isEmpty {
+            saveState = .idle
+            return
+        }
+        if trimmed == savedText {
             if saveState != .idle { saveState = .idle }
             return
         }
+        let saveAction = onSave
         saveTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 550_000_000)
             guard !Task.isCancelled else { return }
-            await save(trimmed)
+            await performSave(trimmed, action: saveAction)
         }
     }
 
     @MainActor
-    private func save(_ value: String) async {
-        guard value != savedRemark else { return }
+    private func performSave(_ value: String, action: (String) async throws -> Void) async -> Bool {
+        guard value != savedText else {
+            saveState = .idle
+            return true
+        }
         saveState = .saving
         do {
-            try await app.setFriendRemark(userId: userId, remark: value)
-            savedRemark = value
+            try await action(value)
+            savedText = value
             saveState = .saved
+            return true
         } catch {
             saveState = .failed(error.localizedDescription)
+            return false
         }
     }
 
     @MainActor
     private func finish() {
+        guard canEdit else { dismiss(); return }
         saveTask?.cancel()
         let value = trimmedText
-        if value != savedRemark {
-            Task { @MainActor in
-                await save(value)
-                dismiss()
-            }
-        } else {
+        if !allowEmpty && value.isEmpty {
             dismiss()
+            return
+        }
+        if value == savedText {
+            dismiss()
+            return
+        }
+        let saveAction = onSave
+        Task { @MainActor in
+            let ok = await performSave(value, action: saveAction)
+            if ok { dismiss() }
         }
     }
 }
@@ -1059,6 +1123,11 @@ struct FileTransferSheet: View {
 
 // MARK: - 群聊「聊天信息」页
 
+private enum GroupTextEditKind: String, Identifiable {
+    case name, remark, card
+    var id: String { rawValue }
+}
+
 struct GroupChatInfoView: View {
     let target: ChatTarget
     @Environment(\.dismiss) private var dismiss
@@ -1072,6 +1141,7 @@ struct GroupChatInfoView: View {
     @State private var showAlbum = false
     @State private var showEssence = false
     @State private var showLeaveConfirm = false
+    @State private var activeTextEdit: GroupTextEditKind?
     @State private var notices: [GroupNoticeItem] = []
     @State private var leaving = false
     @State private var errorText: String?
@@ -1139,24 +1209,40 @@ struct GroupChatInfoView: View {
 
                 Section {
                     if let gid = groupId {
-                        NavigationLink {
-                            GroupNameEditPage(groupId: gid, initialName: groupName, canEdit: isAdmin)
+                        Button {
+                            activeTextEdit = .name
                         } label: {
-                            HStack(spacing: 10) {
-                                Text("群名称")
+                            HStack(spacing: 8) {
+                                Text("群名称").foregroundStyle(.primary)
                                 Spacer(minLength: 10)
                                 Text(groupName)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
                                     .truncationMode(.tail)
+                                Image(systemName: "pencil")
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(.tertiary)
                             }
                         }
-                        NavigationLink {
-                            GroupRemarkEditPage(groupId: gid,
-                                                initialRemark: app.groupRemarkValue(groupId: gid))
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("群名称 \(groupName)，点击查看或修改")
+
+                        Button {
+                            activeTextEdit = .remark
                         } label: {
-                            LabeledContent("群备注", value: remarkDisplay)
+                            HStack(spacing: 8) {
+                                Text("群备注").foregroundStyle(.primary)
+                                Spacer(minLength: 10)
+                                Text(remarkDisplay)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                Image(systemName: "pencil")
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(.tertiary)
+                            }
                         }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("群备注 \(remarkDisplay)，点击修改")
                         NavigationLink {
                             GroupNoticePage(groupId: gid, groupName: groupName,
                                             canPublish: isAdmin, notices: $notices)
@@ -1228,19 +1314,23 @@ struct GroupChatInfoView: View {
                 }
 
                 Section {
-                    if let gid = groupId, let uid = myId {
-                        NavigationLink {
-                            GroupCardEditPage(groupId: gid, userId: uid,
-                                              initialCard: myMember?.card ?? "", members: $members)
+                    if let gid = groupId, myId != nil {
+                        Button {
+                            activeTextEdit = .card
                         } label: {
-                            HStack {
-                                Text("我在本群的昵称")
+                            HStack(spacing: 8) {
+                                Text("我在本群的昵称").foregroundStyle(.primary)
                                 Spacer(minLength: 10)
                                 Text(currentCardText)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
+                                Image(systemName: "pencil")
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(.tertiary)
                             }
                         }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("我在本群的昵称 \(currentCardText)，点击修改")
                     }
                 }
 
@@ -1297,6 +1387,9 @@ struct GroupChatInfoView: View {
                                       canManage: isAdmin, myId: myId)
                 }
             }
+            .sheet(item: $activeTextEdit) { kind in
+                groupTextEditSheet(kind)
+            }
             .confirmationDialog("确定退出该群聊？", isPresented: $showLeaveConfirm, titleVisibility: .visible) {
                 Button("退出群聊", role: .destructive) { leaveGroup() }
                 Button("取消", role: .cancel) {}
@@ -1326,23 +1419,81 @@ struct GroupChatInfoView: View {
         }
     }
 
+    @ViewBuilder
+    private func groupTextEditSheet(_ kind: GroupTextEditKind) -> some View {
+        if let gid = groupId {
+            switch kind {
+            case .name:
+                QLTextEditSheet(
+                    title: "群名称",
+                    placeholder: "输入群名称",
+                    initialText: groupName,
+                    canEdit: isAdmin,
+                    allowEmpty: false,
+                    emptyErrorText: "群名称不能为空",
+                    idleFooter: isAdmin ? "修改后会自动保存" : "仅群主和管理员可以修改群名称，当前仅可查看完整名称。"
+                ) { value in
+                    try await app.renameGroup(groupId: gid, newName: value)
+                }
+            case .remark:
+                QLTextEditSheet(
+                    title: "群备注",
+                    placeholder: "输入群备注",
+                    initialText: app.groupRemarkValue(groupId: gid),
+                    allowEmpty: true,
+                    idleFooter: "修改后会自动保存，留空恢复为群名称"
+                ) { value in
+                    app.setGroupRemark(groupId: gid, remark: value)
+                }
+            case .card:
+                if let uid = myId {
+                    QLTextEditSheet(
+                        title: "我在本群的昵称",
+                        placeholder: "输入群昵称",
+                        initialText: myMember?.card ?? "",
+                        allowEmpty: true,
+                        idleFooter: "修改后会自动保存，留空恢复为你的 QQ 昵称"
+                    ) { value in
+                        try await app.setGroupCard(groupId: gid, userId: uid, card: value)
+                        if let idx = members.firstIndex(where: { $0.userId == uid }) {
+                            let m = members[idx]
+                            members[idx] = MemberItem(userId: m.userId,
+                                                      nickname: m.nickname,
+                                                      card: value.isEmpty ? nil : value,
+                                                      avatar: m.avatar,
+                                                      role: m.role,
+                                                      title: m.title,
+                                                      shutUpTimestamp: m.shutUpTimestamp)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     // MARK: 头部
 
     private var headerRow: some View {
         HStack(alignment: .center, spacing: 14) {
             AvatarView(urlString: groupAvatar, size: 64, isGroup: true)
             VStack(alignment: .leading, spacing: 5) {
-                if let gid = groupId {
-                    NavigationLink {
-                        GroupNameEditPage(groupId: gid, initialName: groupName, canEdit: isAdmin)
+                if groupId != nil {
+                    Button {
+                        activeTextEdit = .name
                     } label: {
-                        Text(groupName)
-                            .font(.system(size: 22, weight: .bold))
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
+                        HStack(spacing: 6) {
+                            Text(groupName)
+                                .font(.system(size: 22, weight: .bold))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                            Image(systemName: "pencil")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(.tertiary)
+                        }
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("群名称 \(groupName)，点击查看或修改")
                 } else {
                     Text(groupName)
                         .font(.system(size: 22, weight: .bold))
@@ -1816,11 +1967,6 @@ struct GroupJoinRequestsPage: View {
                         .transition(.asymmetric(insertion: .opacity,
                                                 removal: .move(edge: .trailing).combined(with: .opacity)))
                     }
-                } header: {
-                    Text("\(requests.count) 条待处理 · 点按同意，长按可选择拒绝")
-                        .textCase(nil)
-                } footer: {
-                    Text("仅显示未处理的申请；同意或拒绝后会立即从列表移除。")
                 }
             }
         }
@@ -1995,11 +2141,6 @@ struct FriendRequestsPage: View {
                         .transition(.asymmetric(insertion: .opacity,
                                                 removal: .move(edge: .trailing).combined(with: .opacity)))
                     }
-                } header: {
-                    Text("\(requests.count) 条待处理 · 点按同意，长按可选择拒绝")
-                        .textCase(nil)
-                } footer: {
-                    Text("仅显示未处理的好友申请；同意或拒绝后会立即从列表移除。")
                 }
             }
         }
@@ -2386,7 +2527,7 @@ struct BanDurationPickerSheet: View {
     @State private var minutes = 10
 
     private var hourRange: [Int] {
-        Array(0...(days >= 29 ? 13 : 23))
+        Array(0...23)
     }
 
     private var totalSeconds: Int {
@@ -2430,14 +2571,8 @@ struct BanDurationPickerSheet: View {
                     .clipped()
                 }
                 .frame(height: 216)
-                .onChange(of: days) { _, newValue in
-                    if newValue >= 29 && hours > 13 { hours = 13 }
-                }
-                .onChange(of: hours) { _, newValue in
-                    if days >= 29 && newValue > 13 { hours = 13 }
-                }
 
-                Text("将禁言 \(GroupMemberActionSheet.formatDuration(totalSeconds))（上限 29天13小时59分）")
+                Text("将禁言 \(GroupMemberActionSheet.formatDuration(totalSeconds))（上限 29天23小时59分）")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
 
@@ -2623,78 +2758,6 @@ struct GroupInviteSheet: View {
             .navigationTitle("邀请好友")
             .navigationBarTitleDisplayMode(.inline)
             .sheetCloseButton()
-        }
-    }
-}
-
-struct GroupCardEditPage: View {
-    let groupId: Int64
-    let userId: Int64
-    @Binding var members: [MemberItem]
-    @Environment(\.dismiss) private var dismiss
-    @EnvironmentObject private var app: AppState
-    @State private var card: String
-    @State private var saving = false
-    @State private var errorText: String?
-
-    init(groupId: Int64, userId: Int64, initialCard: String, members: Binding<[MemberItem]>) {
-        self.groupId = groupId
-        self.userId = userId
-        self._members = members
-        self._card = State(initialValue: initialCard)
-    }
-
-    var body: some View {
-        Form {
-            Section {
-                TextField("输入群昵称", text: $card)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-            } footer: {
-                Text("留空保存会恢复为你的 QQ 昵称。")
-            }
-        }
-        .navigationTitle("我在本群的昵称")
-        .navigationBarTitleDisplayMode(.inline)
-        .chevronBackButton()
-        .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                if saving {
-                    ProgressView()
-                } else {
-                    Button("保存") { save() }
-                }
-            }
-        }
-        .alert("保存失败", isPresented: Binding(
-            get: { errorText != nil },
-            set: { if !$0 { errorText = nil } }
-        )) {
-            Button("好", role: .cancel) {}
-        } message: {
-            Text(errorText ?? "")
-        }
-    }
-
-    private func save() {
-        let trimmed = card.trimmingCharacters(in: .whitespacesAndNewlines)
-        saving = true
-        Task { @MainActor in
-            do {
-                try await app.setGroupCard(groupId: groupId, userId: userId, card: trimmed)
-                if let idx = members.firstIndex(where: { $0.userId == userId }) {
-                    let m = members[idx]
-                    let newCard: String? = trimmed.isEmpty ? m.nickname : trimmed
-                    members[idx] = MemberItem(userId: m.userId, nickname: m.nickname, card: newCard,
-                                              avatar: m.avatar, role: m.role, title: m.title,
-                                              shutUpTimestamp: m.shutUpTimestamp)
-                }
-                saving = false
-                dismiss()
-            } catch {
-                saving = false
-                errorText = "修改群昵称失败：\(error.localizedDescription)"
-            }
         }
     }
 }
@@ -3155,123 +3218,6 @@ struct GroupAlbumSheet: View {
 }
 
 // MARK: - 群名称 / 群备注 / 群公告 / 精华消息
-
-struct GroupRemarkEditPage: View {
-    let groupId: Int64
-    @Environment(\.dismiss) private var dismiss
-    @EnvironmentObject private var app: AppState
-    @State private var remark: String
-
-    init(groupId: Int64, initialRemark: String) {
-        self.groupId = groupId
-        self._remark = State(initialValue: initialRemark)
-    }
-
-    var body: some View {
-        Form {
-            Section {
-                TextField("输入群备注", text: $remark)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-            } footer: {
-                Text("群备注仅保存在本机，会用于消息列表、聊天页标题和搜索；留空保存恢复为群名称。")
-            }
-        }
-        .navigationTitle("群备注")
-        .navigationBarTitleDisplayMode(.inline)
-        .chevronBackButton()
-        .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                Button("保存") {
-                    app.setGroupRemark(groupId: groupId, remark: remark)
-                    dismiss()
-                }
-            }
-        }
-    }
-}
-
-struct GroupNameEditPage: View {
-    let groupId: Int64
-    let canEdit: Bool
-    @Environment(\.dismiss) private var dismiss
-    @EnvironmentObject private var app: AppState
-    @State private var name: String
-    @State private var saving = false
-    @State private var errorText: String?
-
-    init(groupId: Int64, initialName: String, canEdit: Bool = true) {
-        self.groupId = groupId
-        self.canEdit = canEdit
-        self._name = State(initialValue: initialName)
-    }
-
-    var body: some View {
-        Group {
-            if canEdit {
-                Form {
-                    Section {
-                        TextField("输入群名称", text: $name)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                    } footer: {
-                        Text("群主和管理员可以修改群名称。")
-                    }
-                }
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        if saving {
-                            ProgressView()
-                        } else {
-                            Button("保存") { save() }
-                                .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        }
-                    }
-                }
-            } else {
-                Form {
-                    Section {
-                        Text(name)
-                            .font(.system(size: 17))
-                            .foregroundStyle(.primary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .textSelection(.enabled)
-                            .padding(.vertical, 2)
-                    } footer: {
-                        Text("仅群主和管理员可以修改群名称，当前仅可查看完整名称。")
-                    }
-                }
-            }
-        }
-        .navigationTitle("群名称")
-        .navigationBarTitleDisplayMode(.inline)
-        .chevronBackButton()
-        .alert("保存失败", isPresented: Binding(
-            get: { errorText != nil },
-            set: { if !$0 { errorText = nil } }
-        )) {
-            Button("好", role: .cancel) {}
-        } message: {
-            Text(errorText ?? "")
-        }
-    }
-
-    private func save() {
-        let t = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard canEdit, !t.isEmpty, !saving else { return }
-        saving = true
-        Task { @MainActor in
-            do {
-                try await app.renameGroup(groupId: groupId, newName: t)
-                saving = false
-                dismiss()
-            } catch {
-                saving = false
-                errorText = "修改群名称失败：\(error.localizedDescription)"
-            }
-        }
-    }
-}
 
 struct GroupNoticePage: View {
     let groupId: Int64

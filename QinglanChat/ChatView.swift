@@ -27,6 +27,10 @@ struct ChatView: View {
     @State private var entryAnimationEnabled = false
     @State private var rowFrames: [Int: CGRect] = [:]
     @State private var registeredChatVisibility = false
+    @State private var composerTopGlobal: CGFloat = .greatestFiniteMagnitude
+    @State private var newMessagesAnchorId: Int?
+    @State private var newMessagesWhileAway = 0
+    @State private var didFinishInitialScroll = false
     @FocusState private var inputFocused: Bool
 
     init(target: ChatTarget, initialMessageId: Int? = nil) {
@@ -34,6 +38,9 @@ struct ChatView: View {
         self.initialMessageId = initialMessageId
         _pendingInitialLocate = State(initialValue: initialMessageId != nil)
     }
+
+    /// 距底部不超过约 1~2 条消息时视为在底部，新消息继续自动跟随
+    private static let bottomFollowThreshold: CGFloat = 150
 
     private var isPreviewMode: Bool {
         let p = UserDefaults.standard.string(forKey: "QLPreview") ?? ""
@@ -115,9 +122,10 @@ struct ChatView: View {
     var body: some View {
         ScrollViewReader { proxy in
             GeometryReader { scrollGeo in
-                let scrollGlobal = scrollGeo.frame(in: .global)
-                let pinGlobalY = scrollGlobal.minY + scrollGeo.safeAreaInsets.top
-                let sticky = stickyGroupAvatar(frames: rowFrames, pinGlobalY: pinGlobalY)
+                // 坐标全部换算到 ScrollView 自身的 "chatRoot" 坐标系：
+                // 视口顶部安全区边界 = safeAreaInsets.top，避免全局坐标与安全区被重复叠加。
+                let pinY = scrollGeo.safeAreaInsets.top
+                let sticky = stickyGroupAvatar(frames: rowFrames, pinY: pinY)
                 ScrollView {
                     LazyVStack(spacing: 0) {
                         if app.messagesByConversation[target.key] == nil {
@@ -168,6 +176,11 @@ struct ChatView: View {
                                             .padding(.top, idx == 0 ? 2 : 10)
                                             .padding(.bottom, 6)
                                     }
+                                    if newMessagesAnchorId == msg.id {
+                                        NewMessagesMarker()
+                                            .padding(.top, showTime ? 0 : 10)
+                                            .padding(.bottom, 4)
+                                    }
                                     MessageBubble(message: msg, isGroup: target.isGroup, conversationKey: target.key,
                                                   runPosition: pos, hideAvatar: sticky?.firstId == msg.id) { tapped in
                                         withAnimation(.easeOut(duration: 0.15)) {
@@ -178,7 +191,7 @@ struct ChatView: View {
                                         GeometryReader { rowGeo in
                                             Color.clear.preference(
                                                 key: ChatRowFramePreferenceKey.self,
-                                                value: [msg.id: rowGeo.frame(in: .global)]
+                                                value: [msg.id: rowGeo.frame(in: .named("chatRoot"))]
                                             )
                                         }
                                     )
@@ -210,6 +223,7 @@ struct ChatView: View {
                                value: messageAnimationValue)
                 }
                 .coordinateSpace(name: "chatScroll")
+                .coordinateSpace(name: "chatRoot")
                 .background(Theme.bg)
                 .scrollDismissesKeyboard(.interactively)
                 .refreshable {
@@ -220,11 +234,21 @@ struct ChatView: View {
                 }
                 .onPreferenceChange(ChatRowFramePreferenceKey.self) { frames in
                     if frames != rowFrames { rowFrames = frames }
+                    resetNewMessageStateIfAtBottom(frames: frames)
                 }
                 .onChange(of: lastMessageId) { _, newId in
-                    guard let newId = newId, !pendingInitialLocate else { return }
-                    withAnimation(.easeOut(duration: 0.18)) {
-                        proxy.scrollTo(newId, anchor: .bottom)
+                    guard let newId = newId, !pendingInitialLocate, didFinishInitialScroll else { return }
+                    let appended = messages.first(where: { $0.id == newId })
+                    let shouldFollow = appended?.isMine == true || isNearBottomBeforeAppend(newId: newId)
+                    if shouldFollow {
+                        newMessagesAnchorId = nil
+                        newMessagesWhileAway = 0
+                        withAnimation(.easeOut(duration: 0.18)) {
+                            proxy.scrollTo(newId, anchor: .bottom)
+                        }
+                    } else {
+                        if newMessagesAnchorId == nil { newMessagesAnchorId = newId }
+                        newMessagesWhileAway += 1
                     }
                 }
                 .task {
@@ -269,6 +293,7 @@ struct ChatView: View {
                             proxy.scrollTo(last.id, anchor: .bottom)
                         }
                     }
+                    didFinishInitialScroll = true
                     let previewPage = UserDefaults.standard.string(forKey: "QLPreview") ?? ""
                     if ["chat-menu", "chat-menu-group", "chat-menu-member", "chat-menu-admin"].contains(previewPage) {
                         try? await Task.sleep(nanoseconds: 500_000_000)
@@ -287,17 +312,38 @@ struct ChatView: View {
                     entryAnimationEnabled = true
                 }
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    composer
+                    VStack(spacing: 0) {
+                        if shouldShowScrollToBottom {
+                            HStack {
+                                Spacer(minLength: 0)
+                                scrollToBottomButton(proxy: proxy)
+                            }
+                            .padding(.trailing, 16)
+                            .padding(.bottom, 8)
+                            .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .bottomTrailing)))
+                        }
+                        composer
+                            .background(
+                                GeometryReader { geo in
+                                    Color.clear.preference(key: ChatComposerTopKey.self,
+                                                           value: geo.frame(in: .global).minY)
+                                }
+                            )
+                    }
                 }
                 .overlay(alignment: .topLeading) {
                     if let sticky = sticky {
                         stickyAvatarLayer(sticky,
-                                          pinGlobalY: pinGlobalY,
-                                          scrollGlobal: scrollGlobal,
-                                          scrollSize: scrollGeo.size,
+                                          pinY: pinY,
+                                          size: scrollGeo.size,
                                           safeLeading: scrollGeo.safeAreaInsets.leading)
                     }
                 }
+                .animation(.easeOut(duration: 0.18), value: shouldShowScrollToBottom)
+            }
+            .onPreferenceChange(ChatComposerTopKey.self) { top in
+                if top.isFinite && top > 0 { composerTopGlobal = top }
+                resetNewMessageStateIfAtBottom(frames: rowFrames)
             }
         }
         .onAppear {
@@ -314,6 +360,10 @@ struct ChatView: View {
         }
         .onChange(of: target.key) { _, _ in
             rowFrames = [:]
+            composerTopGlobal = .greatestFiniteMagnitude
+            newMessagesAnchorId = nil
+            newMessagesWhileAway = 0
+            didFinishInitialScroll = false
         }
         .toolbar(.visible, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
@@ -721,7 +771,7 @@ struct ChatView: View {
     // MARK: - 群聊连续消息头像吸顶
 
     /// 找出视口顶部正在经过的连续消息段：首条头像滑到顶部后固定，直到末条消息顶部触顶再随它滑出
-    private func stickyGroupAvatar(frames: [Int: CGRect], pinGlobalY: CGFloat) -> StickyGroupAvatar? {
+    private func stickyGroupAvatar(frames: [Int: CGRect], pinY: CGFloat) -> StickyGroupAvatar? {
         guard target.isGroup else { return nil }
         let list = messages
         guard list.count > 1 else { return nil }
@@ -755,12 +805,12 @@ struct ChatView: View {
                 if anyVisible {
                     let firstTop = frames[first.id]?.minY ?? -CGFloat.greatestFiniteMagnitude
                     let lastTop = frames[list[j].id]?.minY ?? CGFloat.greatestFiniteMagnitude
-                    if firstTop < pinGlobalY {
-                        let y = max(firstTop, min(pinGlobalY, lastTop))
-                        if y > pinGlobalY - avatarSize - 0.5 && y <= pinGlobalY + 0.5 {
+                    if firstTop < pinY {
+                        let y = max(firstTop, min(pinY, lastTop))
+                        if y > pinY - avatarSize - 0.5 && y <= pinY + 0.5 {
                             return StickyGroupAvatar(firstId: first.id,
                                                      avatarURL: first.sender?.avatar,
-                                                     yGlobal: y)
+                                                     y: y)
                         }
                     }
                 }
@@ -772,23 +822,85 @@ struct ChatView: View {
 
     @ViewBuilder
     private func stickyAvatarLayer(_ sticky: StickyGroupAvatar,
-                                   pinGlobalY: CGFloat,
-                                   scrollGlobal: CGRect,
-                                   scrollSize: CGSize,
+                                   pinY: CGFloat,
+                                   size: CGSize,
                                    safeLeading: CGFloat) -> some View {
-        let topOffset = max(0, pinGlobalY - scrollGlobal.minY)
-        let yInLayer = sticky.yGlobal - pinGlobalY
         ZStack(alignment: .topLeading) {
             AvatarView(urlString: sticky.avatarURL, size: 36)
-                .offset(x: 12 + safeLeading, y: yInLayer)
+                .offset(x: 12 + safeLeading, y: sticky.y)
                 .accessibilityHidden(true)
         }
-        .frame(width: scrollSize.width,
-               height: max(0, scrollSize.height - topOffset),
-               alignment: .topLeading)
+        .frame(width: size.width, height: size.height, alignment: .topLeading)
         .clipped()
-        .offset(y: topOffset)
         .allowsHitTesting(false)
+    }
+
+    // MARK: - 新消息跟随与苹果「信息」式回到底部
+
+    private var bottomVisibleLimit: CGFloat {
+        composerTopGlobal.isFinite ? composerTopGlobal : UIScreen.main.bounds.height
+    }
+
+    private func isNearBottom(frames: [Int: CGRect]) -> Bool {
+        guard let last = messages.last else { return true }
+        guard let frame = frames[last.id] else { return false }
+        return bottomVisibleLimit - frame.maxY <= Self.bottomFollowThreshold
+    }
+
+    /// 新消息刚追加、尚未完成布局时，用上一条消息的底部判断追加前是否在底部附近
+    private func isNearBottomBeforeAppend(newId: Int) -> Bool {
+        guard let idx = messages.firstIndex(where: { $0.id == newId }) else { return true }
+        guard idx > 0 else { return true }
+        let prevId = messages[idx - 1].id
+        guard let prevFrame = rowFrames[prevId] else {
+            // 上一条已被 LazyVStack 卸载说明已经离底部很远；尚未测到任何行时按首次布局处理
+            return rowFrames.isEmpty
+        }
+        return bottomVisibleLimit - prevFrame.maxY <= Self.bottomFollowThreshold
+    }
+
+    private var shouldShowScrollToBottom: Bool {
+        guard didFinishInitialScroll, !pendingInitialLocate, !messages.isEmpty else { return false }
+        if let last = messages.last, let frame = rowFrames[last.id] {
+            return bottomVisibleLimit - frame.maxY > Self.bottomFollowThreshold
+        }
+        // 最后一条已经被 lazy 容器卸载，说明用户正停留在上方历史消息中
+        return !rowFrames.isEmpty
+    }
+
+    private func resetNewMessageStateIfAtBottom(frames: [Int: CGRect]) {
+        guard newMessagesWhileAway > 0 || newMessagesAnchorId != nil else { return }
+        guard isNearBottom(frames: frames) else { return }
+        newMessagesWhileAway = 0
+        newMessagesAnchorId = nil
+    }
+
+    private func scrollToBottomButton(proxy: ScrollViewProxy) -> some View {
+        let hasNew = newMessagesWhileAway > 0
+        return Button {
+            newMessagesAnchorId = nil
+            newMessagesWhileAway = 0
+            guard let last = messages.last else { return }
+            withAnimation(.easeOut(duration: 0.22)) {
+                proxy.scrollTo(last.id, anchor: .bottom)
+            }
+        } label: {
+            Image(systemName: "chevron.down")
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(hasNew ? Color.white : Color.primary)
+                .frame(width: 36, height: 36)
+                .background {
+                    if hasNew {
+                        Circle().fill(Theme.brand)
+                    } else {
+                        Circle().fill(.regularMaterial)
+                    }
+                }
+                .overlay(Circle().stroke(Color.primary.opacity(0.08), lineWidth: 0.5))
+                .shadow(color: Color.black.opacity(0.12), radius: 8, x: 0, y: 3)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(hasNew ? "有 \(newMessagesWhileAway) 条新消息，滚动到底部" : "滚动到最新消息")
     }
 
     // MARK: - 向上滑接近顶部时自动加载更早消息
@@ -818,7 +930,19 @@ struct ChatView: View {
 private struct StickyGroupAvatar {
     let firstId: Int
     let avatarURL: String?
-    let yGlobal: CGFloat
+    let y: CGFloat
+}
+
+/// 苹果「信息」式的新消息起始标记
+private struct NewMessagesMarker: View {
+    var body: some View {
+        Text("以下为新消息")
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(Theme.brand)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 4)
+            .accessibilityLabel("以下为新消息")
+    }
 }
 
 private struct ChatRowFramePreferenceKey: PreferenceKey {
@@ -832,6 +956,14 @@ private struct ChatScrollOffsetKey: PreferenceKey {
     static var defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
         value = nextValue()
+    }
+}
+
+private struct ChatComposerTopKey: PreferenceKey {
+    static var defaultValue: CGFloat = .greatestFiniteMagnitude
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        let next = nextValue()
+        if next.isFinite { value = next }
     }
 }
 

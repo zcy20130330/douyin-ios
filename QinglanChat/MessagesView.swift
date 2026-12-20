@@ -10,7 +10,6 @@ struct MessagesView: View {
     var body: some View {
         NavigationStack(path: $path) {
             VStack(spacing: 0) {
-                header
                 if let err = app.bannerError {
                     errorBanner(err)
                 }
@@ -18,8 +17,17 @@ struct MessagesView: View {
             }
             .background(Color(.systemBackground))
             .navigationTitle("消息")
-            .toolbar(.hidden, for: .navigationBar)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.visible, for: .navigationBar)
             .toolbar(.hidden, for: .tabBar)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    profileToolbarButton
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    plusToolbarMenu
+                }
+            }
             .navigationDestination(for: ChatTarget.self) { target in
                 ChatView(target: target)
             }
@@ -29,67 +37,55 @@ struct MessagesView: View {
         .sheet(isPresented: $showProfile) { ProfileView() }
     }
 
-    private var header: some View {
-        HStack(spacing: 12) {
-            Button {
-                showProfile = true
-            } label: {
-                HStack(spacing: 10) {
-                    AvatarView(urlString: app.me?.avatar, size: 38)
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(app.me?.nickname?.isEmpty == false ? (app.me?.nickname ?? "我") : "QQ")
-                            .font(.system(size: 17, weight: .semibold))
+    /// 苹果官方顶部功能栏控件：个人主页入口
+    private var profileToolbarButton: some View {
+        Button {
+            showProfile = true
+        } label: {
+            HStack(spacing: 8) {
+                AvatarView(urlString: app.me?.avatar, size: 30)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(app.me?.nickname?.isEmpty == false ? (app.me?.nickname ?? "我") : "QQ")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    HStack(spacing: 4) {
+                        Circle()
+                            .fill(app.socketConnected ? Color.green : Color.orange)
+                            .frame(width: 6, height: 6)
+                        Text(statusText)
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.secondary)
                             .lineLimit(1)
-                        HStack(spacing: 5) {
-                            Circle()
-                                .fill(app.socketConnected ? Color.green : Color.orange)
-                                .frame(width: 7, height: 7)
-                            Text(statusText)
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
                     }
-                    .foregroundStyle(.primary)
                 }
-                .padding(.leading, 5)
-                .padding(.trailing, 14)
-                .padding(.vertical, 5)
-                .contentShape(Capsule())
-                .qlGlass(in: Capsule())
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("个人主页与设置")
-
-            Spacer(minLength: 8)
-
-            Menu {
-                Button {
-                    showFileTransfer = true
-                } label: {
-                    Label("传文件", systemImage: "folder")
-                }
-                Button {
-                    showScanner = true
-                } label: {
-                    Label("扫一扫", systemImage: "qrcode.viewfinder")
-                }
-            } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(Color.primary)
-                    .frame(width: 42, height: 42)
-                    .contentShape(Circle())
-                    .qlGlass(in: Circle())
-            }
-            .qlTapOnly()
-            .accessibilityLabel("更多操作")
+            .padding(.vertical, 2)
+            .contentShape(Rectangle())
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 6)
-        .padding(.bottom, 10)
-        // 让玻璃控件及其下方阴影盖在会话列表之上，避免列表白底把阴影拦腰截断
-        .zIndex(1)
+        .buttonStyle(.plain)
+        .accessibilityLabel("个人主页与设置")
+    }
+
+    /// 苹果官方顶部功能栏控件：更多操作
+    private var plusToolbarMenu: some View {
+        Menu {
+            Button {
+                showFileTransfer = true
+            } label: {
+                Label("传文件", systemImage: "folder")
+            }
+            Button {
+                showScanner = true
+            } label: {
+                Label("扫一扫", systemImage: "qrcode.viewfinder")
+            }
+        } label: {
+            Image(systemName: "plus")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(Color.primary)
+        }
+        .accessibilityLabel("更多操作")
     }
 
     private var statusText: String {

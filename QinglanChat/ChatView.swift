@@ -195,14 +195,17 @@ struct ChatView: View {
                         }
                         if app.messages(for: target.key).contains(where: { $0.id == wanted }) {
                             located = true
-                            try? await Task.sleep(nanoseconds: 140_000_000)
+                            try? await Task.sleep(nanoseconds: 180_000_000)
                             proxy.scrollTo(wanted, anchor: .center)
                             pendingInitialLocate = false
                             highlightedMessageId = wanted
                             let token = wanted
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 2.4) {
-                                if highlightedMessageId == token {
-                                    withAnimation(.easeOut(duration: 0.35)) { highlightedMessageId = nil }
+                            // 截图预览模式下保留高亮，方便核对定位结果；正常使用 2.4 秒后淡出
+                            if (UserDefaults.standard.string(forKey: "QLPreview") ?? "") != "chat-locate" {
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 2.4) {
+                                    if highlightedMessageId == token {
+                                        withAnimation(.easeOut(duration: 0.35)) { highlightedMessageId = nil }
+                                    }
                                 }
                             }
                         }

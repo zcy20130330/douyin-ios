@@ -154,7 +154,7 @@ struct PreviewRootView: View {
                 if page == "chat-locate" {
                     let gid: Int64 = 612812383
                     // 定位到「晚风」较早的一条命中消息，验证进入后滚动到该消息并高亮
-                    if let hit = app.messages(for: .group(gid)).first(where: { ($0.text ?? "").contains("今晚有人一起玩") }) {
+                    if let hit = app.messages(for: .group(gid)).first(where: { ($0.text ?? "").contains("群文件里有整合包") }) {
                         previewInitialMessageId = hit.id
                     }
                     if let g = app.groups.first(where: { $0.groupId == gid }) ?? app.groups.first {

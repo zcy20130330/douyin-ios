@@ -24,6 +24,7 @@ struct ChatView: View {
     @State private var replyTarget: ChatMessage?
     @State private var shareItem: ShareItem?
     @State private var toastText: String?
+    @State private var entryAnimationEnabled = false
     @FocusState private var inputFocused: Bool
 
     init(target: ChatTarget, initialMessageId: Int? = nil) {
@@ -62,6 +63,19 @@ struct ChatView: View {
 
     private var canSend: Bool {
         !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !sending
+    }
+
+    private var messageAnimationValue: [Int] {
+        messages.map(\.id)
+    }
+
+    private var messageEntryTransition: AnyTransition {
+        .asymmetric(
+            insertion: .offset(y: 16)
+                .combined(with: .opacity)
+                .combined(with: .scale(scale: 0.95, anchor: .bottom)),
+            removal: .opacity
+        )
     }
 
     private func isSameSender(_ a: ChatMessage, _ b: ChatMessage) -> Bool {
@@ -141,6 +155,7 @@ struct ChatView: View {
                                     }
                                 }
                                 .id(msg.id)
+                                .transition(messageEntryTransition)
                                 .padding(.top, idx == 0 ? 0 : (compactTop ? 3 : 10))
                                 .background(
                                     RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -160,6 +175,10 @@ struct ChatView: View {
                     )
                     .padding(.horizontal, 12)
                     .padding(.vertical, 10)
+                    .animation(entryAnimationEnabled && !loadingOlder
+                               ? .spring(response: 0.42, dampingFraction: 0.82, blendDuration: 0.12)
+                               : nil,
+                               value: messageAnimationValue)
                 }
                 .coordinateSpace(name: "chatScroll")
                 .background(Theme.bg)
@@ -230,6 +249,7 @@ struct ChatView: View {
                             }
                         }
                     }
+                    entryAnimationEnabled = true
                 }
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     composer
@@ -490,12 +510,17 @@ struct ChatView: View {
         guard !text.isEmpty, !sending else { return }
         let reply = replyTarget
         sending = true
+        // 乐观发送：立即清空输入框并插入待确认气泡，服务器回执后再弹入单个勾
+        input = ""
+        replyTarget = nil
         Task { @MainActor in
             do {
                 try await app.sendText(text, replyTo: reply, to: target.key)
-                input = ""
-                replyTarget = nil
             } catch {
+                if input.isEmpty {
+                    input = text
+                    replyTarget = reply
+                }
                 errorText = error.localizedDescription
             }
             sending = false

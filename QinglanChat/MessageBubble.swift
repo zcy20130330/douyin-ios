@@ -210,7 +210,8 @@ struct MessageBubble: View {
     }
 
     private func metaView(_ color: Color) -> some View {
-        HStack(spacing: 3) {
+        let delivered = !app.isMessagePending(message)
+        return HStack(spacing: 3) {
             if app.starredMessageIds.contains(message.id) {
                 Image(systemName: "star.fill")
                     .font(.system(size: 8.5))
@@ -219,12 +220,15 @@ struct MessageBubble: View {
             Text(TimeFmt.chat(message.time))
                 .font(.system(size: 10.5))
             if message.isMine {
-                HStack(spacing: -1.5) {
-                    Image(systemName: "checkmark")
-                    Image(systemName: "checkmark")
-                }
-                .font(.system(size: 8.5, weight: .bold))
-                .padding(.leading, 1)
+                // 自己的消息只有一个勾：仅服务器确认后显示，并以弹入动画出现
+                Image(systemName: "checkmark")
+                    .font(.system(size: 8.5, weight: .bold))
+                    .scaleEffect(delivered ? 1 : 0.25, anchor: .center)
+                    .opacity(delivered ? 1 : 0)
+                    .rotationEffect(.degrees(delivered ? 0 : -35))
+                    .animation(.spring(response: 0.38, dampingFraction: 0.56), value: delivered)
+                    .padding(.leading, 1)
+                    .accessibilityHidden(!delivered)
             }
         }
         .foregroundStyle(color)

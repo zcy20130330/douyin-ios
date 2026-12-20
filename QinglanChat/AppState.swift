@@ -7,6 +7,9 @@ final class AppState: ObservableObject {
     @Published var groups: [GroupItem] = []
     @Published var friends: [FriendItem] = []
     @Published var messagesByConversation: [ConversationKey: [ChatMessage]] = [:]
+    /// 已本地插入、尚未收到服务器回执的消息 id（期间不显示勾）
+    @Published private(set) var pendingLocalMessageIds: Set<Int> = []
+    private var nextLocalMessageId = -2_000_000_000
     /// 实时收到的群事件/好友事件，与普通消息分开存放，避免影响历史消息分页
     @Published var eventMessagesByConversation: [ConversationKey: [ChatMessage]] = [:]
     @Published var hasMoreOlder: [ConversationKey: Bool] = [:]
@@ -616,6 +619,7 @@ final class AppState: ObservableObject {
         socket.disconnect()
         hasBootstrapped = false
         messagesByConversation = [:]
+        pendingLocalMessageIds = []
         eventMessagesByConversation = [:]
         hasMoreOlder = [:]
         searchMessages = []
@@ -721,25 +725,103 @@ final class AppState: ObservableObject {
         try await sendSegments([seg], to: key)
     }
 
-    private func sendSegments(_ segments: [MessageSegment], to key: ConversationKey) async throws {
-        let res: SendResultData
+    /// 判断消息是否仍在等待服务器回执（本地乐观消息尚未确认）
+    func isMessagePending(_ msg: ChatMessage) -> Bool {
+        guard msg.localId != nil else { return false }
+        return pendingLocalMessageIds.contains(msg.id)
+    }
+
+    private func allocateLocalMessageId() -> Int {
+        nextLocalMessageId -= 1
+        return nextLocalMessageId
+    }
+
+    private func makePendingMessage(segments: [MessageSegment], key: ConversationKey, localId: Int) -> ChatMessage {
+        let myId = selfUserId ?? me?.userId
+        var gid: Int64?
+        var gname: String?
+        var peer: Int64?
+        var mtype = "private"
         switch key {
-        case .group(let gid):
-            res = try await api.send(groupId: gid, userId: nil, segments: segments)
-        case .friend(let uid):
-            res = try await api.send(groupId: nil, userId: uid, segments: segments)
+        case .group(let id):
+            gid = id
+            gname = groups.first(where: { $0.groupId == id })?.groupName
+            mtype = "group"
+        case .friend(let id):
+            peer = id
+        }
+        let textParts: [String] = segments.compactMap { seg in
+            switch seg.type {
+            case "text": return seg.data.values["text"]
+            case "image": return "[图片]"
+            case "file": return seg.data.values["name"].map { "[文件] \($0)" } ?? "[文件]"
+            default: return nil
+            }
+        }
+        let joined = textParts.joined().trimmingCharacters(in: .whitespacesAndNewlines)
+        let replyId = segments.first(where: { $0.type == "reply" })?.data.values["id"].flatMap { Int64($0) }
+        let sender = MessageSender(userId: myId, nickname: me?.nickname, avatar: me?.avatar)
+        return ChatMessage(seq: nil, messageId: nil, messageSeq: nil, messageType: mtype,
+                           groupId: gid, groupName: gname, userId: myId, selfId: myId,
+                           sender: sender, time: Int(Date().timeIntervalSince1970),
+                           text: joined.isEmpty ? nil : joined, rawMessage: nil,
+                           segments: segments, replyTo: replyId, isSelf: true, peerId: peer,
+                           systemEventIcon: nil, localId: localId)
+    }
+
+    /// 回执或实时回声到达后，原地升级本地消息并触发勾选动画
+    private func acknowledgePendingMessage(localId: Int, with serverMsg: ChatMessage, in key: ConversationKey) {
+        if var list = messagesByConversation[key] {
+            if let seq = serverMsg.seq {
+                list.removeAll { $0.localId != localId && $0.seq == seq }
+            }
+            let upgraded = serverMsg.withLocalId(localId)
+            if let idx = list.firstIndex(where: { $0.localId == localId }) {
+                list[idx] = upgraded
+            } else if let seq = serverMsg.seq, let idx = list.firstIndex(where: { $0.seq == seq }) {
+                list[idx] = upgraded
+            } else if !list.contains(where: { $0.seq != nil && $0.seq == serverMsg.seq }) {
+                list.append(upgraded)
+            }
+            messagesByConversation[key] = dedupeSort(list)
+        }
+        pendingLocalMessageIds.remove(localId)
+    }
+
+    private func sendSegments(_ segments: [MessageSegment], to key: ConversationKey) async throws {
+        // 先本地插入一条待发送消息（不显示勾），收到服务器响应后再确认
+        let localId = allocateLocalMessageId()
+        let pending = makePendingMessage(segments: segments, key: key, localId: localId)
+        pendingLocalMessageIds.insert(localId)
+        messagesByConversation[key] = dedupeSort((messagesByConversation[key] ?? []) + [pending])
+
+        let res: SendResultData
+        do {
+            switch key {
+            case .group(let gid):
+                res = try await api.send(groupId: gid, userId: nil, segments: segments)
+            case .friend(let uid):
+                res = try await api.send(groupId: nil, userId: uid, segments: segments)
+            }
+        } catch {
+            if var list = messagesByConversation[key] {
+                list.removeAll { $0.localId == localId }
+                messagesByConversation[key] = list
+            }
+            pendingLocalMessageIds.remove(localId)
+            throw error
         }
         if let msg = res.message {
-            if var list = messagesByConversation[key] {
-                if !list.contains(where: { $0.id == msg.id }) {
-                    list.append(msg)
-                }
-                messagesByConversation[key] = dedupeSort(list)
-            }
+            acknowledgePendingMessage(localId: localId, with: msg, in: key)
             updatePreview(msg)
             appendSearchIndex(msg)
             if let seq = msg.seq { latestSeq = max(latestSeq, seq) }
         } else {
+            if var list = messagesByConversation[key] {
+                list.removeAll { $0.localId == localId }
+                messagesByConversation[key] = list
+            }
+            pendingLocalMessageIds.remove(localId)
             await reloadConversation(key)
         }
     }
@@ -784,6 +866,16 @@ final class AppState: ObservableObject {
 
     // MARK: - 实时消息处理
 
+    private func matchesPendingLocal(_ pending: ChatMessage, _ server: ChatMessage) -> Bool {
+        guard pending.isMine, server.isMine else { return false }
+        let pt = pending.segments?.map(\.type) ?? []
+        let st = server.segments?.map(\.type) ?? []
+        if !pt.isEmpty && pt == st { return true }
+        let ptext = (pending.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let stext = (server.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return !ptext.isEmpty && ptext == stext
+    }
+
     private func ingest(_ msg: ChatMessage, isReplay: Bool) {
         if let seq = msg.seq { latestSeq = max(latestSeq, seq) }
         updatePreview(msg)
@@ -791,8 +883,27 @@ final class AppState: ObservableObject {
         guard let key = conversationKey(for: msg) else { return }
         if var list = messagesByConversation[key] {
             if let idx = list.firstIndex(where: { $0.id == msg.id || (msg.seq != nil && $0.seq == msg.seq) }) {
-                list[idx] = msg
-            } else {
+                // 保留本地稳定 id，避免回声把待确认气泡替换成新 id 造成闪动
+                let lid = list[idx].localId
+                list[idx] = msg.withLocalId(lid)
+                if let lid { pendingLocalMessageIds.remove(lid) }
+            } else if msg.isMine,
+                      let pIdx = list.firstIndex(where: {
+                          guard $0.localId != nil, pendingLocalMessageIds.contains($0.id) else { return false }
+                          return matchesPendingLocal($0, msg)
+                      }) {
+                // 实时回声先于 HTTP 回执到达：原地升级，保留本地 id 触发勾选动画
+                let lid = list[pIdx].localId
+                if let seq = msg.seq {
+                    list.removeAll { $0.localId != lid && $0.seq == seq }
+                }
+                if let newIdx = list.firstIndex(where: { $0.localId == lid }) {
+                    list[newIdx] = msg.withLocalId(lid)
+                } else {
+                    list.append(msg.withLocalId(lid))
+                }
+                if let lid { pendingLocalMessageIds.remove(lid) }
+            } else if !list.contains(where: { $0.id == msg.id }) {
                 list.append(msg)
             }
             messagesByConversation[key] = dedupeSort(list)
@@ -1093,6 +1204,7 @@ final class AppState: ObservableObject {
     // MARK: - 截图/演示数据（仅 -QLPreviewDemo YES 时启用，不访问网络）
 
     private func applyDemoData() {
+        pendingLocalMessageIds = []
         let now = Int(Date().timeIntervalSince1970)
         me = MeData(userId: 2681167798, nickname: "可乐味の雷碧",
                     avatar: "https://q1.qlogo.cn/g?b=qq&nk=2681167798&s=100",

@@ -256,6 +256,8 @@ struct ChatMessage: Decodable, Hashable, Identifiable {
     let peerId: Int64?
     /// 群事件（入群/退群/禁言/撤回通知等）使用的系统图标；普通消息为 nil
     let systemEventIcon: String?
+    /// 本地乐观消息的稳定 id：发送前创建，服务器回执后仍保留，避免气泡重插和勾选动画跳变
+    let localId: Int?
 
     enum CodingKeys: String, CodingKey {
         case seq, messageId, messageSeq, messageType, groupId, groupName
@@ -263,7 +265,7 @@ struct ChatMessage: Decodable, Hashable, Identifiable {
         case replyTo, isSelf, peerId, systemEventIcon
     }
 
-    init(seq: Int? = nil, messageId: Int64? = nil, messageSeq: Int? = nil, messageType: String? = "group", groupId: Int64? = nil, groupName: String? = nil, userId: Int64? = nil, selfId: Int64? = nil, sender: MessageSender? = nil, time: Int? = nil, text: String? = nil, rawMessage: String? = nil, segments: [MessageSegment]? = nil, replyTo: Int64? = nil, isSelf: Bool? = nil, peerId: Int64? = nil, systemEventIcon: String? = nil) {
+    init(seq: Int? = nil, messageId: Int64? = nil, messageSeq: Int? = nil, messageType: String? = "group", groupId: Int64? = nil, groupName: String? = nil, userId: Int64? = nil, selfId: Int64? = nil, sender: MessageSender? = nil, time: Int? = nil, text: String? = nil, rawMessage: String? = nil, segments: [MessageSegment]? = nil, replyTo: Int64? = nil, isSelf: Bool? = nil, peerId: Int64? = nil, systemEventIcon: String? = nil, localId: Int? = nil) {
         self.seq = seq
         self.messageId = messageId
         self.messageSeq = messageSeq
@@ -281,6 +283,7 @@ struct ChatMessage: Decodable, Hashable, Identifiable {
         self.isSelf = isSelf
         self.peerId = peerId
         self.systemEventIcon = systemEventIcon
+        self.localId = localId
     }
 
     init(from decoder: Decoder) throws {
@@ -302,9 +305,19 @@ struct ChatMessage: Decodable, Hashable, Identifiable {
         self.isSelf = flexBool(c, .isSelf)
         self.peerId = flexInt64(c, .peerId)
         self.systemEventIcon = try? c.decode(String.self, forKey: .systemEventIcon)
+        self.localId = nil
     }
 
-    var id: Int { seq ?? Int(messageId ?? 0) }
+    /// 保留本地稳定 id 生成新副本（用于回执替换、实时回声更新）
+    func withLocalId(_ localId: Int?) -> ChatMessage {
+        ChatMessage(seq: seq, messageId: messageId, messageSeq: messageSeq, messageType: messageType,
+                    groupId: groupId, groupName: groupName, userId: userId, selfId: selfId,
+                    sender: sender, time: time, text: text, rawMessage: rawMessage,
+                    segments: segments, replyTo: replyTo, isSelf: isSelf, peerId: peerId,
+                    systemEventIcon: systemEventIcon, localId: localId)
+    }
+
+    var id: Int { localId ?? seq ?? Int(messageId ?? 0) }
     var isSystemEvent: Bool { systemEventIcon != nil }
     var isMine: Bool {
         if let isSelf = isSelf { return isSelf }

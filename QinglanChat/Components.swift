@@ -10,7 +10,9 @@ struct ChevronBackButton: View {
         } label: {
             Image(systemName: "chevron.left")
                 .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(Color.black)
         }
+        .tint(Color.black)
         .accessibilityLabel("返回")
     }
 }

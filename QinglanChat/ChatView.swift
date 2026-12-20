@@ -241,33 +241,15 @@ struct ChatView: View {
         .navigationBarTitleDisplayMode(.inline)
         .chevronBackButton()
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button {
-                        showInfo = true
-                    } label: {
-                        Label(target.isGroup ? "群管理" : "好友管理",
-                              systemImage: target.isGroup ? "person.2" : "person.crop.circle")
-                    }
-                    if let gid = groupIdValue {
-                        Button {
-                            UIPasteboard.general.string = String(gid)
-                        } label: {
-                            Label("复制群号", systemImage: "doc.on.doc")
-                        }
-                    }
-                    if let uid = friendIdValue {
-                        Button {
-                            UIPasteboard.general.string = String(uid)
-                        } label: {
-                            Label("复制 QQ 号", systemImage: "doc.on.doc")
-                        }
-                    }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                        .font(.system(size: 18, weight: .medium))
+            if #available(iOS 26.0, *) {
+                ToolbarItem(placement: .topBarTrailing) {
+                    chatMenuButton
                 }
-                .accessibilityLabel("对话菜单")
+                .sharedBackgroundVisibility(.hidden)
+            } else {
+                ToolbarItem(placement: .topBarTrailing) {
+                    chatMenuButton
+                }
             }
         }
         .sheet(isPresented: $showInfo) {
@@ -400,6 +382,40 @@ struct ChatView: View {
             )
         }
         return AnyView(EmptyView())
+    }
+
+    /// 聊天页右上角三个点：纯黑色、无外圈、无工具栏玻璃圆圈包裹
+    private var chatMenuButton: some View {
+        Menu {
+            Button {
+                showInfo = true
+            } label: {
+                Label(target.isGroup ? "群管理" : "好友管理",
+                      systemImage: target.isGroup ? "person.2" : "person.crop.circle")
+            }
+            if let gid = groupIdValue {
+                Button {
+                    UIPasteboard.general.string = String(gid)
+                } label: {
+                    Label("复制群号", systemImage: "doc.on.doc")
+                }
+            }
+            if let uid = friendIdValue {
+                Button {
+                    UIPasteboard.general.string = String(uid)
+                } label: {
+                    Label("复制 QQ 号", systemImage: "doc.on.doc")
+                }
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(Color.black)
+                .frame(width: 32, height: 32)
+                .contentShape(Rectangle())
+        }
+        .tint(Color.black)
+        .accessibilityLabel("对话菜单")
     }
 
     private var composer: some View {

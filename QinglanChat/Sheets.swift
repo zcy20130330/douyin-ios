@@ -51,18 +51,7 @@ struct ProfileView: View {
                     withAnimation { toast = message }
                     Task { await loadConsole() }
                 }
-            }
-            .overlay(alignment: .top) {
-                if let t = toast {
-                    Text(t)
-                        .font(.footnote.weight(.medium))
-                        .foregroundStyle(.primary)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(.regularMaterial, in: Capsule())
-                        .padding(.top, 8)
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                }
+                .sheetDismissScope()
             }
         }
     }
@@ -631,9 +620,6 @@ struct FriendInfoSheet: View {
                                 Text(nicknameText)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
-                                Image(systemName: "pencil")
-                                    .font(.system(size: 12, weight: .medium))
-                                    .foregroundStyle(.tertiary)
                             }
                         }
                         .buttonStyle(.plain)
@@ -649,9 +635,6 @@ struct FriendInfoSheet: View {
                                     Text(remarkText)
                                         .foregroundStyle(.secondary)
                                         .lineLimit(1)
-                                    Image(systemName: "pencil")
-                                        .font(.system(size: 12, weight: .medium))
-                                        .foregroundStyle(.tertiary)
                                 }
                             }
                             .buttonStyle(.plain)
@@ -680,19 +663,6 @@ struct FriendInfoSheet: View {
             .navigationTitle("好友管理")
             .navigationBarTitleDisplayMode(.inline)
             .sheetCloseButton()
-            .overlay(alignment: .bottom) {
-                if let tip = copyTip {
-                    Text(tip)
-                        .font(.footnote.weight(.medium))
-                        .foregroundStyle(.primary)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(.ultraThinMaterial, in: Capsule())
-                        .overlay(Capsule().stroke(Color.primary.opacity(0.08), lineWidth: 0.5))
-                        .padding(.bottom, 26)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-            }
             .task(id: friendIdValue) {
                 guard let uid = friendIdValue else { return }
                 if let cached = app.cachedFriendProfile(uid) { profile = cached }
@@ -705,6 +675,7 @@ struct FriendInfoSheet: View {
                 if let uid = friendIdValue {
                     FriendRemarkEditorSheet(userId: uid, initialRemark: remarkText, nickname: nicknameText)
                         .environmentObject(app)
+                        .sheetDismissScope()
                 }
             }
         }
@@ -975,7 +946,7 @@ struct MemberRow: View {
                 .padding(.vertical, 4)
                 .background(badgeColor.opacity(0.16), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 0)
     }
 }
 
@@ -1219,9 +1190,9 @@ struct GroupChatInfoView: View {
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
                                     .truncationMode(.tail)
-                                Image(systemName: "pencil")
-                                    .font(.system(size: 12, weight: .medium))
-                                    .foregroundStyle(.tertiary)
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(Color(.tertiaryLabel))
                             }
                         }
                         .buttonStyle(.plain)
@@ -1236,9 +1207,9 @@ struct GroupChatInfoView: View {
                                 Text(remarkDisplay)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
-                                Image(systemName: "pencil")
-                                    .font(.system(size: 12, weight: .medium))
-                                    .foregroundStyle(.tertiary)
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(Color(.tertiaryLabel))
                             }
                         }
                         .buttonStyle(.plain)
@@ -1324,9 +1295,9 @@ struct GroupChatInfoView: View {
                                 Text(currentCardText)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
-                                Image(systemName: "pencil")
-                                    .font(.system(size: 12, weight: .medium))
-                                    .foregroundStyle(.tertiary)
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(Color(.tertiaryLabel))
                             }
                         }
                         .buttonStyle(.plain)
@@ -1368,27 +1339,33 @@ struct GroupChatInfoView: View {
             .sheet(isPresented: $showInvite) {
                 if let gid = groupId {
                     GroupInviteSheet(groupId: gid, groupName: groupName, avatar: groupAvatar)
+                        .sheetDismissScope()
                 }
             }
             .sheet(isPresented: $showRemoveSheet) {
                 if let gid = groupId {
                     GroupMemberRemoveSheet(groupId: gid, groupName: groupName, members: $members)
+                        .sheetDismissScope()
                 }
             }
             .sheet(isPresented: $showGroupFiles) {
                 if let gid = groupId {
                     GroupFilesSheet(groupId: gid, groupName: groupName)
+                        .sheetDismissScope()
                 }
             }
-            .sheet(isPresented: $showAlbum) { GroupAlbumSheet(conversationKey: target.key) }
+            .sheet(isPresented: $showAlbum) {
+                GroupAlbumSheet(conversationKey: target.key).sheetDismissScope()
+            }
             .sheet(isPresented: $showEssence) {
                 if let gid = groupId {
                     GroupEssenceSheet(groupId: gid, groupName: groupName,
                                       canManage: isAdmin, myId: myId)
+                        .sheetDismissScope()
                 }
             }
             .sheet(item: $activeTextEdit) { kind in
-                groupTextEditSheet(kind)
+                groupTextEditSheet(kind).sheetDismissScope()
             }
             .confirmationDialog("确定退出该群聊？", isPresented: $showLeaveConfirm, titleVisibility: .visible) {
                 Button("退出群聊", role: .destructive) { leaveGroup() }
@@ -1403,18 +1380,6 @@ struct GroupChatInfoView: View {
                 Button("好", role: .cancel) {}
             } message: {
                 Text(errorText ?? "")
-            }
-            .overlay(alignment: .top) {
-                if let t = toast {
-                    Text(t)
-                        .font(.footnote.weight(.medium))
-                        .foregroundStyle(.primary)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(.regularMaterial, in: Capsule())
-                        .padding(.top, 8)
-                        .transition(.opacity)
-                }
             }
         }
     }
@@ -1487,9 +1452,6 @@ struct GroupChatInfoView: View {
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
                                 .truncationMode(.tail)
-                            Image(systemName: "pencil")
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(.tertiary)
                         }
                     }
                     .buttonStyle(.plain)
@@ -1704,12 +1666,16 @@ struct GroupMemberListPage: View {
     var body: some View {
         List {
             Section {
-                ForEach(members) { MemberRow(member: $0) }
+                ForEach(members) { member in
+                    MemberRow(member: member)
+                        .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                }
             } header: {
                 Text(verbatim: "群成员（\(members.count)）")
             }
         }
         .listStyle(.insetGrouped)
+        .environment(\.defaultMinListRowHeight, 40)
         .navigationTitle("群成员")
         .navigationBarTitleDisplayMode(.inline)
         .chevronBackButton()
@@ -1823,6 +1789,7 @@ struct GroupAdminPage: View {
         .sheet(item: $selectedMember) { member in
             GroupMemberActionSheet(groupId: groupId, groupName: groupName,
                                    member: member, isOwner: isOwner, members: $members)
+                .sheetDismissScope()
         }
         .confirmationDialog("移出群聊", isPresented: Binding(
             get: { pendingKick != nil },
@@ -1850,17 +1817,6 @@ struct GroupAdminPage: View {
                     ProgressView().padding(18)
                         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
-            }
-        }
-        .overlay(alignment: .top) {
-            if let t = toast {
-                Text(t)
-                    .font(.footnote.weight(.medium))
-                    .foregroundStyle(.primary)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(.regularMaterial, in: Capsule())
-                    .padding(.top, 8)
             }
         }
     }
@@ -1983,18 +1939,6 @@ struct GroupJoinRequestsPage: View {
             Button("好", role: .cancel) {}
         } message: {
             Text(errorText ?? "")
-        }
-        .overlay(alignment: .top) {
-            if let t = toast {
-                Text(t)
-                    .font(.footnote.weight(.medium))
-                    .foregroundStyle(.primary)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(.regularMaterial, in: Capsule())
-                    .padding(.top, 8)
-                    .transition(.move(edge: .top).combined(with: .opacity))
-            }
         }
     }
 
@@ -2160,18 +2104,6 @@ struct FriendRequestsPage: View {
             Button("好", role: .cancel) {}
         } message: {
             Text(errorText ?? "")
-        }
-        .overlay(alignment: .top) {
-            if let t = toast {
-                Text(t)
-                    .font(.footnote.weight(.medium))
-                    .foregroundStyle(.primary)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(.regularMaterial, in: Capsule())
-                    .padding(.top, 8)
-                    .transition(.move(edge: .top).combined(with: .opacity))
-            }
         }
     }
 
@@ -2387,6 +2319,7 @@ struct GroupMemberActionSheet: View {
                 BanDurationPickerSheet(memberName: current.displayName) { seconds in
                     setBan(duration: seconds, label: "已禁言 \(Self.formatDuration(seconds))")
                 }
+                .sheetDismissScope()
             }
             .confirmationDialog("移出群聊", isPresented: $confirmKick, titleVisibility: .visible) {
                 Button("移出 \(current.displayName)", role: .destructive) { kick() }
@@ -2409,18 +2342,6 @@ struct GroupMemberActionSheet: View {
                         ProgressView().padding(18)
                             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
-                }
-            }
-            .overlay(alignment: .top) {
-                if let t = toast {
-                    Text(t)
-                        .font(.footnote.weight(.medium))
-                        .foregroundStyle(.primary)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(.regularMaterial, in: Capsule())
-                        .overlay(Capsule().stroke(Color.primary.opacity(0.06), lineWidth: 0.5))
-                        .padding(.top, 8)
                 }
             }
         }
@@ -2517,7 +2438,7 @@ struct GroupMemberActionSheet: View {
     }
 }
 
-/// 禁言时长轮盘：最大 29 天 13 小时 59 分
+/// 禁言时长轮盘：最大 29 天 23 小时 59 分
 struct BanDurationPickerSheet: View {
     let memberName: String
     let onConfirm: (Int) -> Void
@@ -3270,7 +3191,6 @@ struct GroupNoticePage: View {
         .listStyle(.insetGrouped)
         .navigationTitle("群公告")
         .navigationBarTitleDisplayMode(.inline)
-        .chevronBackButton()
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 if canPublish {
@@ -3284,6 +3204,7 @@ struct GroupNoticePage: View {
                 }
             }
         }
+        .chevronBackButton()
         .task { await load() }
         .refreshable { await load() }
         .sheet(isPresented: $composing) {
@@ -3324,6 +3245,7 @@ struct GroupNoticePage: View {
                     Text(composeError ?? "")
                 }
             }
+            .sheetDismissScope()
         }
     }
 

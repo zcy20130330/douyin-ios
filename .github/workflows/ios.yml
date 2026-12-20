@@ -103,6 +103,7 @@ jobs:
           shoot 01-messages -QLPreview messages -QLPreviewDemo YES
           shoot 02-profile -QLPreview profile -QLPreviewDemo YES
           shoot 03-chat-group -QLPreview chat-group -QLPreviewDemo YES
+          shoot 03b-chat-sticky -QLPreview chat-sticky -QLPreviewDemo YES
           shoot 04-chat-friend -QLPreview chat-friend -QLPreviewDemo YES
           shoot 04b-chat-menu -QLPreview chat-menu -QLPreviewDemo YES
           shoot 04c-chat-menu-group -QLPreview chat-menu-group -QLPreviewDemo YES

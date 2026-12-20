@@ -105,6 +105,7 @@ struct PreviewRootView: View {
                         GroupNoticePage(groupId: g.groupId, groupName: app.groupTitle(g),
                                         canPublish: true, notices: $previewNotices)
                     }
+                    .sheetDismissScope()
                 } else {
                     ProgressView("加载群公告…")
                 }
@@ -121,6 +122,7 @@ struct PreviewRootView: View {
                         GroupAdminPage(groupId: g.groupId, groupName: app.groupTitle(g),
                                        members: $previewMembers, isOwner: true)
                     }
+                    .sheetDismissScope()
                 } else {
                     ProgressView("加载群管理…")
                 }
@@ -128,11 +130,13 @@ struct PreviewRootView: View {
                 NavigationStack {
                     GroupJoinRequestsPage(groupId: 612812383, groupName: "鼬子树")
                 }
+                .sheetDismissScope()
             case "friend-requests":
                 NavigationStack {
                     FriendRequestsPage()
                 }
-            case "chat-group", "chat-friend", "chat-menu", "chat-menu-group", "chat-menu-member", "chat-menu-admin", "chat-locate":
+                .sheetDismissScope()
+            case "chat-group", "chat-friend", "chat-menu", "chat-menu-group", "chat-menu-member", "chat-menu-admin", "chat-locate", "chat-sticky":
                 TabView {
                     NavigationStack {
                         chatContent
@@ -149,14 +153,14 @@ struct PreviewRootView: View {
             }
         }
         .task {
-            let needBootstrap = ["chat-group", "chat-friend", "chat-locate", "chat-menu", "chat-menu-group", "chat-menu-member", "chat-menu-admin", "group-manage", "friend-manage", "group-notice", "group-essence", "group-admin", "group-join-requests", "friend-requests", "settings", "profile", "transfer-file", "astrabot-config", "astrabot-plugins", "search-more-contacts", "search-more-groups", "search-more-messages", "search-thread-detail"].contains(page)
+            let needBootstrap = ["chat-group", "chat-friend", "chat-locate", "chat-sticky", "chat-menu", "chat-menu-group", "chat-menu-member", "chat-menu-admin", "group-manage", "friend-manage", "group-notice", "group-essence", "group-admin", "group-join-requests", "friend-requests", "settings", "profile", "transfer-file", "astrabot-config", "astrabot-plugins", "search-more-contacts", "search-more-groups", "search-more-messages", "search-thread-detail"].contains(page)
             if !needBootstrap { return }
             await app.bootstrap()
             if page == "search-thread-detail", previewSearchThread == nil {
                 let results = SearchResults(app: app, query: "晚")
                 previewSearchThread = results.threads.first
             }
-            let needTarget = ["chat-group", "chat-friend", "chat-locate", "chat-menu", "chat-menu-group", "chat-menu-member", "chat-menu-admin", "group-manage", "friend-manage"].contains(page)
+            let needTarget = ["chat-group", "chat-friend", "chat-locate", "chat-sticky", "chat-menu", "chat-menu-group", "chat-menu-member", "chat-menu-admin", "group-manage", "friend-manage"].contains(page)
             guard needTarget else { return }
             if chatTarget == nil {
                 if page == "chat-locate" {
@@ -165,6 +169,11 @@ struct PreviewRootView: View {
                     if let hit = app.messages(for: .group(gid)).first(where: { ($0.text ?? "").contains("群文件里有整合包") }) {
                         previewInitialMessageId = hit.id
                     }
+                    if let g = app.groups.first(where: { $0.groupId == gid }) ?? app.groups.first {
+                        chatTarget = app.target(for: .group(g.groupId))
+                    }
+                } else if page == "chat-sticky" {
+                    let gid: Int64 = 612812383
                     if let g = app.groups.first(where: { $0.groupId == gid }) ?? app.groups.first {
                         chatTarget = app.target(for: .group(g.groupId))
                     }

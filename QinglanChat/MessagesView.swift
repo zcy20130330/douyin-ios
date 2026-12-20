@@ -31,9 +31,9 @@ struct MessagesView: View {
                 ChatView(target: target)
             }
         }
-        .sheet(isPresented: $showFileTransfer) { FileTransferSheet() }
+        .sheet(isPresented: $showFileTransfer) { FileTransferSheet().sheetDismissScope() }
         .fullScreenCover(isPresented: $showScanner) { QRScannerScreen() }
-        .sheet(isPresented: $showProfile) { ProfileView() }
+        .sheet(isPresented: $showProfile) { ProfileView().sheetDismissScope() }
     }
 
     /// 苹果官方顶部功能栏控件：个人主页入口

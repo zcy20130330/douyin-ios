@@ -19,13 +19,48 @@ struct ChevronBackButton: View {
     }
 }
 
+private struct SheetDismissActionKey: EnvironmentKey {
+    static let defaultValue: (() -> Void)? = nil
+}
+
+extension EnvironmentValues {
+    /// 由当前最外层 sheet 注入：从任意二级页面调用时直接关闭整个 sheet，而不是返回上一层
+    var sheetDismissAction: (() -> Void)? {
+        get { self[SheetDismissActionKey.self] }
+        set { self[SheetDismissActionKey.self] = newValue }
+    }
+}
+
+/// 每个 sheet 的根内容包一层，捕获该 sheet 自己的 dismiss 并向下注入，
+/// 这样嵌套 sheet / 二级页面里的关闭键只会关闭它所属的整个 sheet。
+struct SheetDismissScope<Content: View>: View {
+    @Environment(\.dismiss) private var dismiss
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        content()
+            .environment(\.sheetDismissAction, { dismiss() })
+    }
+}
+
+extension View {
+    func sheetDismissScope() -> some View {
+        SheetDismissScope { self }
+    }
+}
+
 /// 模态 sheet 右上角关闭按钮（替代返回键）
 struct SheetCloseButton: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.sheetDismissAction) private var sheetDismissAction
 
     var body: some View {
         Button {
-            dismiss()
+            if let sheetDismissAction {
+                sheetDismissAction()
+            } else {
+                dismiss()
+            }
         } label: {
             Image(systemName: "xmark")
                 .font(.system(size: 15, weight: .semibold))
@@ -52,10 +87,11 @@ extension View {
     }
 }
 
-extension View {
-    /// 隐藏系统返回文字，统一替换为左上角纯箭头返回按钮
-    func chevronBackButton() -> some View {
-        self
+private struct ChevronBackModifier: ViewModifier {
+    @Environment(\.sheetDismissAction) private var sheetDismissAction
+
+    func body(content: Content) -> some View {
+        content
             .navigationBarBackButtonHidden(true)
             .background(
                 InteractivePopGestureHost()
@@ -66,7 +102,20 @@ extension View {
                 ToolbarItem(placement: .topBarLeading) {
                     ChevronBackButton()
                 }
+                if sheetDismissAction != nil {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        SheetCloseButton()
+                    }
+                }
             }
+    }
+}
+
+extension View {
+    /// 隐藏系统返回文字，统一替换为左上角纯箭头返回按钮；
+    /// 在模态 sheet 内的二级页面同时保留右上角关闭键（直接关闭整个 sheet）
+    func chevronBackButton() -> some View {
+        modifier(ChevronBackModifier())
     }
 }
 

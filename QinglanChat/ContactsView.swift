@@ -15,6 +15,7 @@ struct ContactsView: View {
                         NavigationLink(value: ChatTarget(key: .friend(f.userId), title: f.displayName, avatar: f.avatar, isGroup: false)) {
                             FriendRow(friend: f)
                         }
+                        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
                         .listRowBackground(Color.clear)
                         .listRowSeparatorTint(Color.primary.opacity(0.08))
                     }
@@ -33,8 +34,8 @@ struct ContactsView: View {
                     Button {
                         showFriendRequests = true
                     } label: {
-                        Image(systemName: "person.badge.plus")
-                            .font(.system(size: 18, weight: .semibold))
+                        Image(systemName: "person.2.fill")
+                            .font(.system(size: 17, weight: .semibold))
                             .foregroundStyle(Color.primary)
                     }
                     .tint(Color.primary)
@@ -45,6 +46,7 @@ struct ContactsView: View {
                 NavigationStack {
                     FriendRequestsPage()
                 }
+                .sheetDismissScope()
             }
             .refreshable { await app.refreshAll() }
         }
@@ -80,6 +82,6 @@ struct FriendRow: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 0)
     }
 }

@@ -1690,7 +1690,7 @@ final class AppState: ObservableObject {
                                time: now - ago, text: text, segments: segments, isSelf: mine)
         }
         let demoImageURL = "https://raw.githubusercontent.com/zcy20130330/douyin-ios/qinglan-chat-ios/QinglanChat/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png"
-        let groupMsgs: [ChatMessage] = [
+        var groupMsgs: [ChatMessage] = [
             gm(1059, 3136560962, "小北", "大家晚上好～", 3900),
             gm(1060, 473204883, "阿哲", "今晚有人一起玩 MC 吗？", 3200),
             gm(1061, 921400473, "星野", "我可以，等我吃完饭", 2800),
@@ -1707,6 +1707,13 @@ final class AppState: ObservableObject {
                 MessageSegment(type: "image", data: SegmentData(values: ["url": demoImageURL, "file": "demo.png"]))
             ])
         ]
+        // 仅用于「连续消息吸顶头像」预览：在星野的连续发言中插入多条消息，便于截图确认吸顶位置
+        if UserDefaults.standard.string(forKey: "QLPreview") == "chat-sticky" {
+            let extras = (1...6).map { idx in
+                gm(1071 + idx, 921400473, "星野", "连续消息 \(idx)", 320 - idx * 10)
+            }
+            groupMsgs.insert(contentsOf: extras, at: 10)
+        }
         messagesByConversation[.group(gid)] = groupMsgs
         hasMoreOlder[.group(gid)] = true
 

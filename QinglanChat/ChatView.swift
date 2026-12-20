@@ -23,10 +23,10 @@ struct ChatView: View {
     @State private var actionMessage: ChatMessage?
     @State private var replyTarget: ChatMessage?
     @State private var shareItem: ShareItem?
-    @State private var toastText: String?
     @State private var entryAnimationEnabled = false
     @State private var rowFrames: [Int: CGRect] = [:]
     @State private var composerTopGlobal: CGFloat = .greatestFiniteMagnitude
+    @State private var scrollRootTopGlobal: CGFloat = 0
     @State private var newMessagesAnchorId: Int?
     @State private var newMessagesWhileAway = 0
     @State private var didFinishInitialScroll = false
@@ -121,9 +121,11 @@ struct ChatView: View {
     var body: some View {
         ScrollViewReader { proxy in
             GeometryReader { scrollGeo in
-                // 坐标全部换算到 ScrollView 自身的 "chatRoot" 坐标系：
-                // 视口顶部安全区边界 = safeAreaInsets.top，避免全局坐标与安全区被重复叠加。
-                let pinY = scrollGeo.safeAreaInsets.top
+                // 坐标全部换算到 ScrollView 自身的 "chatRoot" 坐标系。
+                // safeAreaInsets.top 是全局安全区下缘；ScrollView 自身可能已经从导航栏下方开始，
+                // 需要减去 scrollGeo 全局 minY，避免把安全区重复叠加成“半屏吸顶”。
+                let scrollGlobalMinY = scrollGeo.frame(in: .global).minY
+                let pinY = max(0, scrollGeo.safeAreaInsets.top - scrollGlobalMinY)
                 let sticky = stickyGroupAvatar(frames: rowFrames, pinY: pinY)
                 ScrollView {
                     LazyVStack(spacing: 0) {
@@ -294,6 +296,11 @@ struct ChatView: View {
                     }
                     didFinishInitialScroll = true
                     let previewPage = UserDefaults.standard.string(forKey: "QLPreview") ?? ""
+                    if previewPage == "chat-sticky",
+                       let anchor = app.messages(for: target.key).first(where: { ($0.text ?? "") == "连续消息 1" }) {
+                        try? await Task.sleep(nanoseconds: 250_000_000)
+                        proxy.scrollTo(anchor.id, anchor: .top)
+                    }
                     if ["chat-menu", "chat-menu-group", "chat-menu-member", "chat-menu-admin"].contains(previewPage) {
                         try? await Task.sleep(nanoseconds: 500_000_000)
                         if actionMessage == nil {
@@ -311,28 +318,17 @@ struct ChatView: View {
                     entryAnimationEnabled = true
                 }
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    VStack(spacing: 0) {
-                        if shouldShowScrollToBottom {
-                            HStack {
-                                Spacer(minLength: 0)
-                                scrollToBottomButton(proxy: proxy)
+                    composer
+                        .background(
+                            GeometryReader { geo in
+                                Color.clear.preference(key: ChatComposerTopKey.self,
+                                                       value: geo.frame(in: .global).minY)
                             }
-                            .padding(.trailing, 16)
-                            .padding(.bottom, 8)
-                            .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .bottomTrailing)))
+                        )
+                        .onPreferenceChange(ChatComposerTopKey.self) { top in
+                            if top.isFinite && top > 0 && top < 10_000 { composerTopGlobal = top }
+                            resetNewMessageStateIfAtBottom(frames: rowFrames)
                         }
-                        composer
-                            .background(
-                                GeometryReader { geo in
-                                    Color.clear.preference(key: ChatComposerTopKey.self,
-                                                           value: geo.frame(in: .global).minY)
-                                }
-                            )
-                    }
-                    .onPreferenceChange(ChatComposerTopKey.self) { top in
-                        if top.isFinite && top > 0 && top < 10_000 { composerTopGlobal = top }
-                        resetNewMessageStateIfAtBottom(frames: rowFrames)
-                    }
                 }
                 .overlay(alignment: .topLeading) {
                     if let sticky = sticky {
@@ -342,7 +338,10 @@ struct ChatView: View {
                                           safeLeading: scrollGeo.safeAreaInsets.leading)
                     }
                 }
-                .animation(.easeOut(duration: 0.18), value: shouldShowScrollToBottom)
+                .onAppear { scrollRootTopGlobal = scrollGlobalMinY }
+                .onChange(of: scrollGlobalMinY) { _, newValue in
+                    scrollRootTopGlobal = newValue
+                }
             }
         }
         .onChange(of: target.key) { _, _ in
@@ -364,6 +363,7 @@ struct ChatView: View {
         }
         .sheet(isPresented: $showInfo) {
             ConversationInfoSheet(target: target)
+                .sheetDismissScope()
         }
         .sheet(item: $shareItem) { item in
             ShareSheetView(text: item.text)
@@ -430,19 +430,6 @@ struct ChatView: View {
                     }
                 )
                 .zIndex(60)
-            }
-        }
-        .overlay(alignment: .top) {
-            if let t = toastText {
-                Text(t)
-                    .font(.footnote.weight(.medium))
-                    .foregroundStyle(.primary)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(.regularMaterial, in: Capsule())
-                    .padding(.top, 8)
-                    .transition(.opacity)
-                    .zIndex(70)
             }
         }
         .onChange(of: photoItem) { _, newItem in
@@ -679,12 +666,7 @@ struct ChatView: View {
     }
 
     private func showToast(_ text: String) {
-        withAnimation(.easeOut(duration: 0.15)) { toastText = text }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-            if toastText == text {
-                withAnimation(.easeIn(duration: 0.2)) { toastText = nil }
-            }
-        }
+        // 不再使用自定义浮层提示，操作结果以界面本身变化为准
     }
 
     private func handlePicked(_ item: PhotosPickerItem?) {
@@ -822,13 +804,14 @@ struct ChatView: View {
         .allowsHitTesting(false)
     }
 
-    // MARK: - 新消息跟随与苹果「信息」式回到底部
+    // MARK: - 新消息跟随
 
+    /// 输入栏顶边在 "chatRoot" 局部坐标系里的 y（与 rowFrames 一致）
     private var bottomVisibleLimit: CGFloat {
         if composerTopGlobal.isFinite && composerTopGlobal > 0 && composerTopGlobal < 10_000 {
-            return composerTopGlobal
+            return composerTopGlobal - scrollRootTopGlobal
         }
-        return UIScreen.main.bounds.height
+        return UIScreen.main.bounds.height - scrollRootTopGlobal
     }
 
     private func isNearBottom(frames: [Int: CGRect]) -> Bool {
@@ -849,48 +832,11 @@ struct ChatView: View {
         return bottomVisibleLimit - prevFrame.maxY <= Self.bottomFollowThreshold
     }
 
-    private var shouldShowScrollToBottom: Bool {
-        guard didFinishInitialScroll, !pendingInitialLocate, !messages.isEmpty else { return false }
-        if let last = messages.last, let frame = rowFrames[last.id] {
-            return bottomVisibleLimit - frame.maxY > Self.bottomFollowThreshold
-        }
-        // 最后一条已经被 lazy 容器卸载，说明用户正停留在上方历史消息中
-        return !rowFrames.isEmpty
-    }
-
     private func resetNewMessageStateIfAtBottom(frames: [Int: CGRect]) {
         guard newMessagesWhileAway > 0 || newMessagesAnchorId != nil else { return }
         guard isNearBottom(frames: frames) else { return }
         newMessagesWhileAway = 0
         newMessagesAnchorId = nil
-    }
-
-    private func scrollToBottomButton(proxy: ScrollViewProxy) -> some View {
-        let hasNew = newMessagesWhileAway > 0
-        return Button {
-            newMessagesAnchorId = nil
-            newMessagesWhileAway = 0
-            guard let last = messages.last else { return }
-            withAnimation(.easeOut(duration: 0.22)) {
-                proxy.scrollTo(last.id, anchor: .bottom)
-            }
-        } label: {
-            Image(systemName: "chevron.down")
-                .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(hasNew ? Color.white : Color.primary)
-                .frame(width: 36, height: 36)
-                .background {
-                    if hasNew {
-                        Circle().fill(Theme.brand)
-                    } else {
-                        Circle().fill(.regularMaterial)
-                    }
-                }
-                .overlay(Circle().stroke(Color.primary.opacity(0.08), lineWidth: 0.5))
-                .shadow(color: Color.black.opacity(0.12), radius: 8, x: 0, y: 3)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(hasNew ? "有 \(newMessagesWhileAway) 条新消息，滚动到底部" : "滚动到最新消息")
     }
 
     // MARK: - 向上滑接近顶部时自动加载更早消息

@@ -12,6 +12,8 @@ struct MessageBubble: View {
     var runPosition: BubbleRunPosition = .single
     let onLongPress: (ChatMessage) -> Void
     @EnvironmentObject var app: AppState
+    @StateObject private var imageLoader = RetryableImageLoader()
+    @State private var imageRetryToken = 0
 
     private var isIncomingGroup: Bool { !message.isMine && isGroup }
 
@@ -50,6 +52,35 @@ struct MessageBubble: View {
     }
 
     var body: some View {
+        if message.isSystemEvent {
+            systemEventRow
+        } else {
+            normalBody
+        }
+    }
+
+    /// 群事件：居中系统提示（自适应浅色/深色，不使用第三方背景图）
+    private var systemEventRow: some View {
+        HStack(spacing: 5) {
+            Image(systemName: message.systemEventIcon ?? "bell.fill")
+                .font(.system(size: 11, weight: .semibold))
+            Text(message.displayText)
+                .font(.system(size: 12.5, weight: .medium))
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(Capsule().fill(Color(.secondarySystemGroupedBackground)))
+        .overlay(Capsule().stroke(Color.primary.opacity(0.05), lineWidth: 0.5))
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 5)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(message.displayText)
+    }
+
+    private var normalBody: some View {
         HStack(alignment: .top, spacing: 8) {
             if message.isMine { Spacer(minLength: 46) }
             if isIncomingGroup {
@@ -77,13 +108,34 @@ struct MessageBubble: View {
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             onLongPress(message)
         }
+        .task(id: imageLoadKey) {
+            guard let url = primaryImageURL else { return }
+            await imageLoader.load(url)
+        }
     }
 
     // MARK: - 内容
 
+    private var primaryImageURL: URL? {
+        if let seg = message.imageSegment, let url = imageURL(seg) { return url }
+        if let raw = message.rawMessage, raw.contains("[CQ:image") {
+            return parseCQImageURL(raw)
+        }
+        // 某些兼容实现会把图片直接放在 url 字段里但缺少 segments
+        if let raw = message.rawMessage, raw.lowercased().hasPrefix("http") {
+            return normalizedURL(raw)
+        }
+        return nil
+    }
+
+    private var imageLoadKey: String {
+        let urlPart = primaryImageURL?.absoluteString ?? "none"
+        return "\(urlPart)#\(imageRetryToken)"
+    }
+
     @ViewBuilder
     private var bubbleContent: some View {
-        if let seg = message.imageSegment, let url = imageURL(seg) {
+        if let url = primaryImageURL {
             imageBubble(url: url, fallback: message.displayText)
         } else if let seg = message.fileSegment {
             fileBubble(seg)
@@ -183,35 +235,51 @@ struct MessageBubble: View {
     @ViewBuilder
     private func imageBubble(url: URL, fallback: String) -> some View {
         let meta = Color.white
-        AsyncImage(url: url) { phase in
-            switch phase {
-            case .success(let image):
-                image
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: 220, maxHeight: 260)
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay(alignment: .bottomTrailing) {
-                        metaView(meta)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 3)
-                            .background(Color.black.opacity(0.42), in: Capsule())
-                            .padding(7)
-                    }
-                    .overlay(alignment: message.isMine ? .bottomLeading : .bottomTrailing) {
-                        reactionBadge
-                    }
-            case .failure:
-                textBubble(fallback)
-            case .empty:
-                ZStack {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .fill(Color(.secondarySystemBackground))
-                        .frame(width: 160, height: 120)
-                    ProgressView()
+        if let uiImage = imageLoader.image {
+            Image(uiImage: uiImage)
+                .resizable()
+                .scaledToFit()
+                .frame(maxWidth: 220, maxHeight: 260)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(alignment: .bottomTrailing) {
+                    metaView(meta)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(Color.black.opacity(0.42), in: Capsule())
+                        .padding(7)
                 }
-            @unknown default:
-                textBubble(fallback)
+                .overlay(alignment: message.isMine ? .bottomLeading : .bottomTrailing) {
+                    reactionBadge
+                }
+        } else if imageLoader.didFail {
+            Button {
+                imageRetryToken += 1
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 12, weight: .semibold))
+                    Text("图片加载失败，点击重试")
+                        .font(.system(size: 13, weight: .medium))
+                }
+                .foregroundStyle(Theme.brand)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+                .background(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(Color(.secondarySystemGroupedBackground)))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("图片加载失败，点击重试")
+        } else {
+            ZStack {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(Color(.secondarySystemGroupedBackground))
+                    .frame(width: 160, height: 120)
+                VStack(spacing: 6) {
+                    ProgressView()
+                    Text("加载图片…")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
             }
         }
     }
@@ -278,15 +346,139 @@ struct MessageBubble: View {
     }
 
     private func imageURL(_ seg: MessageSegment) -> URL? {
-        if let s = seg.data.values["url"], !s.isEmpty, let u = URL(string: s) { return u }
+        if let s = seg.data.values["url"], !s.isEmpty, let u = normalizedURL(s) { return u }
         if let f = seg.data.values["file"] {
             if f.hasPrefix("cpmedia:") {
                 let id = String(f.dropFirst("cpmedia:".count))
                 return app.api.mediaURL(for: id)
             }
-            if f.hasPrefix("http://") || f.hasPrefix("https://") { return URL(string: f) }
+            return normalizedURL(f)
         }
         return nil
+    }
+
+    /// 解码并规范化图片链接：HTML 实体、协议相对地址、网关相对地址
+    private func normalizedURL(_ raw: String) -> URL? {
+        let s = decodeHTMLEntities(raw).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !s.isEmpty else { return nil }
+        if s.hasPrefix("cpmedia:") {
+            return app.api.mediaURL(for: String(s.dropFirst("cpmedia:".count)))
+        }
+        if s.hasPrefix("//") { return URL(string: "https:" + s) }
+        if s.hasPrefix("/edge/v1/client/media/") {
+            let id = String(s.dropFirst("/edge/v1/client/media/".count)).components(separatedBy: "?").first ?? ""
+            if !id.isEmpty { return app.api.mediaURL(for: id) }
+        }
+        if s.hasPrefix("/"), let base = URL(string: SettingsStore.shared.normalizedBase) {
+            return URL(string: s, relativeTo: base)?.absoluteURL
+        }
+        if s.lowercased().hasPrefix("http://") || s.lowercased().hasPrefix("https://") {
+            return URL(string: s)
+        }
+        return nil
+    }
+
+    /// 兜底从原始 CQ 码解析 `[CQ:image,file=...,url=...]`
+    private func parseCQImageURL(_ raw: String) -> URL? {
+        var searchRange = raw.startIndex..<raw.endIndex
+        while let start = raw.range(of: "[CQ:image,", range: searchRange) {
+            let tailStart = start.upperBound
+            let tailEnd = raw[tailStart...].firstIndex(of: "]") ?? raw.endIndex
+            let body = String(raw[tailStart..<tailEnd])
+            var urlValue: String?
+            var fileValue: String?
+            for pair in body.components(separatedBy: ",") {
+                guard let eq = pair.firstIndex(of: "=") else { continue }
+                let key = pair[..<eq].trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                let value = String(pair[pair.index(after: eq)...])
+                if key == "url" { urlValue = value }
+                if key == "file" { fileValue = value }
+            }
+            if let u = urlValue, let parsed = normalizedURL(u) { return parsed }
+            if let f = fileValue, let parsed = normalizedURL(f) { return parsed }
+            if tailEnd == raw.endIndex { break }
+            searchRange = raw.index(after: tailEnd)..<raw.endIndex
+        }
+        return nil
+    }
+}
+
+// MARK: - 图片下载（支持鉴权头/自签证书、缓存、失败自动重试）
+
+@MainActor
+final class RetryableImageLoader: ObservableObject {
+    @Published private(set) var image: UIImage?
+    @Published private(set) var isLoading = false
+    @Published private(set) var didFail = false
+    private var generation = 0
+
+    func load(_ url: URL) async {
+        generation += 1
+        let gen = generation
+        if let cached = ChatImageCache.cached(url) {
+            image = cached
+            isLoading = false
+            didFail = false
+            return
+        }
+        image = nil
+        didFail = false
+        isLoading = true
+        for attempt in 0..<3 {
+            if Task.isCancelled || gen != generation { return }
+            do {
+                let img = try await ChatImageCache.fetch(url)
+                guard !Task.isCancelled, gen == generation else { return }
+                image = img
+                isLoading = false
+                didFail = false
+                return
+            } catch {
+                if attempt < 2 {
+                    let delay = UInt64((attempt + 1) * 700) * 1_000_000
+                    try? await Task.sleep(nanoseconds: delay)
+                }
+            }
+        }
+        guard !Task.isCancelled, gen == generation else { return }
+        isLoading = false
+        didFail = true
+    }
+}
+
+private enum ChatImageCache {
+    static let cache = NSCache<NSURL, UIImage>()
+    private static let trustDelegate = SelfSignedTrustDelegate()
+    static let session: URLSession = {
+        let cfg = URLSessionConfiguration.default
+        cfg.timeoutIntervalForRequest = 15
+        cfg.timeoutIntervalForResource = 30
+        cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
+        cfg.urlCache = URLCache(memoryCapacity: 16 * 1024 * 1024,
+                                diskCapacity: 64 * 1024 * 1024,
+                                diskPath: "qinglan_chat_images")
+        return URLSession(configuration: cfg, delegate: trustDelegate, delegateQueue: nil)
+    }()
+
+    static func cached(_ url: URL) -> UIImage? {
+        cache.object(forKey: url as NSURL)
+    }
+
+    static func fetch(_ url: URL) async throws -> UIImage {
+        if let hit = cached(url) { return hit }
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+        req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148", forHTTPHeaderField: "User-Agent")
+        req.setValue("https://qzone.qq.com/", forHTTPHeaderField: "Referer")
+        req.setValue("image/avif,image/webp,image/apng,image/*,*/*;q=0.8", forHTTPHeaderField: "Accept")
+        let (data, response) = try await session.data(for: req)
+        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+            throw URLError(.badServerResponse)
+        }
+        guard let img = UIImage(data: data) else {
+            throw URLError(.cannotDecodeContentData)
+        }
+        cache.setObject(img, forKey: url as NSURL)
+        return img
     }
 }
 

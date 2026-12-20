@@ -4,12 +4,20 @@ import UniformTypeIdentifiers
 
 struct ChatView: View {
     let target: ChatTarget
+    let initialMessageId: Int?
     @EnvironmentObject var app: AppState
     @State private var input = ""
     @State private var sending = false
     @State private var uploading = false
+    @State private var uploadLabel = "上传中…"
     @State private var loadingOlder = false
+    @State private var olderArmed = false
+    @State private var pendingInitialLocate: Bool
+    @State private var highlightedMessageId: Int?
     @State private var photoItem: PhotosPickerItem?
+    @State private var showPhotoPicker = false
+    @State private var showCamera = false
+    @State private var showFileImporter = false
     @State private var errorText: String?
     @State private var showInfo = false
     @State private var actionMessage: ChatMessage?
@@ -17,6 +25,12 @@ struct ChatView: View {
     @State private var shareItem: ShareItem?
     @State private var toastText: String?
     @FocusState private var inputFocused: Bool
+
+    init(target: ChatTarget, initialMessageId: Int? = nil) {
+        self.target = target
+        self.initialMessageId = initialMessageId
+        _pendingInitialLocate = State(initialValue: initialMessageId != nil)
+    }
 
     private var isPreviewMode: Bool {
         let p = UserDefaults.standard.string(forKey: "QLPreview") ?? ""
@@ -97,23 +111,15 @@ struct ChatView: View {
                                 .padding(.top, 60)
                             }
                         } else {
-                            if app.canLoadOlder(target.key) {
-                                Button {
-                                    loadingOlder = true
-                                    Task {
-                                        await app.loadOlder(target.key)
-                                        loadingOlder = false
-                                    }
-                                } label: {
-                                    HStack(spacing: 6) {
-                                        if loadingOlder { ProgressView() }
-                                        Text(loadingOlder ? "加载中…" : "加载更早消息")
-                                    }
-                                    .font(.footnote)
+                            if loadingOlder {
+                                HStack(spacing: 6) {
+                                    ProgressView()
+                                    Text("加载更早消息…")
                                 }
-                                .buttonStyle(.borderless)
-                                .tint(Theme.brand)
-                                .padding(.vertical, 4)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .padding(.vertical, 6)
+                                .accessibilityLabel("正在加载更早消息")
                             }
                             if messages.isEmpty {
                                 Text("还没有消息，打个招呼吧 👋")
@@ -137,19 +143,36 @@ struct ChatView: View {
                                 }
                                 .id(msg.id)
                                 .padding(.top, idx == 0 ? 0 : (compactTop ? 3 : 10))
+                                .background(
+                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                        .fill(highlightedMessageId == msg.id ? Theme.brand.opacity(0.12) : Color.clear)
+                                        .padding(.horizontal, -6)
+                                        .padding(.vertical, -2)
+                                )
+                                .animation(.easeInOut(duration: 0.25), value: highlightedMessageId)
                             }
                         }
                     }
+                    .background(
+                        GeometryReader { geo in
+                            Color.clear.preference(key: ChatScrollOffsetKey.self,
+                                                   value: geo.frame(in: .named("chatScroll")).minY)
+                        }
+                    )
                     .padding(.horizontal, 12)
                     .padding(.vertical, 10)
                 }
+                .coordinateSpace(name: "chatScroll")
                 .background(Theme.bg)
                 .scrollDismissesKeyboard(.interactively)
                 .refreshable {
                     await app.reloadConversation(target.key)
                 }
+                .onPreferenceChange(ChatScrollOffsetKey.self) { offset in
+                    handleScrollOffset(offset, proxy: proxy)
+                }
                 .onChange(of: lastMessageId) { _, newId in
-                    guard let newId = newId else { return }
+                    guard let newId = newId, !pendingInitialLocate else { return }
                     withAnimation(.easeOut(duration: 0.18)) {
                         proxy.scrollTo(newId, anchor: .bottom)
                     }
@@ -158,8 +181,37 @@ struct ChatView: View {
                     if let gid = groupIdValue { await app.ensureGroupRole(groupId: gid) }
                     await app.loadConversationIfNeeded(target.key)
                     try? await Task.sleep(nanoseconds: 80_000_000)
-                    if let last = app.messages(for: target.key).last {
-                        proxy.scrollTo(last.id, anchor: .bottom)
+
+                    // 从搜索结果进入：确保目标消息已加载，再滚动定位并短暂高亮
+                    var located = false
+                    if let wanted = initialMessageId {
+                        var attempts = 0
+                        while !app.messages(for: target.key).contains(where: { $0.id == wanted }),
+                              app.canLoadOlder(target.key), attempts < 30 {
+                            attempts += 1
+                            let before = app.messages(for: target.key).first?.id
+                            await app.loadOlder(target.key)
+                            if before == app.messages(for: target.key).first?.id { break }
+                        }
+                        if app.messages(for: target.key).contains(where: { $0.id == wanted }) {
+                            located = true
+                            try? await Task.sleep(nanoseconds: 140_000_000)
+                            proxy.scrollTo(wanted, anchor: .center)
+                            pendingInitialLocate = false
+                            highlightedMessageId = wanted
+                            let token = wanted
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 2.4) {
+                                if highlightedMessageId == token {
+                                    withAnimation(.easeOut(duration: 0.35)) { highlightedMessageId = nil }
+                                }
+                            }
+                        }
+                    }
+                    if !located {
+                        pendingInitialLocate = false
+                        if let last = app.messages(for: target.key).last {
+                            proxy.scrollTo(last.id, anchor: .bottom)
+                        }
                     }
                     let previewPage = UserDefaults.standard.string(forKey: "QLPreview") ?? ""
                     if ["chat-menu", "chat-menu-group", "chat-menu-member", "chat-menu-admin"].contains(previewPage) {
@@ -221,13 +273,29 @@ struct ChatView: View {
         .sheet(item: $shareItem) { item in
             ShareSheetView(text: item.text)
         }
+        .photosPicker(isPresented: $showPhotoPicker, selection: $photoItem,
+                      matching: .images, photoLibrary: .shared())
+        .fullScreenCover(isPresented: $showCamera) {
+            CameraPicker { image in
+                showCamera = false
+                handleCaptured(image)
+            } onCancel: {
+                showCamera = false
+            }
+            .ignoresSafeArea()
+        }
+        .fileImporter(isPresented: $showFileImporter,
+                      allowedContentTypes: [.item],
+                      allowsMultipleSelection: false) { result in
+            handleFileImport(result)
+        }
         .overlay {
             if uploading {
                 ZStack {
                     Color.black.opacity(0.15).ignoresSafeArea()
                     VStack(spacing: 10) {
                         ProgressView()
-                        Text("上传图片中…").font(.footnote)
+                        Text(uploadLabel).font(.footnote)
                     }
                     .padding(18)
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -335,13 +403,32 @@ struct ChatView: View {
         VStack(spacing: 0) {
             replyBar
             HStack(spacing: 8) {
-                PhotosPicker(selection: $photoItem, matching: .images, photoLibrary: .shared()) {
-                    Image(systemName: "photo.on.rectangle")
-                        .font(.system(size: 22))
+                // 系统原生 Menu：点击加号弹出相机 / 相册 / 文件 附件菜单
+                Menu {
+                    Button {
+                        showPhotoPicker = true
+                    } label: {
+                        Label("相册", systemImage: "photo.on.rectangle")
+                    }
+                    Button {
+                        showCamera = true
+                    } label: {
+                        Label("拍照", systemImage: "camera")
+                    }
+                    Button {
+                        showFileImporter = true
+                    } label: {
+                        Label("文件", systemImage: "folder")
+                    }
+                } label: {
+                    Image(systemName: "plus.circle")
+                        .font(.system(size: 26, weight: .regular))
                         .foregroundStyle(Theme.brand)
                         .frame(width: 36, height: 36)
+                        .contentShape(Circle())
                 }
                 .disabled(uploading || sending)
+                .accessibilityLabel("添加附件")
 
                 TextField(replyTarget == nil ? "发消息…" : "回复…", text: $input, axis: .vertical)
                     .focused($inputFocused)
@@ -464,6 +551,7 @@ struct ChatView: View {
     private func handlePicked(_ item: PhotosPickerItem?) {
         guard let item = item, !uploading else { return }
         uploading = true
+        uploadLabel = "正在发送图片…"
         photoItem = nil
         Task { @MainActor in
             defer { uploading = false }
@@ -480,6 +568,124 @@ struct ChatView: View {
             } catch {
                 errorText = error.localizedDescription
             }
+        }
+    }
+
+    private func handleCaptured(_ image: UIImage) {
+        guard !uploading else { return }
+        uploading = true
+        uploadLabel = "正在发送图片…"
+        Task { @MainActor in
+            defer { uploading = false }
+            guard let data = image.jpegData(compressionQuality: 0.86) else {
+                errorText = "拍照图片处理失败"
+                return
+            }
+            do {
+                let filename = "camera-\(Int(Date().timeIntervalSince1970)).jpg"
+                try await app.sendImage(data: data, filename: filename, mime: "image/jpeg", to: target.key)
+            } catch {
+                errorText = error.localizedDescription
+            }
+        }
+    }
+
+    private func handleFileImport(_ result: Result<[URL], Error>) {
+        switch result {
+        case .success(let urls):
+            guard let url = urls.first, !uploading else { return }
+            uploading = true
+            uploadLabel = "正在发送文件…"
+            Task { @MainActor in
+                defer { uploading = false }
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                do {
+                    let data = try Data(contentsOf: url)
+                    let type = UTType(filenameExtension: url.pathExtension)
+                    let mime = type?.preferredMIMEType ?? "application/octet-stream"
+                    try await app.sendFile(data: data, filename: url.lastPathComponent, mime: mime, to: target.key)
+                } catch {
+                    errorText = error.localizedDescription
+                }
+            }
+        case .failure(let error):
+            if (error as NSError).code != NSUserCancelledError {
+                errorText = error.localizedDescription
+            }
+        }
+    }
+
+    // MARK: - 向上滑接近顶部时自动加载更早消息
+
+    private func handleScrollOffset(_ offset: CGFloat, proxy: ScrollViewProxy) {
+        // 先离开顶部一段距离再“上膛”，避免刚进入页面或加载完成后立即连发请求
+        if offset < -260 {
+            olderArmed = true
+        }
+        guard olderArmed, !loadingOlder, !pendingInitialLocate,
+              offset > -140, offset < 20,
+              app.canLoadOlder(target.key) else { return }
+        olderArmed = false
+        loadOlderAutomatically(proxy: proxy)
+    }
+
+    private func loadOlderAutomatically(proxy: ScrollViewProxy) {
+        guard !loadingOlder, app.canLoadOlder(target.key) else { return }
+        let anchorId = messages.first?.id
+        loadingOlder = true
+        Task { @MainActor in
+            await app.loadOlder(target.key)
+            loadingOlder = false
+            guard let anchorId else { return }
+            // 插入更早消息后把原先的第一条固定在顶部，避免画面跳动
+            try? await Task.sleep(nanoseconds: 60_000_000)
+            proxy.scrollTo(anchorId, anchor: .top)
+        }
+    }
+}
+
+private struct ChatScrollOffsetKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
+    }
+}
+
+// MARK: - 系统相机（UIImagePickerController 原生相机界面）
+
+struct CameraPicker: UIViewControllerRepresentable {
+    let onCaptured: (UIImage) -> Void
+    let onCancel: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let picker = UIImagePickerController()
+        picker.delegate = context.coordinator
+        picker.sourceType = UIImagePickerController.isSourceTypeAvailable(.camera) ? .camera : .photoLibrary
+        picker.mediaTypes = ["public.image"]
+        picker.allowsEditing = false
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIImagePickerController, context: Context) {}
+
+    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+        let parent: CameraPicker
+        init(_ parent: CameraPicker) { self.parent = parent }
+
+        func imagePickerController(_ picker: UIImagePickerController,
+                                   didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+            if let image = info[.originalImage] as? UIImage {
+                parent.onCaptured(image)
+            } else {
+                parent.onCancel()
+            }
+        }
+
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+            parent.onCancel()
         }
     }
 }

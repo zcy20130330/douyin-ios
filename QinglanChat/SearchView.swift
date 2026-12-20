@@ -183,6 +183,12 @@ func searchHighlightedText(_ text: String, query: String, base: Color = .primary
 
 // MARK: - 搜索页
 
+/// 搜索页进入聊天页时携带可选的消息定位 id（聊天记录命中消息）
+struct ChatOpenRoute: Hashable {
+    let target: ChatTarget
+    let initialMessageId: Int?
+}
+
 struct SearchView: View {
     @EnvironmentObject var app: AppState
     @State private var query = UserDefaults.standard.string(forKey: "QLPreviewQuery") ?? ""
@@ -216,7 +222,7 @@ struct SearchView: View {
                             Button(action: goBack) {
                                 Image(systemName: "chevron.left")
                                     .font(.system(size: 17, weight: .semibold))
-                                    .foregroundStyle(Theme.brand)
+                                    .foregroundStyle(Color.black)
                                     .frame(width: 42, height: 42)
                                     .contentShape(Circle())
                                     .qlGlass(in: Circle())
@@ -232,9 +238,7 @@ struct SearchView: View {
                         if let target = threadTarget {
                             SearchThreadDetailList(target: target, query: query)
                         } else if let category = moreCategory {
-                            SearchCategoryResultsList(category: category, query: query) { target in
-                                threadTarget = target
-                            }
+                            SearchCategoryResultsList(category: category, query: query)
                         }
                     }
                 } else {
@@ -246,6 +250,9 @@ struct SearchView: View {
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索聊天记录、用户和群")
             .navigationDestination(for: ChatTarget.self) { target in
                 ChatView(target: target)
+            }
+            .navigationDestination(for: ChatOpenRoute.self) { route in
+                ChatView(target: route.target, initialMessageId: route.initialMessageId)
             }
             .task { await app.refreshSearchIndex(showError: false) }
             .toolbar {
@@ -310,12 +317,10 @@ struct SearchView: View {
                 if !results.threads.isEmpty {
                     Section {
                         ForEach(results.threads) { thread in
-                            Button {
-                                threadTarget = thread.target
-                            } label: {
+                            NavigationLink(value: ChatOpenRoute(target: thread.target,
+                                                               initialMessageId: thread.messages.first?.id)) {
                                 SearchThreadRow(thread: thread, query: results.query)
                             }
-                            .buttonStyle(.plain)
                         }
                     } header: {
                         SearchSectionHeader(category: .messages) { moreCategory = .messages }
@@ -437,7 +442,6 @@ struct SearchCategoryResultsList: View {
     @EnvironmentObject var app: AppState
     let category: SearchCategory
     let query: String
-    let onOpenThread: (ChatTarget) -> Void
 
     var body: some View {
         let results = SearchResults(app: app, query: query)
@@ -458,12 +462,10 @@ struct SearchCategoryResultsList: View {
                     }
                 case .messages:
                     ForEach(results.threads) { thread in
-                        Button {
-                            onOpenThread(thread.target)
-                        } label: {
+                        NavigationLink(value: ChatOpenRoute(target: thread.target,
+                                                           initialMessageId: thread.messages.first?.id)) {
                             SearchThreadRow(thread: thread, query: results.query)
                         }
-                        .buttonStyle(.plain)
                     }
                 }
             } header: {
@@ -505,14 +507,14 @@ struct SearchThreadDetailList: View {
         let thread = results.threads.first(where: { $0.target.key == target.key })
         List {
             Section {
-                NavigationLink(value: target) {
+                NavigationLink(value: ChatOpenRoute(target: target, initialMessageId: nil)) {
                     SearchThreadDetailHeader(target: target, query: query)
                 }
             }
 
             Section {
                 ForEach(thread?.messages ?? []) { msg in
-                    NavigationLink(value: target) {
+                    NavigationLink(value: ChatOpenRoute(target: target, initialMessageId: msg.id)) {
                         SearchMessageHitRow(message: msg, fallbackAvatar: target.avatar, query: results.query)
                     }
                 }

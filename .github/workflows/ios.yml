@@ -114,6 +114,7 @@ jobs:
           shoot 06c-search-more-groups -QLPreview search-more-groups -QLPreviewDemo YES -QLPreviewQuery a
           shoot 06d-search-more-messages -QLPreview search-more-messages -QLPreviewDemo YES -QLPreviewQuery a
           shoot 06e-search-thread-detail -QLPreview search-thread-detail -QLPreviewDemo YES -QLPreviewQuery 晚
+          shoot 06f-chat-locate -QLPreview chat-locate -QLPreviewDemo YES
           shoot 07-transfer-file -QLPreview transfer-file -QLPreviewDemo YES
           shoot 08-group-manage -QLPreview group-manage -QLPreviewDemo YES
           shoot 09-friend-manage -QLPreview friend-manage -QLPreviewDemo YES

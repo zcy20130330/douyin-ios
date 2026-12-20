@@ -254,14 +254,16 @@ struct ChatMessage: Decodable, Hashable, Identifiable {
     let replyTo: Int64?
     let isSelf: Bool?
     let peerId: Int64?
+    /// 群事件（入群/退群/禁言/撤回通知等）使用的系统图标；普通消息为 nil
+    let systemEventIcon: String?
 
     enum CodingKeys: String, CodingKey {
         case seq, messageId, messageSeq, messageType, groupId, groupName
         case userId, selfId, sender, time, text, rawMessage, segments
-        case replyTo, isSelf, peerId
+        case replyTo, isSelf, peerId, systemEventIcon
     }
 
-    init(seq: Int? = nil, messageId: Int64? = nil, messageSeq: Int? = nil, messageType: String? = "group", groupId: Int64? = nil, groupName: String? = nil, userId: Int64? = nil, selfId: Int64? = nil, sender: MessageSender? = nil, time: Int? = nil, text: String? = nil, rawMessage: String? = nil, segments: [MessageSegment]? = nil, replyTo: Int64? = nil, isSelf: Bool? = nil, peerId: Int64? = nil) {
+    init(seq: Int? = nil, messageId: Int64? = nil, messageSeq: Int? = nil, messageType: String? = "group", groupId: Int64? = nil, groupName: String? = nil, userId: Int64? = nil, selfId: Int64? = nil, sender: MessageSender? = nil, time: Int? = nil, text: String? = nil, rawMessage: String? = nil, segments: [MessageSegment]? = nil, replyTo: Int64? = nil, isSelf: Bool? = nil, peerId: Int64? = nil, systemEventIcon: String? = nil) {
         self.seq = seq
         self.messageId = messageId
         self.messageSeq = messageSeq
@@ -278,6 +280,7 @@ struct ChatMessage: Decodable, Hashable, Identifiable {
         self.replyTo = replyTo
         self.isSelf = isSelf
         self.peerId = peerId
+        self.systemEventIcon = systemEventIcon
     }
 
     init(from decoder: Decoder) throws {
@@ -298,9 +301,11 @@ struct ChatMessage: Decodable, Hashable, Identifiable {
         self.replyTo = flexInt64(c, .replyTo)
         self.isSelf = flexBool(c, .isSelf)
         self.peerId = flexInt64(c, .peerId)
+        self.systemEventIcon = try? c.decode(String.self, forKey: .systemEventIcon)
     }
 
     var id: Int { seq ?? Int(messageId ?? 0) }
+    var isSystemEvent: Bool { systemEventIcon != nil }
     var isMine: Bool {
         if let isSelf = isSelf { return isSelf }
         if let selfId = selfId, let userId = userId { return selfId == userId }
@@ -315,6 +320,63 @@ struct ChatMessage: Decodable, Hashable, Identifiable {
     }
     var fileSegment: MessageSegment? {
         segments?.first(where: { $0.type == "file" })
+    }
+}
+
+// MARK: - OneBot 群事件（WebSocket type=event）
+
+struct OneBotEventFile: Decodable, Hashable {
+    let id: String?
+    let name: String?
+    let size: Int64?
+    let busid: Int?
+}
+
+/// 兼容 OneBot v11 的 notice / request 事件；解码器使用 convertFromSnakeCase
+struct OneBotEvent: Decodable, Hashable {
+    let postType: String?
+    let messageType: String?
+    let subType: String?
+    let noticeType: String?
+    let requestType: String?
+    let groupId: Int64?
+    let userId: Int64?
+    let operatorId: Int64?
+    let targetId: Int64?
+    let selfId: Int64?
+    let messageId: Int64?
+    let time: Int?
+    let duration: Int?
+    let card: String?
+    let comment: String?
+    let title: String?
+    let file: OneBotEventFile?
+
+    enum CodingKeys: String, CodingKey {
+        case postType, messageType, subType, noticeType, requestType
+        case groupId, userId, operatorId, targetId, selfId, messageId
+        case time, duration, card, comment, title, file
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.postType = try? c.decode(String.self, forKey: .postType)
+        self.messageType = try? c.decode(String.self, forKey: .messageType)
+        self.subType = try? c.decode(String.self, forKey: .subType)
+        self.noticeType = try? c.decode(String.self, forKey: .noticeType)
+        self.requestType = try? c.decode(String.self, forKey: .requestType)
+        self.groupId = flexInt64(c, .groupId)
+        self.userId = flexInt64(c, .userId)
+        self.operatorId = flexInt64(c, .operatorId)
+        self.targetId = flexInt64(c, .targetId)
+        self.selfId = flexInt64(c, .selfId)
+        self.messageId = flexInt64(c, .messageId)
+        self.time = flexInt(c, .time)
+        self.duration = flexInt(c, .duration)
+        self.card = try? c.decode(String.self, forKey: .card)
+        self.comment = try? c.decode(String.self, forKey: .comment)
+        self.title = try? c.decode(String.self, forKey: .title)
+        self.file = try? c.decode(OneBotEventFile.self, forKey: .file)
     }
 }
 

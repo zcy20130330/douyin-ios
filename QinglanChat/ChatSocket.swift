@@ -13,6 +13,7 @@ final class ChatSocket: ObservableObject {
     var onErrorChange: ((String?) -> Void)?
     var onHello: ((Int?) -> Void)?
     var onMessage: ((ChatMessage, Bool) -> Void)?
+    var onEvent: ((OneBotEvent) -> Void)?
     var onSyncRequired: ((Int, Int) -> Void)?
     var sinceProvider: (() -> Int?)?
 
@@ -142,6 +143,15 @@ final class ChatSocket: ObservableObject {
             decoder.keyDecodingStrategy = .convertFromSnakeCase
             if let m = try? decoder.decode(ChatMessage.self, from: dd) {
                 onMessage?(m, (obj["replay"] as? Bool) ?? false)
+            }
+        case "event":
+            // 212 网关会把 OneBot 的 notice / request / message_sent 事件原样广播过来
+            guard let d = obj["data"], JSONSerialization.isValidJSONObject(d),
+                  let dd = try? JSONSerialization.data(withJSONObject: d) else { return }
+            let decoder = JSONDecoder()
+            decoder.keyDecodingStrategy = .convertFromSnakeCase
+            if let ev = try? decoder.decode(OneBotEvent.self, from: dd) {
+                onEvent?(ev)
             }
         case "sync_required":
             let d = obj["data"] as? [String: Any]

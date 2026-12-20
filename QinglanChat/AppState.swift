@@ -7,6 +7,8 @@ final class AppState: ObservableObject {
     @Published var groups: [GroupItem] = []
     @Published var friends: [FriendItem] = []
     @Published var messagesByConversation: [ConversationKey: [ChatMessage]] = [:]
+    /// 实时收到的群事件/好友事件，与普通消息分开存放，避免影响历史消息分页
+    @Published var eventMessagesByConversation: [ConversationKey: [ChatMessage]] = [:]
     @Published var hasMoreOlder: [ConversationKey: Bool] = [:]
     @Published var latestSeq: Int = 0
     @Published var loading = false
@@ -24,6 +26,8 @@ final class AppState: ObservableObject {
     @Published var groupRoles: [Int64: String] = [:]
     /// 每个群已加载的成员角色：groupId -> userId -> owner/admin/member
     @Published var groupMemberRoles: [Int64: [Int64: String]] = [:]
+    /// 每个群已加载的成员昵称/群名片，用于群事件文案显示成员名字
+    @Published var groupMemberNames: [Int64: [Int64: String]] = [:]
     @Published var demoNotices: [GroupNoticeItem] = []
     @Published var demoEssenceMessageIds: Set<Int64> = []
 
@@ -93,13 +97,31 @@ final class AppState: ObservableObject {
                 2655084355: "member",
                 2487991427: "member"
             ]
+            groupMemberNames[groupId] = [
+                193415929: "晚风",
+                2681167798: "可乐味の雷碧",
+                921400473: "星野",
+                473204883: "阿哲",
+                1848307616: "橘子",
+                3136560962: "小北",
+                3319085316: "松饼",
+                2655084355: "Liam",
+                2487991427: "可乐"
+            ]
             return
         }
         do {
             let data = try await api.groupMembers(groupId: groupId)
             var map: [Int64: String] = [:]
-            for m in data.members { map[m.userId] = m.role ?? "member" }
+            var names: [Int64: String] = [:]
+            for m in data.members {
+                map[m.userId] = m.role ?? "member"
+                let card = (m.card ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                let nick = (m.nickname ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                names[m.userId] = !card.isEmpty ? card : (!nick.isEmpty ? nick : "QQ \(m.userId)")
+            }
             groupMemberRoles[groupId] = map
+            groupMemberNames[groupId] = names
             if let uid = selfUserId ?? me?.userId {
                 if let role = map[uid] {
                     groupRoles[groupId] = role
@@ -444,6 +466,9 @@ final class AppState: ObservableObject {
         socket.onMessage = { [weak self] msg, replay in
             self?.ingest(msg, isReplay: replay)
         }
+        socket.onEvent = { [weak self] ev in
+            self?.ingestEvent(ev)
+        }
         socket.onSyncRequired = { [weak self] from, _ in
             guard let self = self else { return }
             Task { await self.syncMessagesFrom(from: from) }
@@ -591,6 +616,7 @@ final class AppState: ObservableObject {
         socket.disconnect()
         hasBootstrapped = false
         messagesByConversation = [:]
+        eventMessagesByConversation = [:]
         hasMoreOlder = [:]
         searchMessages = []
         latestSeq = 0
@@ -601,7 +627,18 @@ final class AppState: ObservableObject {
     // MARK: - 消息读取
 
     func messages(for key: ConversationKey) -> [ChatMessage] {
-        (messagesByConversation[key] ?? []).filter { !hiddenMessageIds.contains($0.id) }
+        let normal = (messagesByConversation[key] ?? []).filter { !hiddenMessageIds.contains($0.id) }
+        let events = (eventMessagesByConversation[key] ?? []).filter { !hiddenMessageIds.contains($0.id) }
+        guard !events.isEmpty else { return normal }
+        return (normal + events).sorted { a, b in
+            let ta = a.time ?? Int.max
+            let tb = b.time ?? Int.max
+            if ta != tb { return ta < tb }
+            let sa = a.seq ?? Int.max
+            let sb = b.seq ?? Int.max
+            if sa != sb { return sa < sb }
+            return a.id < b.id
+        }
     }
 
     func canLoadOlder(_ key: ConversationKey) -> Bool {
@@ -760,6 +797,209 @@ final class AppState: ObservableObject {
             }
             messagesByConversation[key] = dedupeSort(list)
         }
+    }
+
+    // MARK: - 群事件解码与入库
+
+    private func eventName(_ uid: Int64?, groupId: Int64?, selfId: Int64?) -> String {
+        guard let uid else { return "有人" }
+        if let selfId, uid == selfId { return "你" }
+        if let gid = groupId, let n = groupMemberNames[gid]?[uid], !n.isEmpty { return n }
+        if let f = friends.first(where: { $0.userId == uid }) {
+            let name = f.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !name.isEmpty { return name }
+        }
+        return "QQ \(uid)"
+    }
+
+    private func eventPhrase(_ who: String, _ action: String) -> String {
+        who == "你" ? "你\(action)" : "\(who) \(action)"
+    }
+
+    private func formatEventDuration(_ seconds: Int) -> String {
+        if seconds >= 86400 && seconds % 86400 == 0 { return "\(seconds / 86400) 天" }
+        if seconds >= 3600 && seconds % 3600 == 0 { return "\(seconds / 3600) 小时" }
+        if seconds >= 60 && seconds % 60 == 0 { return "\(seconds / 60) 分钟" }
+        return "\(max(1, seconds)) 秒"
+    }
+
+    /// 把 OneBot notice/request 事件翻译成用户可读的系统事件；无法识别/无需展示时返回 nil
+    private func formatEvent(_ ev: OneBotEvent, selfId: Int64?) -> (text: String, icon: String)? {
+        let post = (ev.postType ?? "").lowercased()
+        let notice = (ev.noticeType ?? "").lowercased()
+        let request = (ev.requestType ?? "").lowercased()
+        let sub = (ev.subType ?? "").lowercased()
+        let gid = ev.groupId
+        let user = eventName(ev.userId, groupId: gid, selfId: selfId)
+        let op = eventName(ev.operatorId, groupId: gid, selfId: selfId)
+        let target = eventName(ev.targetId, groupId: gid, selfId: selfId)
+        let raw = (ev.userId != nil && ev.operatorId != nil && ev.operatorId != ev.userId)
+
+        if post == "message_sent" { return nil }
+
+        if post == "request" || request == "group" {
+            if request == "group" || request.isEmpty {
+                var text = eventPhrase(user, "申请加入群聊")
+                let remark = (ev.comment ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                if !remark.isEmpty { text += "：\(remark)" }
+                return (text, "person.crop.circle.badge.questionmark")
+            }
+            return nil
+        }
+
+        switch notice {
+        case "group_increase":
+            if sub == "invite", raw, let operatorId = ev.operatorId, operatorId != 0 {
+                return (eventPhrase(op, "邀请 \(user) 加入了群聊"), "person.badge.plus")
+            }
+            if sub == "approve", raw, let operatorId = ev.operatorId, operatorId != 0 {
+                return (eventPhrase(user, "加入了群聊"), "person.badge.plus")
+            }
+            return (eventPhrase(user, "加入了群聊"), "person.badge.plus")
+        case "group_decrease":
+            switch sub {
+            case "kick_me":
+                return (ev.userId == selfId || ev.userId == nil ? "你已被移出群聊" : eventPhrase(op, "将 \(user) 移出了群聊"), "person.badge.minus")
+            case "kick":
+                if raw, let operatorId = ev.operatorId, operatorId != 0 {
+                    return (eventPhrase(op, "将 \(user) 移出了群聊"), "person.badge.minus")
+                }
+                return (eventPhrase(user, "被移出了群聊"), "person.badge.minus")
+            default:
+                return (eventPhrase(user, "退出了群聊"), "person.badge.minus")
+            }
+        case "group_admin":
+            return (eventPhrase(user, sub == "set" ? "被设为管理员" : "被取消管理员"), "shield.fill")
+        case "group_ban":
+            if sub == "lift_ban" {
+                return (eventPhrase(user, "已被解除禁言"), "speaker.wave.2.fill")
+            }
+            if let d = ev.duration, d > 0 {
+                return (eventPhrase(user, "被禁言 \(formatEventDuration(d))"), "speaker.slash.fill")
+            }
+            return (eventPhrase(user, "被禁言"), "speaker.slash.fill")
+        case "group_recall":
+            if raw, let operatorId = ev.operatorId, operatorId != 0 {
+                return (eventPhrase(op, "撤回了 \(user) 的一条消息"), "arrow.uturn.backward.circle.fill")
+            }
+            return (eventPhrase(user, "撤回了一条消息"), "arrow.uturn.backward.circle.fill")
+        case "group_card":
+            let card = (ev.card ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if card.isEmpty { return (eventPhrase(user, "移除了群名片"), "person.text.rectangle") }
+            return (eventPhrase(user, "修改群名片为「\(card)」"), "person.text.rectangle")
+        case "group_upload":
+            let name = ev.file?.name ?? "文件"
+            return (eventPhrase(user, "上传了文件「\(name)」"), "doc.fill")
+        case "group_title":
+            let title = (ev.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if title.isEmpty { return (eventPhrase(user, "移除了群头衔"), "rosette") }
+            return (eventPhrase(user, "的群头衔更新为「\(title)」"), "rosette")
+        case "notify":
+            if sub == "poke" {
+                return (eventPhrase(user, "戳了戳 \(ev.targetId == selfId ? "你" : target)"), "hand.point.up.left.fill")
+            }
+            return nil
+        case "group_msg_emoji_like":
+            return nil
+        case "friend_add":
+            return ("你们已成为好友，开始聊天吧", "person.badge.plus")
+        case "friend_recall":
+            return (ev.userId == selfId ? "你撤回了一条消息" : "对方撤回了一条消息", "arrow.uturn.backward.circle.fill")
+        default:
+            return nil
+        }
+    }
+
+    private func stableEventId(_ ev: OneBotEvent) -> Int64 {
+        let raw = [
+            ev.postType ?? "", ev.noticeType ?? ev.requestType ?? "", ev.subType ?? "",
+            String(ev.groupId ?? 0), String(ev.userId ?? 0), String(ev.operatorId ?? 0),
+            String(ev.targetId ?? 0), String(ev.messageId ?? 0), String(ev.time ?? 0),
+            ev.comment ?? "", ev.card ?? "", ev.file?.name ?? ""
+        ].joined(separator: "|")
+        var hash: UInt64 = 1469598103934665603
+        for b in raw.utf8 {
+            hash ^= UInt64(b)
+            hash = hash &* 1099511628211
+        }
+        let positive = Int64(hash & 0x7FFF_FFFF)
+        return -positive - 1
+    }
+
+    private func ingestEvent(_ ev: OneBotEvent) {
+        let post = (ev.postType ?? "").lowercased()
+        guard post != "message_sent" else { return }
+        let myId = selfUserId ?? ev.selfId
+        guard let formatted = formatEvent(ev, selfId: myId) else { return }
+
+        let key: ConversationKey?
+        if let gid = ev.groupId {
+            // 只展示已知群的事件；若是自己刚加入的新群也放行，等列表刷新后可见
+            if groups.contains(where: { $0.groupId == gid }) || ev.userId == myId {
+                key = .group(gid)
+            } else {
+                key = nil
+            }
+        } else if let uid = ev.userId, uid != myId, friends.contains(where: { $0.userId == uid }) {
+            key = .friend(uid)
+        } else {
+            key = nil
+        }
+        guard let convKey = key else { return }
+
+        let eventId = stableEventId(ev)
+        let when = ev.time ?? Int(Date().timeIntervalSince1970)
+        let actorId: Int64? = ev.userId
+        let sender: MessageSender? = actorId.map { uid in
+            MessageSender(userId: uid,
+                          nickname: eventName(uid, groupId: ev.groupId, selfId: myId),
+                          card: nil, role: nil,
+                          avatar: groupMemberAvatar(groupId: ev.groupId, userId: uid, isGroup: ev.groupId != nil))
+        }
+        let message = ChatMessage(seq: nil, messageId: eventId, messageSeq: nil,
+                                  messageType: ev.groupId == nil ? "private" : "group",
+                                  groupId: ev.groupId, groupName: nil,
+                                  userId: actorId, selfId: myId, sender: sender,
+                                  time: when, text: formatted.text, rawMessage: nil,
+                                  segments: nil, replyTo: nil, isSelf: actorId == myId,
+                                  peerId: ev.groupId == nil ? (ev.userId ?? ev.targetId) : nil,
+                                  systemEventIcon: formatted.icon)
+        if var list = eventMessagesByConversation[convKey] {
+            if let idx = list.firstIndex(where: { $0.id == eventId }) {
+                list[idx] = message
+            } else {
+                list.append(message)
+            }
+            if list.count > 200 { list.removeFirst(list.count - 200) }
+            eventMessagesByConversation[convKey] = list
+        } else {
+            eventMessagesByConversation[convKey] = [message]
+        }
+        // 更新会话列表的最新消息预览
+        if let gid = ev.groupId, let idx = groups.firstIndex(where: { $0.groupId == gid }) {
+            if when >= (groups[idx].lastMessageAt ?? 0) {
+                groups[idx].lastMessageAt = when
+                groups[idx].lastText = formatted.text
+                groups[idx].lastSenderName = ""
+                groups[idx].lastFromSelf = false
+            }
+        } else if case .friend(let fid) = convKey, let idx = friends.firstIndex(where: { $0.userId == fid }) {
+            if when >= (friends[idx].lastMessageAt ?? 0) {
+                friends[idx].lastMessageAt = when
+                friends[idx].lastText = formatted.text
+                friends[idx].lastSenderName = ""
+                friends[idx].lastFromSelf = false
+            }
+        }
+    }
+
+    private func groupMemberAvatar(groupId: Int64?, userId: Int64?, isGroup: Bool = true) -> String? {
+        guard let userId else { return nil }
+        if isGroup, let groupId {
+            _ = groupId
+            return "https://q1.qlogo.cn/g?b=qq&nk=\(userId)&s=100"
+        }
+        return "https://q1.qlogo.cn/g?b=qq&nk=\(userId)&s=100"
     }
 
     private func updatePreview(_ msg: ChatMessage) {
@@ -927,12 +1167,14 @@ final class AppState: ObservableObject {
             2487991427: friendAvatar(2487991427),
             3319085316: friendAvatar(3319085316)
         ]
-        func gm(_ seq: Int, _ uid: Int64, _ name: String, _ text: String, _ ago: Int, mine: Bool = false) -> ChatMessage {
+        func gm(_ seq: Int, _ uid: Int64, _ name: String, _ text: String, _ ago: Int, mine: Bool = false,
+                segments: [MessageSegment]? = nil) -> ChatMessage {
             let sender = MessageSender(userId: uid, nickname: name, avatar: mine ? self.me?.avatar : avatarByUser[uid])
             return ChatMessage(seq: seq, messageId: Int64(900000 + seq), messageSeq: seq, messageType: "group",
                                groupId: gid, groupName: gname, userId: uid, selfId: meId, sender: sender,
-                               time: now - ago, text: text, isSelf: mine)
+                               time: now - ago, text: text, segments: segments, isSelf: mine)
         }
+        let demoImageURL = "https://raw.githubusercontent.com/zcy20130330/douyin-ios/qinglan-chat-ios/QinglanChat/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png"
         let groupMsgs: [ChatMessage] = [
             gm(1059, 3136560962, "小北", "大家晚上好～", 3900),
             gm(1060, 473204883, "阿哲", "今晚有人一起玩 MC 吗？", 3200),
@@ -945,10 +1187,23 @@ final class AppState: ObservableObject {
             gm(1067, 921400473, "星野", "群文件里有整合包，记得看一下", 400),
             gm(1068, 921400473, "星野", "缺模组的话群里也上传了", 340),
             gm(1069, 193415929, "晚风", "晚上好呀，今天有人一起玩吗？", 120),
-            gm(1070, 193415929, "晚风", "今晚八点集合～", 90)
+            gm(1070, 193415929, "晚风", "今晚八点集合～", 90),
+            gm(1071, 921400473, "星野", "[图片]", 30, segments: [
+                MessageSegment(type: "image", data: SegmentData(values: ["url": demoImageURL, "file": "demo.png"]))
+            ])
         ]
         messagesByConversation[.group(gid)] = groupMsgs
         hasMoreOlder[.group(gid)] = true
+
+        func demoEvent(_ tag: Int, _ icon: String, _ text: String, _ ago: Int) -> ChatMessage {
+            ChatMessage(seq: nil, messageId: Int64(-800000 - tag), messageSeq: nil, messageType: "group",
+                        groupId: gid, groupName: gname, userId: nil, selfId: meId, sender: nil,
+                        time: now - ago, text: text, isSelf: false, systemEventIcon: icon)
+        }
+        eventMessagesByConversation[.group(gid)] = [
+            demoEvent(1, "shield.fill", "星野 被设为管理员", 75),
+            demoEvent(2, "person.badge.plus", "松饼 加入了群聊", 60)
+        ]
 
         let fid: Int64 = 193415929
         func fm(_ seq: Int, _ uid: Int64, _ name: String, _ text: String, _ ago: Int, mine: Bool = false) -> ChatMessage {

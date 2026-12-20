@@ -61,6 +61,7 @@ struct PreviewRootView: View {
     @EnvironmentObject var app: AppState
     let page: String
     @State private var chatTarget: ChatTarget?
+    @State private var previewInitialMessageId: Int?
     @State private var previewMembers: [MemberItem] = ConversationInfoSheet.demoMembers
     @State private var previewNotices: [GroupNoticeItem] = []
     @State private var previewSearchThread: SearchMessageThread?
@@ -123,7 +124,7 @@ struct PreviewRootView: View {
                 } else {
                     ProgressView("加载群管理…")
                 }
-            case "chat-group", "chat-friend", "chat-menu", "chat-menu-group", "chat-menu-member", "chat-menu-admin":
+            case "chat-group", "chat-friend", "chat-menu", "chat-menu-group", "chat-menu-member", "chat-menu-admin", "chat-locate":
                 TabView {
                     NavigationStack {
                         chatContent
@@ -140,17 +141,26 @@ struct PreviewRootView: View {
             }
         }
         .task {
-            let needBootstrap = ["chat-group", "chat-friend", "chat-menu", "chat-menu-group", "chat-menu-member", "chat-menu-admin", "group-manage", "friend-manage", "group-notice", "group-essence", "group-admin", "settings", "profile", "transfer-file", "astrabot-config", "astrabot-plugins", "search-more-contacts", "search-more-groups", "search-more-messages", "search-thread-detail"].contains(page)
+            let needBootstrap = ["chat-group", "chat-friend", "chat-locate", "chat-menu", "chat-menu-group", "chat-menu-member", "chat-menu-admin", "group-manage", "friend-manage", "group-notice", "group-essence", "group-admin", "settings", "profile", "transfer-file", "astrabot-config", "astrabot-plugins", "search-more-contacts", "search-more-groups", "search-more-messages", "search-thread-detail"].contains(page)
             if !needBootstrap { return }
             await app.bootstrap()
             if page == "search-thread-detail", previewSearchThread == nil {
                 let results = SearchResults(app: app, query: "晚")
                 previewSearchThread = results.threads.first
             }
-            let needTarget = ["chat-group", "chat-friend", "chat-menu", "chat-menu-group", "chat-menu-member", "chat-menu-admin", "group-manage", "friend-manage"].contains(page)
+            let needTarget = ["chat-group", "chat-friend", "chat-locate", "chat-menu", "chat-menu-group", "chat-menu-member", "chat-menu-admin", "group-manage", "friend-manage"].contains(page)
             guard needTarget else { return }
             if chatTarget == nil {
-                if page == "chat-group" || page == "group-manage" || page == "chat-menu-group" || page == "chat-menu-member" || page == "chat-menu-admin" {
+                if page == "chat-locate" {
+                    let gid: Int64 = 612812383
+                    // 定位到「晚风」较早的一条命中消息，验证进入后滚动到该消息并高亮
+                    if let hit = app.messages(for: .group(gid)).first(where: { ($0.text ?? "").contains("今晚有人一起玩") }) {
+                        previewInitialMessageId = hit.id
+                    }
+                    if let g = app.groups.first(where: { $0.groupId == gid }) ?? app.groups.first {
+                        chatTarget = app.target(for: .group(g.groupId))
+                    }
+                } else if page == "chat-group" || page == "group-manage" || page == "chat-menu-group" || page == "chat-menu-member" || page == "chat-menu-admin" {
                     let picked = app.groups.first(where: { !($0.lastText ?? "").isEmpty }) ?? app.groups.first
                     if let g = picked {
                         chatTarget = app.target(for: .group(g.groupId))
@@ -168,7 +178,7 @@ struct PreviewRootView: View {
     @ViewBuilder
     private var chatContent: some View {
         if let target = chatTarget {
-            ChatView(target: target)
+            ChatView(target: target, initialMessageId: previewInitialMessageId)
         } else {
             VStack(spacing: 10) {
                 ProgressView()

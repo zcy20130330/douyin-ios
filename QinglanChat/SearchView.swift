@@ -210,11 +210,32 @@ struct SearchView: View {
         let results = SearchResults(app: app, query: query)
         NavigationStack {
             Group {
-                if let target = threadTarget {
-                    SearchThreadDetailList(target: target, query: query)
-                } else if let category = moreCategory {
-                    SearchCategoryResultsList(category: category, query: query) { target in
-                        threadTarget = target
+                if isSubpage {
+                    VStack(spacing: 0) {
+                        HStack {
+                            Button(action: goBack) {
+                                Image(systemName: "chevron.left")
+                                    .font(.system(size: 17, weight: .semibold))
+                                    .foregroundStyle(Theme.brand)
+                                    .frame(width: 42, height: 42)
+                                    .contentShape(Circle())
+                                    .qlGlass(in: Circle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("返回")
+                            Spacer()
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.top, 2)
+                        .padding(.bottom, 4)
+
+                        if let target = threadTarget {
+                            SearchThreadDetailList(target: target, query: query)
+                        } else if let category = moreCategory {
+                            SearchCategoryResultsList(category: category, query: query) { target in
+                                threadTarget = target
+                            }
+                        }
                     }
                 } else {
                     mainResults(results)
@@ -228,15 +249,6 @@ struct SearchView: View {
             }
             .task { await app.refreshSearchIndex(showError: false) }
             .toolbar {
-                if isSubpage {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button(action: goBack) {
-                            Image(systemName: "chevron.left")
-                                .font(.system(size: 17, weight: .semibold))
-                        }
-                        .accessibilityLabel("返回")
-                    }
-                }
                 ToolbarItem(placement: .topBarTrailing) {
                     if app.isLoadingSearch {
                         ProgressView()

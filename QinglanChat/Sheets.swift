@@ -1511,7 +1511,7 @@ struct GroupChatInfoView: View {
                 Text(err).font(.footnote).foregroundStyle(.secondary)
             } else {
                 VStack(alignment: .leading, spacing: 14) {
-                    LazyVGrid(columns: gridCols, spacing: 14) {
+                    LazyVGrid(columns: gridCols, spacing: 10) {
                         ForEach(Array(members.prefix(14))) { member in
                             VStack(spacing: 5) {
                                 AvatarView(urlString: member.avatar, size: 48)
@@ -1768,6 +1768,7 @@ struct GroupAdminPage: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             Button(role: .destructive) {
                                 pendingKick = member
@@ -1782,6 +1783,7 @@ struct GroupAdminPage: View {
             }
         }
         .listStyle(.insetGrouped)
+        .environment(\.defaultMinListRowHeight, 40)
         .navigationTitle("群管理")
         .navigationBarTitleDisplayMode(.inline)
         .chevronBackButton()
@@ -2562,6 +2564,7 @@ struct GroupMemberRemoveSheet: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
                     }
                 } header: {
                     Text("选择要移出的成员")
@@ -2570,6 +2573,7 @@ struct GroupMemberRemoveSheet: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .environment(\.defaultMinListRowHeight, 40)
             .navigationTitle("移除成员")
             .navigationBarTitleDisplayMode(.inline)
             .sheetCloseButton()

@@ -41,7 +41,7 @@ struct ProfileView: View {
                 Section {
                     VStack(spacing: 10) {
                         AvatarView(urlString: app.me?.avatar, size: 84)
-                        Text(app.me?.nickname?.isEmpty == false ? (app.me?.nickname ?? "我") : "青岚聊天")
+                        Text(app.me?.nickname?.isEmpty == false ? (app.me?.nickname ?? "我") : "QQ")
                             .font(.title3.weight(.semibold))
                             .lineLimit(1)
                         HStack(spacing: 6) {

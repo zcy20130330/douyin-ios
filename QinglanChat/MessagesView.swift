@@ -37,7 +37,7 @@ struct MessagesView: View {
                     AvatarView(urlString: app.me?.avatar, size: 38)
 
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(app.me?.nickname?.isEmpty == false ? (app.me?.nickname ?? "我") : "青岚聊天")
+                        Text(app.me?.nickname?.isEmpty == false ? (app.me?.nickname ?? "我") : "QQ")
                             .font(.system(size: 17, weight: .semibold))
                             .lineLimit(1)
                         HStack(spacing: 5) {

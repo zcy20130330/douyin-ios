@@ -615,19 +615,6 @@ final class AppState: ObservableObject {
         }
     }
 
-    func reloadAfterSettingsChange() async {
-        socket.disconnect()
-        hasBootstrapped = false
-        messagesByConversation = [:]
-        pendingLocalMessageIds = []
-        eventMessagesByConversation = [:]
-        hasMoreOlder = [:]
-        searchMessages = []
-        latestSeq = 0
-        bannerError = nil
-        await bootstrap()
-    }
-
     // MARK: - 消息读取
 
     func messages(for key: ConversationKey) -> [ChatMessage] {

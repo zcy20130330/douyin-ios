@@ -12,15 +12,15 @@
 - **聊天页**：消息气泡（文字与 `image` 图片消息）、加载更早消息、下拉刷新、输入框发送文本、`PhotosPicker` 选图上传（`POST /media` 后以 `cpmedia:<id>` 段发送）、长按自己消息撤回（`POST /messages/delete`）。
 - **实时同步**：在线时 `wss://<host>/edge/v1/client/ws?key=<edgeKey>&since_seq=<N>` 长连接；断线自动指数退避重连，重连时带上 `since_seq` 让服务端补推离线消息；若积压超过单次上限收到 `sync_required` 会自动用 REST `GET /messages?since_seq=` 分页补齐。
 - **建群 / 加好友 / 扫一扫**：QQ 机器人接口不允许第三方直接建群或发起好友申请，所以「建群」给出说明并跳转 QQ；「加好友」输入 QQ 号后跳 QQ 资料卡或复制号码；「扫一扫」用系统相机扫码，识别群二维码/好友二维码/链接并跳转 QQ 或浏览器。
-- **设置**：修改 API 基础地址、边缘 Access Key、自签证书开关，测试连接，保存后自动重连并重新拉取数据。
+- **设置**：个人主页与 Astrabot 设置；服务器地址、边缘 Access Key 与自签证书信任已写死在客户端配置中，不再提供输入入口。
 
 ## 默认连接配置
 
-| 项 | 默认值 |
+| 项 | 固定值（写死在 `Config.swift`，App 内不提供修改入口） |
 | --- | --- |
 | API 基础地址 | `https://36.213.18.212:38443`（客户端自动拼 `/edge/v1/client`） |
-| 边缘 Access Key | 不内置，首次使用在设置页手动填写（存 `UserDefaults`；值见 212 的 `/etc/nginx/cloudpeak-relay.key`） |
-| 允许自签证书 | 开启（服务器当前为自签 ECDSA P-384 证书） |
+| 边缘 Access Key | 已内置在客户端配置中 |
+| 允许自签证书 | 始终信任自签证书（服务器当前为自签 ECDSA P-384 证书） |
 
 后端接口：`/me`、`/groups`、`/friends`、`/messages`、`/messages/send`、`/messages/delete`、`/media`、`/media/{id}`、`/ws`。WebSocket 文本帧：`hello`、`message`（补推时带 `replay:true`）、`sync_required`、`pong`。
 
@@ -67,6 +67,6 @@ chmod +x build_unsign_ipa.sh
 ## 注意
 
 - 服务器 `38443` 使用自签证书，所以客户端默认开启 `allowSelfSigned` 并在 `Info.plist` 打开 `NSAllowsArbitraryLoads`；如以后换成受信任的正式证书，可在设置里关掉自签开关。
-- 仓库为公开仓库，因此**不内置**边缘 Access Key；首次打开后在「设置」里填入 212 的 `/etc/nginx/cloudpeak-relay.key` 即可。泄露后可在 212 后台 `/admin` 轮换边缘 Key。
+- 服务器连接参数已写死在 `QinglanChat/Config.swift`，个人主页不再显示服务器配置项。
 - 模拟器截图模式：给 App 传启动参数 `-QLPreview messages|contacts|search|chat-group|chat-friend|chat-menu|profile|transfer-file|group-manage|friend-manage` 可直接进入对应页面；加 `-QLPreviewDemo YES` 使用内置演示数据（不访问网络），CI 截图即使用此模式。
 - 构建脚本输出的是**未签名** IPA；要直接安装到未越狱设备，仍需用 AltStore/Sideloadly 等重签。

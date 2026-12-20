@@ -4,21 +4,7 @@ import UniformTypeIdentifiers
 // MARK: - 个人主页（含设置）
 
 struct ProfileView: View {
-    @Environment(\.dismiss) private var dismiss
     @EnvironmentObject var app: AppState
-    @State private var testing = false
-    @State private var testMessage: String?
-    @State private var saving = false
-
-    private var baseURLBinding: Binding<String> {
-        Binding(get: { app.settings.baseURL }, set: { app.settings.baseURL = $0 })
-    }
-    private var edgeKeyBinding: Binding<String> {
-        Binding(get: { app.settings.edgeKey }, set: { app.settings.edgeKey = $0 })
-    }
-    private var allowSelfSignedBinding: Binding<Bool> {
-        Binding(get: { app.settings.allowSelfSigned }, set: { app.settings.allowSelfSigned = $0 })
-    }
     private var isDemoPreview: Bool {
         UserDefaults.standard.bool(forKey: "QLPreviewDemo")
     }
@@ -107,59 +93,6 @@ struct ProfileView: View {
                     Text("API Key 在 Astrabot 面板「设置 → OpenAPI」创建，建议授予 config 与 plugin 权限。")
                 }
 
-                Section("服务器设置") {
-                    TextField("API 基础地址", text: baseURLBinding)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .keyboardType(.URL)
-                    SecureField("边缘 Access Key", text: edgeKeyBinding)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    Toggle("允许自签证书", isOn: allowSelfSignedBinding)
-                }
-
-                Section("当前连接") {
-                    HStack {
-                        Text("最新消息序号")
-                        Spacer()
-                        Text(verbatim: String(app.latestSeq))
-                            .foregroundStyle(.secondary)
-                    }
-                    HStack {
-                        Text("实时通道")
-                        Spacer()
-                        Text(app.socketConnected ? "WSS 已连接" : "未连接")
-                            .foregroundStyle(app.socketConnected ? Theme.brand : .secondary)
-                    }
-                }
-
-                Section {
-                    Button {
-                        Task { await saveAndReconnect() }
-                    } label: {
-                        HStack(spacing: 8) {
-                            if saving { ProgressView() }
-                            Label(saving ? "正在重新连接…" : "保存并重新连接", systemImage: "arrow.clockwise")
-                        }
-                    }
-                    .disabled(saving)
-                    Button {
-                        Task { await testConnection() }
-                    } label: {
-                        HStack(spacing: 8) {
-                            Label("测试连接", systemImage: "bolt.horizontal")
-                            if testing { Spacer(); ProgressView() }
-                        }
-                    }
-                    .disabled(testing)
-                    if let testMessage = testMessage {
-                        Text(testMessage)
-                            .font(.footnote)
-                            .foregroundStyle(testMessage.hasPrefix("连接成功") ? Theme.brand : Color.red)
-                    }
-                } footer: {
-                    Text("当前服务器使用自签证书，保持“允许自签证书”开启即可连接。边缘 Access Key 的值见 212 的 /etc/nginx/cloudpeak-relay.key。")
-                }
             }
             .navigationTitle("个人主页")
             .navigationBarTitleDisplayMode(.inline)
@@ -167,23 +100,6 @@ struct ProfileView: View {
         }
     }
 
-    private func testConnection() async {
-        testing = true
-        defer { testing = false }
-        do {
-            let m = try await app.api.me()
-            testMessage = "连接成功：\(m.nickname ?? "")（\(String(m.userId ?? 0))）· latest_seq=\(String(m.latestSeq ?? 0))"
-        } catch {
-            testMessage = "连接失败：\(error.localizedDescription)"
-        }
-    }
-
-    private func saveAndReconnect() async {
-        saving = true
-        await app.reloadAfterSettingsChange()
-        saving = false
-        dismiss()
-    }
 }
 
 // MARK: - 对话信息与管理

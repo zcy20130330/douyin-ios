@@ -23,8 +23,7 @@ enum APIError: LocalizedError {
 
 final class SelfSignedTrustDelegate: NSObject, URLSessionDelegate {
     func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge, completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
-        let allow = UserDefaults.standard.object(forKey: "allowSelfSigned") as? Bool ?? true
-        if allow, challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+        if challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
            let trust = challenge.protectionSpace.serverTrust {
             completionHandler(.useCredential, URLCredential(trust: trust))
         } else {

@@ -34,7 +34,7 @@ struct RootView: View {
                         SearchView(initialMoreCategory: initialMoreCategory, initialThreadTarget: initialThreadTarget)
                     }
                 }
-                .tint(Theme.brand)
+                .tint(Color.primary)
                 .tabViewSearchActivation(.searchTabSelection)
             } else {
                 TabView(selection: $selectedTab) {
@@ -48,7 +48,7 @@ struct RootView: View {
                         .tabItem { Label("搜索", systemImage: "magnifyingglass") }
                         .tag(AppTab.search)
                 }
-                .tint(Theme.brand)
+                .tint(Color.primary)
             }
         }
         .task { await app.bootstrap() }
@@ -135,7 +135,7 @@ struct PreviewRootView: View {
                     Color.clear
                         .tabItem { Label("搜索", systemImage: "magnifyingglass") }
                 }
-                .tint(Theme.brand)
+                .tint(Color.primary)
             default:
                 RootView()
             }

@@ -88,8 +88,7 @@ struct ChatView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            ScrollViewReader { proxy in
+        ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 0) {
                         if app.messagesByConversation[target.key] == nil {
@@ -232,8 +231,10 @@ struct ChatView: View {
                         }
                     }
                 }
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    composer
+                }
             }
-            composer
         }
         .toolbar(.visible, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
@@ -241,15 +242,8 @@ struct ChatView: View {
         .navigationBarTitleDisplayMode(.inline)
         .chevronBackButton()
         .toolbar {
-            if #available(iOS 26.0, *) {
-                ToolbarItem(placement: .topBarTrailing) {
-                    chatMenuButton
-                }
-                .sharedBackgroundVisibility(.hidden)
-            } else {
-                ToolbarItem(placement: .topBarTrailing) {
-                    chatMenuButton
-                }
+            ToolbarItem(placement: .topBarTrailing) {
+                chatMenuButton
             }
         }
         .sheet(isPresented: $showInfo) {
@@ -384,7 +378,7 @@ struct ChatView: View {
         return AnyView(EmptyView())
     }
 
-    /// 聊天页右上角三个点：纯黑色、无外圈、无工具栏玻璃圆圈包裹
+    /// 聊天页右上角三个点：纯黑色三点，外层使用系统 Liquid Glass 工具栏圆底
     private var chatMenuButton: some View {
         Menu {
             Button {
@@ -411,8 +405,6 @@ struct ChatView: View {
             Image(systemName: "ellipsis")
                 .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(Color.black)
-                .frame(width: 32, height: 32)
-                .contentShape(Rectangle())
         }
         .tint(Color.black)
         .accessibilityLabel("对话菜单")
@@ -421,56 +413,77 @@ struct ChatView: View {
     private var composer: some View {
         VStack(spacing: 0) {
             replyBar
-            HStack(spacing: 8) {
-                // 系统原生 Menu：点击加号弹出相机 / 相册 / 文件 附件菜单
-                Menu {
-                    Button {
-                        showPhotoPicker = true
-                    } label: {
-                        Label("相册", systemImage: "photo.on.rectangle")
-                    }
-                    Button {
-                        showCamera = true
-                    } label: {
-                        Label("拍照", systemImage: "camera")
-                    }
-                    Button {
-                        showFileImporter = true
-                    } label: {
-                        Label("文件", systemImage: "folder")
-                    }
-                } label: {
-                    Image(systemName: "plus.circle")
-                        .font(.system(size: 26, weight: .regular))
-                        .foregroundStyle(Theme.brand)
-                        .frame(width: 36, height: 36)
-                        .contentShape(Circle())
+            if #available(iOS 26.0, *) {
+                GlassEffectContainer(spacing: 8) {
+                    composerRow
                 }
-                .disabled(uploading || sending)
-                .accessibilityLabel("添加附件")
-
-                TextField(replyTarget == nil ? "发消息…" : "回复…", text: $input, axis: .vertical)
-                    .focused($inputFocused)
-                    .lineLimit(1...4)
-                    .font(.system(size: 15.5))
+                .padding(.horizontal, 12)
+                .padding(.top, 6)
+                .padding(.bottom, 8)
+            } else {
+                composerRow
                     .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-
-                Button {
-                    sendCurrent()
-                } label: {
-                    Image(systemName: "arrow.up.circle.fill")
-                        .font(.system(size: 28))
-                        .foregroundStyle(canSend ? Theme.brand : Color(.systemGray3))
-                }
-                .disabled(!canSend)
-                .accessibilityLabel("发送")
+                    .padding(.top, 6)
+                    .padding(.bottom, 8)
+                    .background(.bar)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
         }
-        .background(.bar)
+    }
+
+    /// 消息输入栏：iOS 26 原生 Liquid Glass（加号 / 输入框 / 发送均为玻璃控件）
+    private var composerRow: some View {
+        HStack(spacing: 8) {
+            // 系统原生 Menu：点击加号弹出相机 / 相册 / 文件 附件菜单
+            Menu {
+                Button {
+                    showPhotoPicker = true
+                } label: {
+                    Label("相册", systemImage: "photo.on.rectangle")
+                }
+                Button {
+                    showCamera = true
+                } label: {
+                    Label("拍照", systemImage: "camera")
+                }
+                Button {
+                    showFileImporter = true
+                } label: {
+                    Label("文件", systemImage: "folder")
+                }
+            } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(Color.primary)
+                    .frame(width: 40, height: 40)
+                    .contentShape(Circle())
+                    .qlGlassCircleSurface()
+            }
+            .disabled(uploading || sending)
+            .accessibilityLabel("添加附件")
+
+            TextField(replyTarget == nil ? "发消息…" : "回复…", text: $input, axis: .vertical)
+                .focused($inputFocused)
+                .lineLimit(1...4)
+                .font(.system(size: 15.5))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .frame(minHeight: 40)
+                .qlGlassCapsuleSurface()
+
+            Button {
+                sendCurrent()
+            } label: {
+                Image(systemName: "arrow.up")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(canSend ? Color.primary : Color.secondary)
+                    .frame(width: 40, height: 40)
+                    .contentShape(Circle())
+                    .qlGlassCircleSurface()
+            }
+            .buttonStyle(.plain)
+            .disabled(!canSend)
+            .accessibilityLabel("发送")
+        }
     }
 
     private func sendCurrent() {
@@ -705,6 +718,29 @@ struct CameraPicker: UIViewControllerRepresentable {
 
         func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
             parent.onCancel()
+        }
+    }
+}
+
+
+private extension View {
+    /// iOS 26 官方 Liquid Glass 胶囊；旧系统回退到系统分组背景
+    @ViewBuilder
+    func qlGlassCapsuleSurface() -> some View {
+        if #available(iOS 26.0, *) {
+            glassEffect(.regular.interactive(), in: Capsule())
+        } else {
+            background(Color(.secondarySystemBackground), in: Capsule())
+        }
+    }
+
+    /// iOS 26 官方 Liquid Glass 圆形；旧系统回退到系统分组背景
+    @ViewBuilder
+    func qlGlassCircleSurface() -> some View {
+        if #available(iOS 26.0, *) {
+            glassEffect(.regular.interactive(), in: Circle())
+        } else {
+            background(Color(.secondarySystemBackground), in: Circle())
         }
     }
 }

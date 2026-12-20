@@ -29,38 +29,40 @@ struct ProfileView: View {
     }
 
     var body: some View {
-        List {
-            profileSection
-            consoleSection
-            if let c = console {
-                tokenSection(c)
-                messageSection(c)
-                providerSection(c)
+        NavigationStack {
+            List {
+                profileSection
+                consoleSection
+                if let c = console {
+                    tokenSection(c)
+                    messageSection(c)
+                    providerSection(c)
+                }
+                astrabotSection
             }
-            astrabotSection
-        }
-        .listStyle(.insetGrouped)
-        .navigationTitle("个人主页")
-        .navigationBarTitleDisplayMode(.inline)
-        .chevronBackButton()
-        .task { await loadConsoleIfNeeded() }
-        .refreshable { await loadConsole() }
-        .sheet(item: $editingProvider) { provider in
-            ConsoleProviderKeySheet(provider: provider) { message in
-                withAnimation { toast = message }
-                Task { await loadConsole() }
+            .listStyle(.insetGrouped)
+            .navigationTitle("个人主页")
+            .navigationBarTitleDisplayMode(.inline)
+            .chevronBackButton()
+            .task { await loadConsoleIfNeeded() }
+            .refreshable { await loadConsole() }
+            .sheet(item: $editingProvider) { provider in
+                ConsoleProviderKeySheet(provider: provider) { message in
+                    withAnimation { toast = message }
+                    Task { await loadConsole() }
+                }
             }
-        }
-        .overlay(alignment: .top) {
-            if let t = toast {
-                Text(t)
-                    .font(.footnote.weight(.medium))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(Capsule().fill(Color.black.opacity(0.78)))
-                    .padding(.top, 8)
-                    .transition(.move(edge: .top).combined(with: .opacity))
+            .overlay(alignment: .top) {
+                if let t = toast {
+                    Text(t)
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(Capsule().fill(Color.black.opacity(0.78)))
+                        .padding(.top, 8)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
             }
         }
     }
@@ -106,7 +108,7 @@ struct ProfileView: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(c.bot.online == true ? "机器人在线" : "机器人离线")
                             .font(.system(size: 16, weight: .semibold))
-                        Text("QQ \(c.bot.userId ?? 0) · \(c.bot.nickname ?? "—") · OneBot \(c.bot.onebotOk == true ? "正常" : "异常")")
+                        Text(verbatim: "QQ \(c.bot.userId ?? 0) · \(c.bot.nickname ?? "—") · OneBot \(c.bot.onebotOk == true ? "正常" : "异常")")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)

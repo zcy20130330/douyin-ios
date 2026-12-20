@@ -85,7 +85,7 @@ struct ChatView: View {
         return ua != nil && ua == ub
     }
 
-    /// 群聊中同一发送者连续发言的位置（single/first/middle/last），用于头像、尾巴和贴边圆角
+    /// 群聊中同一发送者连续发言的位置（single/first/middle/last），仅用于头像与昵称分组展示
     private func runPosition(at index: Int, in list: [ChatMessage]) -> BubbleRunPosition {
         guard target.isGroup, index < list.count else { return .single }
         let cur = list[index]

@@ -7,6 +7,8 @@ enum Theme {
     static let bg = Color(.systemGroupedBackground)
     static let bubbleMine = Color(red: 0/255, green: 122/255, blue: 255/255)
     static let bubbleOther = Color(.secondarySystemGroupedBackground)
+    /// 所有消息气泡与聊天图片统一圆角：固定为单行消息气泡高度的一半（18pt），不随行数或相邻消息变化
+    static let bubbleCornerRadius: CGFloat = 18
 }
 
 enum TimeFmt {

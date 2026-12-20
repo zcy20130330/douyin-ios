@@ -82,11 +82,10 @@ struct MessageActionOverlay: View {
                     .fixedSize()
                     .padding(.bottom, 1)
             }
-            .padding(.leading, message.isMine ? 12 : 18)
-            .padding(.trailing, message.isMine ? 18 : 12)
+            .padding(.horizontal, 14)
             .padding(.vertical, 8)
             .background(
-                ChatBubbleShape(isMine: message.isMine)
+                RoundedRectangle(cornerRadius: Theme.bubbleCornerRadius, style: .continuous)
                     .fill(message.isMine ? Theme.bubbleMine : Color(.secondarySystemGroupedBackground))
                     .shadow(color: Color.black.opacity(0.10), radius: 8, x: 0, y: 3)
             )

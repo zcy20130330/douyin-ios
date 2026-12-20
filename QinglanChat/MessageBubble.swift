@@ -26,22 +26,6 @@ struct MessageBubble: View {
         isIncomingGroup && isRunStart
     }
 
-    private var showsTail: Bool {
-        guard isIncomingGroup else { return true }
-        return runPosition == .single || runPosition == .last
-    }
-
-    /// 四个角半径（顺序：左上、左下、右上、右下；贴合侧更小，外侧更大）
-    private var bubbleRadii: (tl: CGFloat, bl: CGFloat, tr: CGFloat, br: CGFloat) {
-        guard isIncomingGroup else { return (18, 18, 18, 18) }
-        switch runPosition {
-        case .single: return (18, 18, 18, 18)
-        case .first:  return (18, 6, 18, 6)
-        case .middle: return (6, 6, 6, 6)
-        case .last:   return (6, 1, 6, 18)
-        }
-    }
-
     private var reaction: String? {
         app.messageReactions[message.id]
     }
@@ -245,7 +229,7 @@ struct MessageBubble: View {
                 .resizable()
                 .scaledToFill()
                 .frame(width: displaySize.width, height: displaySize.height)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .clipShape(bubbleRadiusShape)
                 .overlay(alignment: .bottomTrailing) {
                     metaView(meta)
                         .padding(.horizontal, 7)
@@ -269,7 +253,7 @@ struct MessageBubble: View {
                 .foregroundStyle(Theme.brand)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 12)
-                .background(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .background(bubbleRadiusShape
                     .fill(Color(.secondarySystemGroupedBackground)))
             }
             .buttonStyle(.plain)
@@ -277,7 +261,7 @@ struct MessageBubble: View {
             .accessibilityLabel("图片加载失败，点击重试")
         } else {
             ZStack {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                bubbleRadiusShape
                     .fill(Color(.secondarySystemGroupedBackground))
                     .frame(width: 160, height: 120)
                 VStack(spacing: 6) {
@@ -333,7 +317,7 @@ struct MessageBubble: View {
     }
 
     private var bubbleBackground: some View {
-        RoundedRectangle(cornerRadius: 18, style: .continuous)
+        bubbleRadiusShape
             .fill(bubbleFill)
             .shadow(color: Color.black.opacity(0.05), radius: 1, x: 0, y: 1)
     }
@@ -345,6 +329,10 @@ struct MessageBubble: View {
         let scale = min(220 / w, 260 / h)
         return CGSize(width: max(44, (w * scale).rounded()),
                       height: max(44, (h * scale).rounded()))
+    }
+
+    private var bubbleRadiusShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: Theme.bubbleCornerRadius, style: .continuous)
     }
 
     private func downloadURL(_ seg: MessageSegment) -> URL? {
@@ -464,54 +452,5 @@ private enum ChatImageCache {
 
     static func fetch(_ url: URL) async throws -> UIImage {
         try await ImageDiskCache.fetch(url)
-    }
-}
-
-/// 气泡形状：支持四角独立圆角（continuous 平滑过渡）与一体小尾巴
-struct ChatBubbleShape: Shape {
-    let isMine: Bool
-    var topLeading: CGFloat = 18
-    var bottomLeading: CGFloat = 18
-    var topTrailing: CGFloat = 18
-    var bottomTrailing: CGFloat = 18
-    var showTail: Bool = true
-
-    func path(in rect: CGRect) -> Path {
-        let tw: CGFloat = 6      // 尾巴宽度
-        let H = rect.maxY
-        let bodyRect = CGRect(x: isMine ? rect.minX : rect.minX + tw,
-                              y: rect.minY,
-                              width: rect.width - tw,
-                              height: rect.height)
-        // 有尾巴的一侧底角约为 1px，方便与尾巴自然衔接
-        let effBL = (showTail && !isMine) ? min(bottomLeading, 1) : bottomLeading
-        let effBR = (showTail && isMine) ? min(bottomTrailing, 1) : bottomTrailing
-        var p = UnevenRoundedRectangle(topLeadingRadius: topLeading,
-                                       bottomLeadingRadius: effBL,
-                                       bottomTrailingRadius: effBR,
-                                       topTrailingRadius: topTrailing,
-                                       style: .continuous).path(in: bodyRect)
-        guard showTail else { return p }
-
-        var tail = Path()
-        if isMine {
-            let bx = bodyRect.maxX
-            tail.move(to: CGPoint(x: bx, y: H - 14))
-            tail.addQuadCurve(to: CGPoint(x: rect.maxX, y: H),
-                              control: CGPoint(x: bx + 1.2, y: H - 3))
-            tail.addQuadCurve(to: CGPoint(x: bx - 12, y: H),
-                              control: CGPoint(x: bx - 3, y: H))
-            tail.closeSubpath()
-        } else {
-            let bx = bodyRect.minX
-            tail.move(to: CGPoint(x: bx + 12, y: H))
-            tail.addQuadCurve(to: CGPoint(x: rect.minX, y: H),
-                              control: CGPoint(x: bx + 3, y: H))
-            tail.addQuadCurve(to: CGPoint(x: bx, y: H - 14),
-                              control: CGPoint(x: bx - 1.2, y: H - 3))
-            tail.closeSubpath()
-        }
-        p.addPath(tail)
-        return p
     }
 }

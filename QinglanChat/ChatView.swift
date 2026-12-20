@@ -183,7 +183,19 @@ struct ChatView: View {
                                             .padding(.bottom, 4)
                                     }
                                     MessageBubble(message: msg, isGroup: target.isGroup, conversationKey: target.key,
-                                                  runPosition: pos, hideAvatar: sticky?.firstId == msg.id) { tapped in
+                                                  runPosition: pos, hideAvatar: sticky?.firstId == msg.id,
+                                                  onTapQuote: { quoted in
+                                                      withAnimation(.easeOut(duration: 0.2)) {
+                                                          proxy.scrollTo(quoted.id, anchor: .center)
+                                                      }
+                                                      highlightedMessageId = quoted.id
+                                                      let token = quoted.id
+                                                      DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
+                                                          if highlightedMessageId == token {
+                                                              withAnimation(.easeOut(duration: 0.35)) { highlightedMessageId = nil }
+                                                          }
+                                                      }
+                                                  }) { tapped in
                                         withAnimation(.easeOut(duration: 0.15)) {
                                             actionMessage = tapped
                                         }

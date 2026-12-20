@@ -1683,11 +1683,11 @@ final class AppState: ObservableObject {
             3319085316: friendAvatar(3319085316)
         ]
         func gm(_ seq: Int, _ uid: Int64, _ name: String, _ text: String, _ ago: Int, mine: Bool = false,
-                segments: [MessageSegment]? = nil) -> ChatMessage {
+                segments: [MessageSegment]? = nil, replyTo: Int64? = nil) -> ChatMessage {
             let sender = MessageSender(userId: uid, nickname: name, avatar: mine ? self.me?.avatar : avatarByUser[uid])
             return ChatMessage(seq: seq, messageId: Int64(900000 + seq), messageSeq: seq, messageType: "group",
                                groupId: gid, groupName: gname, userId: uid, selfId: meId, sender: sender,
-                               time: now - ago, text: text, segments: segments, isSelf: mine)
+                               time: now - ago, text: text, segments: segments, replyTo: replyTo, isSelf: mine)
         }
         let demoImageURL = "https://raw.githubusercontent.com/zcy20130330/douyin-ios/qinglan-chat-ios/QinglanChat/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png"
         var groupMsgs: [ChatMessage] = [
@@ -1705,12 +1705,19 @@ final class AppState: ObservableObject {
             gm(1070, 193415929, "晚风", "今晚八点集合～", 90),
             gm(1071, 921400473, "星野", "[图片]", 30, segments: [
                 MessageSegment(type: "image", data: SegmentData(values: ["url": demoImageURL, "file": "demo.png"]))
+            ]),
+            gm(1072, meId, "可乐味の雷碧", "@晚风 好，十点见", 25, mine: true, replyTo: Int64(900000 + 1064)),
+            gm(1073, 921400473, "星野", "额", 20, replyTo: Int64(900000 + 1072)),
+            gm(1074, 473204883, "阿哲", "[卡片消息]", 15, segments: [
+                MessageSegment(type: "json", data: SegmentData(values: [
+                    "data": "{\"app\":\"com.tencent.tuwen.lua\",\"meta\":{\"news\":{\"title\":\"我能用脚打游戏！\",\"desc\":\"UP主：阿叶睡不醒QAQ-房间号：1893011217\",\"tag\":\"哔哩哔哩\",\"preview\":\"\(demoImageURL)\",\"jumpUrl\":\"https://b23.tv/pxgFjRE\"}},\"prompt\":\"[分享]我能用脚打游戏！\",\"view\":\"news\"}"
+                ]))
             ])
         ]
         // 仅用于「连续消息吸顶头像」预览：在星野的连续发言中插入多条消息，便于截图确认吸顶位置
         if UserDefaults.standard.string(forKey: "QLPreview") == "chat-sticky" {
             let extras = (1...6).map { idx in
-                gm(1071 + idx, 921400473, "星野", "连续消息 \(idx)", 320 - idx * 10)
+                gm(2001 + idx, 921400473, "星野", "连续消息 \(idx)", 320 - idx * 10)
             }
             groupMsgs.insert(contentsOf: extras, at: 10)
         }

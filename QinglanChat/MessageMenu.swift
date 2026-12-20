@@ -63,6 +63,7 @@ struct MessageActionOverlay: View {
     // MARK: 消息预览
 
     private var previewText: String {
+        if let card = message.card { return card.headline }
         if message.imageSegment != nil { return "[图片]" }
         if let seg = message.fileSegment {
             return seg.data.values["name"] ?? "文件"

@@ -45,7 +45,6 @@ struct ProfileView: View {
             .navigationBarTitleDisplayMode(.inline)
             .sheetCloseButton()
             .task { await loadConsoleIfNeeded() }
-            .refreshable { await loadConsole() }
             .sheet(item: $editingProvider) { provider in
                 ConsoleProviderKeySheet(provider: provider) { message in
                     withAnimation { toast = message }
@@ -1166,6 +1165,21 @@ struct GroupChatInfoView: View {
     }
     private let gridCols = Array(repeating: GridItem(.flexible(), spacing: 6), count: 5)
 
+    /// 概览中固定保留的“邀请 / 移除”操作格数量
+    private var actionTileCount: Int { isAdmin ? 2 : 1 }
+
+    /// 群成员概览最多 3 行、每行排满（仅单行时允许不满）：
+    /// 先按总格数向下取整到列数的整数倍，再为“邀请 / 移除”预留最后一行的位置。
+    private var visibleMembers: [MemberItem] {
+        guard !members.isEmpty else { return [] }
+        let columns = gridCols.count
+        let total = members.count + actionTileCount
+        if total <= columns { return members }
+        let targetSlots = min((total / columns) * columns, columns * 3)
+        let memberSlots = max(0, targetSlots - actionTileCount)
+        return Array(members.prefix(memberSlots))
+    }
+
     var body: some View {
         NavigationStack {
             List {
@@ -1324,10 +1338,6 @@ struct GroupChatInfoView: View {
             .navigationBarTitleDisplayMode(.inline)
             .sheetCloseButton()
             .task {
-                await loadMembers()
-                await loadNotices()
-            }
-            .refreshable {
                 await loadMembers()
                 await loadNotices()
             }
@@ -1512,7 +1522,7 @@ struct GroupChatInfoView: View {
             } else {
                 VStack(alignment: .leading, spacing: 14) {
                     LazyVGrid(columns: gridCols, spacing: 10) {
-                        ForEach(Array(members.prefix(14))) { member in
+                        ForEach(visibleMembers) { member in
                             VStack(spacing: 5) {
                                 AvatarView(urlString: member.avatar, size: 48)
                                 Text(member.displayName)
@@ -1933,7 +1943,6 @@ struct GroupJoinRequestsPage: View {
         .navigationBarTitleDisplayMode(.inline)
         .chevronBackButton()
         .task { await load() }
-        .refreshable { await load() }
         .alert("操作失败", isPresented: Binding(
             get: { errorText != nil && !requests.isEmpty },
             set: { if !$0 { errorText = nil } }
@@ -2095,7 +2104,6 @@ struct FriendRequestsPage: View {
         .navigationBarTitleDisplayMode(.inline)
         .sheetCloseButton()
         .task { await load() }
-        .refreshable { await load() }
         .onChange(of: app.friendRequestsRevision) { _, _ in
             Task { await load() }
         }
@@ -2771,7 +2779,6 @@ struct GroupFilesSheet: View {
                         }
                     }
                     .listStyle(.insetGrouped)
-                    .refreshable { await load() }
                 }
             }
             .navigationTitle("群文件")
@@ -2954,7 +2961,6 @@ struct GroupFolderFilesPage: View {
         .navigationBarTitleDisplayMode(.inline)
         .chevronBackButton()
         .task { await load() }
-        .refreshable { await load() }
         .sheet(item: $downloaded) { item in
             ShareSheetView(items: [item.url])
         }
@@ -3210,7 +3216,6 @@ struct GroupNoticePage: View {
         }
         .chevronBackButton()
         .task { await load() }
-        .refreshable { await load() }
         .sheet(isPresented: $composing) {
             NavigationStack {
                 Form {
@@ -3421,7 +3426,6 @@ struct GroupEssenceSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .sheetCloseButton()
             .task { await load() }
-            .refreshable { await load() }
             .alert("操作失败", isPresented: Binding(
                 get: { errorText != nil },
                 set: { if !$0 { errorText = nil } }

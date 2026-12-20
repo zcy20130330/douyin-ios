@@ -75,12 +75,7 @@ struct FriendRow: View {
                     }
                 }
             }
-            Spacer()
-            if let t = friend.lastMessageAt {
-                Text(TimeFmt.relative(t))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+            Spacer(minLength: 0)
         }
         .padding(.vertical, 0)
     }

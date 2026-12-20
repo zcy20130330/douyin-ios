@@ -94,7 +94,6 @@ struct AstrabotPluginsPage: View {
                 .accessibilityLabel("刷新插件列表")
             }
         }
-        .refreshable { await load() }
         .task { await load() }
         .sheet(item: $detailPlugin) { plugin in
             AstrabotPluginDetailSheet(plugin: plugin) {

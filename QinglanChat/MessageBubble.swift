@@ -29,9 +29,11 @@ struct MessageBubble: View {
     var runPosition: BubbleRunPosition = .single
     /// 群聊连续消息的头像被吸顶浮层接管时，隐藏首条消息里的原头像
     var hideAvatar: Bool = false
+    var onTapQuote: ((ChatMessage) -> Void)? = nil
     let onLongPress: (ChatMessage) -> Void
     @EnvironmentObject var app: AppState
     @StateObject private var imageLoader = RetryableImageLoader()
+    @StateObject private var cardImageLoader = RetryableImageLoader()
     @State private var imageRetryToken = 0
 
     private var isIncomingGroup: Bool { !message.isMine && isGroup }
@@ -120,6 +122,10 @@ struct MessageBubble: View {
             guard let url = primaryImageURL else { return }
             await imageLoader.load(url)
         }
+        .task(id: cardLoadKey) {
+            guard let url = message.card?.previewURL else { return }
+            await cardImageLoader.load(url)
+        }
     }
 
     // MARK: - 内容
@@ -141,9 +147,15 @@ struct MessageBubble: View {
         return "\(urlPart)#\(imageRetryToken)"
     }
 
+    private var cardLoadKey: String {
+        message.card?.previewURL?.absoluteString ?? "none"
+    }
+
     @ViewBuilder
     private var bubbleContent: some View {
-        if let url = primaryImageURL {
+        if let card = message.card {
+            cardBubble(card)
+        } else if let url = primaryImageURL {
             imageBubble(url: url, fallback: message.displayText)
         } else if let seg = message.fileSegment {
             fileBubble(seg)
@@ -163,12 +175,13 @@ struct MessageBubble: View {
                     .font(.system(size: 16))
                     .foregroundStyle(fg)
                     .fixedSize(horizontal: false, vertical: true)
+                    .frame(minWidth: text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 8 : 0, alignment: .leading)
                     .layoutPriority(1)
                 starBadge
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
+        .padding(.horizontal, quotedMessage == nil ? 14 : 9)
+        .padding(.vertical, quotedMessage == nil ? 8 : 9)
         .background(bubbleBackground)
         .overlay(alignment: message.isMine ? .bottomLeading : .bottomTrailing) {
             reactionBadge
@@ -178,26 +191,58 @@ struct MessageBubble: View {
 
     @ViewBuilder
     private func replyQuote(_ q: ChatMessage) -> some View {
-        let accent = message.isMine ? Color.white.opacity(0.85) : Theme.brand
-        let nameColor = message.isMine ? Color.white.opacity(0.92) : Theme.brand
-        let textColor = message.isMine ? Color.white.opacity(0.78) : Color.secondary
+        let mine = message.isMine
+        let cardFill: Color = mine ? Color.white.opacity(0.18) : Color(.tertiarySystemFill)
+        let nameColor: Color = mine ? Color.white.opacity(0.95) : Color.primary
+        let metaColor: Color = mine ? Color.white.opacity(0.68) : Color.secondary
+        let bodyColor: Color = mine ? Color.white.opacity(0.92) : Color.primary.opacity(0.88)
         let sender = q.sender?.displayName ?? (q.isMine ? "我" : "对方")
-        VStack(alignment: .leading, spacing: 2) {
-            Text(sender)
-                .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(nameColor)
-            Text(app.displayText(for: q))
-                .font(.system(size: 12.5))
-                .foregroundStyle(textColor)
+        let timeText = TimeFmt.chat(q.time)
+        let quoteText: String = {
+            if let card = q.card { return card.headline }
+            return app.displayText(for: q)
+        }()
+        // 外层气泡圆角 18，引用卡片四周内缩 9，内层圆角 9 与外层同心
+        let quoteRadius = max(6, Theme.bubbleCornerRadius - 9)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 4) {
+                Text(sender)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(nameColor)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                if !timeText.isEmpty {
+                    Text(timeText)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(metaColor)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+                Spacer(minLength: 4)
+                Image(systemName: "arrow.up.to.line")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(metaColor)
+            }
+            Text(quoteText)
+                .font(.system(size: 14.5))
+                .foregroundStyle(bodyColor)
                 .lineLimit(2)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.leading, 8)
-        .padding(.vertical, 1)
-        .overlay(alignment: .leading) {
-            RoundedRectangle(cornerRadius: 1.5)
-                .fill(accent)
-                .frame(width: 3)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(
+            RoundedRectangle(cornerRadius: quoteRadius, style: .continuous)
+                .fill(cardFill)
+        )
+        .contentShape(RoundedRectangle(cornerRadius: quoteRadius, style: .continuous))
+        .onTapGesture {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            onTapQuote?(q)
         }
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("轻点跳转到原消息")
     }
 
     @ViewBuilder
@@ -281,6 +326,89 @@ struct MessageBubble: View {
                 }
             }
         }
+    }
+
+    private func cardBubble(_ card: QQCard) -> some View {
+        let fg = message.isMine ? Color.white : Color.primary
+        let sub = message.isMine ? Color.white.opacity(0.76) : Color.secondary
+        let divider = message.isMine ? Color.white.opacity(0.18) : Color.primary.opacity(0.08)
+        let jump = card.jumpURL
+        return Button {
+            if let url = jump { openExternal(url.absoluteString) }
+        } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                if let q = quotedMessage {
+                    replyQuote(q)
+                }
+                HStack(alignment: .top, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        if !card.title.isEmpty {
+                            Text(card.title)
+                                .font(.system(size: 15.5, weight: .semibold))
+                                .foregroundStyle(fg)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        if !card.desc.isEmpty {
+                            Text(card.desc)
+                                .font(.system(size: 13))
+                                .foregroundStyle(sub)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    if card.previewURL != nil {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(Color.primary.opacity(0.08))
+                            if let uiImage = cardImageLoader.image {
+                                Image(uiImage: uiImage)
+                                    .resizable()
+                                    .scaledToFill()
+                            } else if cardImageLoader.isLoading {
+                                ProgressView().controlSize(.small)
+                            } else {
+                                Image(systemName: "photo")
+                                    .font(.system(size: 16))
+                                    .foregroundStyle(sub)
+                            }
+                        }
+                        .frame(width: 64, height: 64)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    }
+                }
+                Rectangle()
+                    .fill(divider)
+                    .frame(height: 0.5)
+                HStack(spacing: 5) {
+                    Image(systemName: "link")
+                        .font(.system(size: 10.5, weight: .semibold))
+                    Text(card.tag.isEmpty ? "卡片消息" : card.tag)
+                        .font(.system(size: 11.5))
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    if jump != nil {
+                        Text("查看")
+                            .font(.system(size: 11.5, weight: .medium))
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 9.5, weight: .semibold))
+                    }
+                }
+                .foregroundStyle(sub)
+            }
+            .padding(.horizontal, quotedMessage == nil ? 12 : 9)
+            .padding(.vertical, quotedMessage == nil ? 10 : 9)
+            .frame(minWidth: 210, maxWidth: 288, alignment: .leading)
+            .background(bubbleBackground)
+            .overlay(alignment: message.isMine ? .bottomLeading : .bottomTrailing) {
+                reactionBadge
+            }
+        }
+        .buttonStyle(.plain)
+        .qlTapOnly()
+        .frame(maxWidth: 288, alignment: message.isMine ? .trailing : .leading)
     }
 
     private func fileBubble(_ seg: MessageSegment) -> some View {

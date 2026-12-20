@@ -428,14 +428,214 @@ struct ChatMessage: Codable, Hashable, Identifiable {
         return false
     }
     var displayText: String {
-        let t = (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return t.isEmpty ? "[消息]" : t
+        let raw = text ?? ""
+        // 旧服务端会把纯空格文本误标成 [非文本消息]，这里从原始 text 段恢复
+        if raw == "[非文本消息]",
+           let segText = segments?.first(where: { $0.type == "text" })?.data.values["text"] {
+            return segText
+        }
+        if !raw.isEmpty {
+            if raw.contains(where: { !$0.isWhitespace }) {
+                return raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            // 纯空格也是普通文本消息，保留原样，不再回退成 “[消息]”
+            return raw
+        }
+        if let segText = segments?.first(where: { $0.type == "text" })?.data.values["text"], !segText.isEmpty {
+            return segText
+        }
+        return "[消息]"
     }
     var imageSegment: MessageSegment? {
         segments?.first(where: { $0.type == "image" })
     }
     var fileSegment: MessageSegment? {
         segments?.first(where: { $0.type == "file" })
+    }
+    var card: QQCard? { QQCard.parse(from: self) }
+}
+
+// MARK: - QQ 卡片消息（json / xml）
+
+struct QQCard: Hashable {
+    let title: String
+    let desc: String
+    let tag: String
+    let previewURL: URL?
+    let jumpURL: URL?
+
+    var headline: String {
+        if !title.isEmpty { return title }
+        if !desc.isEmpty { return desc }
+        return tag.isEmpty ? "卡片消息" : tag
+    }
+
+    static func parse(from message: ChatMessage) -> QQCard? {
+        if let seg = message.segments?.first(where: { $0.type == "json" || $0.type == "xml" }) {
+            let payload = seg.data.values["data"] ?? seg.data.values["content"] ?? seg.data.values["url"] ?? ""
+            if seg.type == "json" {
+                if let card = parseJSON(payload) { return card }
+            } else if let card = parseXML(payload) {
+                return card
+            }
+        }
+        if let raw = message.rawMessage, !raw.isEmpty {
+            if raw.contains("[CQ:json") || raw.contains("[CQ:xml"),
+               let card = parseCQCard(raw) { return card }
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.hasPrefix("{"), let card = parseJSON(trimmed) { return card }
+            if trimmed.contains("<msg"), let card = parseXML(trimmed) { return card }
+        }
+        if let raw = message.text {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.hasPrefix("{"), let card = parseJSON(trimmed) { return card }
+            if trimmed.contains("<msg"), let card = parseXML(trimmed) { return card }
+        }
+        return nil
+    }
+
+    // MARK: - JSON 卡片
+
+    private static func parseJSON(_ raw: String) -> QQCard? {
+        let cleaned = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty, let data = cleaned.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) else { return nil }
+        if let str = obj as? String { return parseJSON(str) }
+        guard let root = obj as? [String: Any] else { return nil }
+        guard root["meta"] != nil || root["prompt"] != nil || root["app"] != nil else { return nil }
+
+        var meta: [String: Any] = [:]
+        var metaKey = ""
+        if let metaRoot = root["meta"] as? [String: Any] {
+            for key in metaRoot.keys.sorted() {
+                guard let dict = metaRoot[key] as? [String: Any] else { continue }
+                meta = dict
+                metaKey = key
+                if dict["title"] == nil, dict["desc"] == nil,
+                   let inner = dict.values.compactMap({ $0 as? [String: Any] }).first {
+                    meta = inner
+                }
+                break
+            }
+        }
+
+        var title = stringValue(meta, ["title"])
+        var desc = stringValue(meta, ["desc", "summary", "description"])
+        var tag = stringValue(meta, ["tag", "source", "appName", "app_name"])
+        let preview = stringValue(meta, ["preview", "cover", "picUrl", "pic", "image"])
+        let jump = stringValue(meta, ["jumpUrl", "qqdocurl", "jump_url", "url", "musicUrl"])
+        let app = (root["app"] as? String)?.lowercased() ?? ""
+        let view = (root["view"] as? String)?.lowercased() ?? ""
+        let isMini = metaKey.hasPrefix("detail") || app.contains("miniapp") || view.contains("miniapp")
+
+        if isMini, !title.isEmpty, !desc.isEmpty {
+            // 小程序卡片：title 是应用名（例如“哔哩哔哩”），desc 才是正文标题
+            if tag.isEmpty { tag = title }
+            title = desc
+            desc = ""
+        } else if title.isEmpty, desc.isEmpty {
+            let prompt = stripPromptPrefix(stringValue(root, ["prompt"]))
+            if !prompt.isEmpty { title = prompt }
+        }
+        if title.isEmpty, !desc.isEmpty {
+            title = desc
+            desc = ""
+        }
+        guard !title.isEmpty || !desc.isEmpty else { return nil }
+        return QQCard(title: title, desc: desc, tag: tag,
+                      previewURL: normalizedURL(preview), jumpURL: normalizedURL(jump))
+    }
+
+    // MARK: - XML 卡片（structmsg）
+
+    private static func parseXML(_ raw: String) -> QQCard? {
+        let decoded = decodeEntities(raw)
+        guard decoded.contains("<msg") || decoded.contains("<item") else { return nil }
+        let titleRaw = firstMatch("<title[^>]*>(.*?)</title>", in: decoded) ?? ""
+        let summaryRaw = firstMatch("<summary[^>]*>(.*?)</summary>", in: decoded) ?? ""
+        let title = cleanXMLText(titleRaw)
+        let desc = cleanXMLText(summaryRaw)
+        let source = decodeEntities(firstMatch("<source[^>]*name=\"([^\"]*)\"", in: decoded) ?? "")
+        let cover = firstMatch("<picture[^>]*cover=\"([^\"]*)\"", in: decoded) ?? ""
+        let url = firstMatch("<msg[^>]*url=\"([^\"]*)\"", in: decoded) ?? ""
+        let brief = decodeEntities(firstMatch("<msg[^>]*brief=\"([^\"]*)\"", in: decoded) ?? "")
+        let action = firstMatch("<msg[^>]*actionData=\"([^\"]*)\"", in: decoded) ?? ""
+        let jump = !url.isEmpty ? url : action
+        if title.isEmpty && desc.isEmpty && brief.isEmpty && cover.isEmpty { return nil }
+        let finalTitle = title.isEmpty ? stripPromptPrefix(brief) : title
+        return QQCard(title: finalTitle, desc: desc, tag: source,
+                      previewURL: normalizedURL(cover), jumpURL: normalizedURL(jump))
+    }
+
+    // MARK: - 兜底：原始 CQ 码
+
+    private static func parseCQCard(_ raw: String) -> QQCard? {
+        guard let re = try? NSRegularExpression(pattern: "\\[CQ:(json|xml),([^\\]]*)\\]", options: [.caseInsensitive]) else { return nil }
+        let ns = raw as NSString
+        guard let m = re.firstMatch(in: raw, options: [], range: NSRange(location: 0, length: ns.length)),
+              m.numberOfRanges >= 3 else { return nil }
+        let type = ns.substring(with: m.range(at: 1)).lowercased()
+        let body = ns.substring(with: m.range(at: 2))
+        guard let r = body.range(of: "data=") else { return nil }
+        let payload = decodeEntities(String(body[r.upperBound...]))
+        return type == "json" ? parseJSON(payload) : parseXML(payload)
+    }
+
+    // MARK: - 工具
+
+    private static func stringValue(_ dict: [String: Any], _ keys: [String]) -> String {
+        for key in keys {
+            if let s = dict[key] as? String {
+                let v = decodeEntities(s).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !v.isEmpty { return v }
+            }
+        }
+        return ""
+    }
+
+    private static func stripPromptPrefix(_ raw: String) -> String {
+        let t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard t.hasPrefix("[") else { return t }
+        if let close = t.firstIndex(of: "]") {
+            return String(t[t.index(after: close)...]).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return t
+    }
+
+    private static func cleanXMLText(_ raw: String) -> String {
+        var s = raw
+        s = s.replacingOccurrences(of: "<![CDATA[", with: "")
+        s = s.replacingOccurrences(of: "]]>", with: "")
+        s = s.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+        return decodeEntities(s).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func decodeEntities(_ raw: String) -> String {
+        var s = raw
+        let pairs = [("&#44;", ","), ("&#91;", "["), ("&#93;", "]"), ("&#95;", "_"),
+                     ("&#39;", "'"), ("&#039;", "'"), ("&quot;", "\""),
+                     ("&lt;", "<"), ("&gt;", ">"), ("&amp;", "&")]
+        for _ in 0..<2 {
+            for (k, v) in pairs { s = s.replacingOccurrences(of: k, with: v) }
+        }
+        return s
+    }
+
+    private static func normalizedURL(_ raw: String) -> URL? {
+        var s = decodeEntities(raw).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !s.isEmpty else { return nil }
+        if s.hasPrefix("//") { s = "https:" + s }
+        if s.hasPrefix("http://") { s = "https://" + String(s.dropFirst(7)) }
+        else if !s.contains("://") { s = "https://" + s }
+        return URL(string: s)
+    }
+
+    private static func firstMatch(_ pattern: String, in text: String) -> String? {
+        guard let re = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive, .dotMatchesLineSeparators]) else { return nil }
+        let ns = text as NSString
+        guard let m = re.firstMatch(in: text, options: [], range: NSRange(location: 0, length: ns.length)),
+              m.numberOfRanges > 1 else { return nil }
+        return ns.substring(with: m.range(at: 1))
     }
 }
 

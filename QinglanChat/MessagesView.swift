@@ -76,7 +76,7 @@ struct MessagesView: View {
             } label: {
                 Image(systemName: "plus")
                     .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(Theme.brand)
+                    .foregroundStyle(Color.primary)
                     .frame(width: 42, height: 42)
                     .contentShape(Circle())
                     .qlGlass(in: Circle())

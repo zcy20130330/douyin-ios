@@ -540,12 +540,13 @@ struct ConversationInfoSheet: View {
     ]
 }
 
-/// 好友管理页：资料缓存优先展示，昵称/备注点击可修改并自动保存
+/// 好友信息页：资料缓存优先展示，昵称/备注点击可修改并自动保存
 struct FriendInfoSheet: View {
     let target: ChatTarget
     @EnvironmentObject private var app: AppState
     @State private var profile: FriendProfile?
     @State private var showRemarkEditor = false
+    @State private var showSendPicker = false
     @State private var copyTip: String?
     @State private var copyToken = UUID()
 
@@ -582,6 +583,11 @@ struct FriendInfoSheet: View {
     }
     private var shouldShowRemarkRow: Bool {
         !remarkText.isEmpty && remarkText != nicknameText
+    }
+    private var sendContactCard: QQContactCard? {
+        guard let uid = friendIdValue else { return nil }
+        return QQContactCard(kind: .qq, id: uid, name: headerName,
+                             avatar: target.avatar ?? friendItem?.avatar)
     }
 
     var body: some View {
@@ -659,9 +665,17 @@ struct FriendInfoSheet: View {
                 profileSection
             }
             .listStyle(.insetGrouped)
-            .navigationTitle("好友管理")
+            .navigationTitle("好友信息")
             .navigationBarTitleDisplayMode(.inline)
             .sheetCloseButton()
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("发送") { showSendPicker = true }
+                        .font(.system(size: 15, weight: .semibold))
+                        .disabled(sendContactCard == nil)
+                        .accessibilityLabel("发送个人名片")
+                }
+            }
             .task(id: friendIdValue) {
                 guard let uid = friendIdValue else { return }
                 if let cached = app.cachedFriendProfile(uid) { profile = cached }
@@ -673,6 +687,13 @@ struct FriendInfoSheet: View {
             .sheet(isPresented: $showRemarkEditor) {
                 if let uid = friendIdValue {
                     FriendRemarkEditorSheet(userId: uid, initialRemark: remarkText, nickname: nicknameText)
+                        .environmentObject(app)
+                        .sheetDismissScope()
+                }
+            }
+            .sheet(isPresented: $showSendPicker) {
+                if let card = sendContactCard {
+                    SendToConversationSheet(card: card)
                         .environmentObject(app)
                         .sheetDismissScope()
                 }
@@ -1105,6 +1126,7 @@ struct GroupChatInfoView: View {
     @State private var members: [MemberItem] = []
     @State private var loadingMembers = false
     @State private var memberError: String?
+    @State private var showSendPicker = false
     @State private var showInvite = false
     @State private var showRemoveSheet = false
     @State private var showGroupFiles = false
@@ -1130,6 +1152,10 @@ struct GroupChatInfoView: View {
         return n.isEmpty ? target.title : n
     }
     private var groupAvatar: String? { groupItem?.avatar ?? target.avatar }
+    private var sendContactCard: QQContactCard? {
+        guard let gid = groupId else { return nil }
+        return QQContactCard(kind: .group, id: gid, name: groupItem?.displayName ?? groupName, avatar: groupAvatar)
+    }
     private var myId: Int64? { app.me?.userId }
     private var myMember: MemberItem? {
         guard let uid = myId else { return nil }
@@ -1337,6 +1363,14 @@ struct GroupChatInfoView: View {
             .navigationTitle("聊天信息")
             .navigationBarTitleDisplayMode(.inline)
             .sheetCloseButton()
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("发送") { showSendPicker = true }
+                        .font(.system(size: 15, weight: .semibold))
+                        .disabled(sendContactCard == nil)
+                        .accessibilityLabel("发送群名片")
+                }
+            }
             .task {
                 await loadMembers()
                 await loadNotices()
@@ -1344,6 +1378,13 @@ struct GroupChatInfoView: View {
             .onDisappear {
                 if let gid = groupId, !members.isEmpty {
                     app.storeGroupMembers(gid, members)
+                }
+            }
+            .sheet(isPresented: $showSendPicker) {
+                if let card = sendContactCard {
+                    SendToConversationSheet(card: card)
+                        .environmentObject(app)
+                        .sheetDismissScope()
                 }
             }
             .sheet(isPresented: $showInvite) {
@@ -3458,6 +3499,187 @@ struct GroupEssenceSheet: View {
                 errorText = "移出精华失败：\(error.localizedDescription)"
             }
             busyId = nil
+        }
+    }
+}
+
+// MARK: - 发送个人名片 / 群名片：选择会话
+
+private struct SendPickerAlertInfo: Identifiable {
+    let id = UUID()
+    let title: String
+    let message: String
+    let dismissOnConfirm: Bool
+}
+
+struct SendToConversationSheet: View {
+    let card: QQContactCard
+    @EnvironmentObject private var app: AppState
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+    @State private var sendingKey: ConversationKey?
+    @State private var alertInfo: SendPickerAlertInfo?
+
+    private var filteredGroups: [GroupItem] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return app.groups }
+        return app.groups.filter {
+            $0.displayName.lowercased().contains(q) || String($0.groupId).contains(q)
+        }
+    }
+
+    private var filteredFriends: [FriendItem] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return app.friends }
+        return app.friends.filter { f in
+            f.displayName.lowercased().contains(q)
+                || (f.nickname ?? "").lowercased().contains(q)
+                || (f.remark ?? "").lowercased().contains(q)
+                || String(f.userId).contains(q)
+        }
+    }
+
+    private var cardTitle: String {
+        app.contactName(for: card)
+    }
+
+    private var cardAvatar: String? {
+        app.contactAvatar(for: card)
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    HStack(spacing: 12) {
+                        AvatarView(urlString: cardAvatar, size: 42)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(cardTitle)
+                                .font(.system(size: 16, weight: .semibold))
+                                .lineLimit(1)
+                            Text("\(card.kindLabel) · \(card.subtitle)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+                }
+
+                if !filteredGroups.isEmpty {
+                    Section("群聊") {
+                        ForEach(filteredGroups) { group in
+                            conversationRow(
+                                title: group.displayName,
+                                subtitle: "群聊 · 群号 \(group.groupId)",
+                                avatar: group.avatar,
+                                key: .group(group.groupId)
+                            )
+                        }
+                    }
+                }
+
+                if !filteredFriends.isEmpty {
+                    Section("好友") {
+                        ForEach(filteredFriends) { friend in
+                            let nick = (friend.nickname ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                            let sub = (!nick.isEmpty && nick != friend.displayName)
+                                ? "QQ \(friend.userId) · \(nick)"
+                                : "QQ \(friend.userId)"
+                            conversationRow(
+                                title: friend.displayName,
+                                subtitle: sub,
+                                avatar: friend.avatar,
+                                key: .friend(friend.userId)
+                            )
+                        }
+                    }
+                }
+
+                if filteredGroups.isEmpty && filteredFriends.isEmpty {
+                    ContentUnavailableView(
+                        "没有匹配的会话",
+                        systemImage: "magnifyingglass",
+                        description: Text(query.isEmpty ? "暂无可发送的群聊或好友" : "换个关键词试试")
+                    )
+                    .listRowBackground(Color.clear)
+                }
+            }
+            .listStyle(.insetGrouped)
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索群聊或好友")
+            .navigationTitle("发送到")
+            .navigationBarTitleDisplayMode(.inline)
+            .sheetCloseButton()
+            .interactiveDismissDisabled(sendingKey != nil)
+            .alert(alertInfo?.title ?? "", isPresented: Binding(
+                get: { alertInfo != nil },
+                set: { if !$0 { alertInfo = nil } }
+            )) {
+                Button("好") {
+                    let shouldDismiss = alertInfo?.dismissOnConfirm ?? false
+                    alertInfo = nil
+                    if shouldDismiss { dismiss() }
+                }
+            } message: {
+                Text(alertInfo?.message ?? "")
+            }
+        }
+    }
+
+    private func conversationRow(title: String, subtitle: String, avatar: String?,
+                                 key: ConversationKey) -> some View {
+        Button {
+            send(to: key, title: title)
+        } label: {
+            HStack(spacing: 12) {
+                AvatarView(urlString: avatar, size: 42)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                if sendingKey == key {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Color(.tertiaryLabel))
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(sendingKey != nil)
+        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+    }
+
+    private func send(to key: ConversationKey, title: String) {
+        guard sendingKey == nil else { return }
+        sendingKey = key
+        Task { @MainActor in
+            do {
+                try await app.sendContactCard(card, to: key)
+                sendingKey = nil
+                alertInfo = SendPickerAlertInfo(
+                    title: "已发送",
+                    message: "已将\(card.kindLabel)发送给「\(title)」",
+                    dismissOnConfirm: true
+                )
+            } catch {
+                sendingKey = nil
+                alertInfo = SendPickerAlertInfo(
+                    title: "发送失败",
+                    message: error.localizedDescription,
+                    dismissOnConfirm: false
+                )
+            }
         }
     }
 }

@@ -29,6 +29,7 @@ struct MessageBubble: View {
     var runPosition: BubbleRunPosition = .single
     /// 群聊连续消息的头像被吸顶浮层接管时，隐藏首条消息里的原头像
     var hideAvatar: Bool = false
+    var onTapContact: ((QQContactCard) -> Void)? = nil
     var onTapQuote: ((ChatMessage) -> Void)? = nil
     let onLongPress: (ChatMessage) -> Void
     @EnvironmentObject var app: AppState
@@ -153,7 +154,9 @@ struct MessageBubble: View {
 
     @ViewBuilder
     private var bubbleContent: some View {
-        if let card = message.card {
+        if let contact = message.contactCard {
+            contactBubble(contact)
+        } else if let card = message.card {
             cardBubble(card)
         } else if let url = primaryImageURL {
             imageBubble(url: url, fallback: message.displayText)
@@ -199,6 +202,9 @@ struct MessageBubble: View {
         let sender = q.sender?.displayName ?? (q.isMine ? "我" : "对方")
         let timeText = TimeFmt.chat(q.time)
         let quoteText: String = {
+            if let contact = q.contactCard {
+                return app.contactName(for: contact, contextGroupId: message.groupId)
+            }
             if let card = q.card { return card.headline }
             return app.displayText(for: q)
         }()
@@ -326,6 +332,62 @@ struct MessageBubble: View {
                 }
             }
         }
+    }
+
+    private func contactBubble(_ card: QQContactCard) -> some View {
+        let mine = message.isMine
+        let fg = mine ? Color.white : Color.primary
+        let sub = mine ? Color.white.opacity(0.76) : Color.secondary
+        let divider = mine ? Color.white.opacity(0.18) : Color.primary.opacity(0.08)
+        let name = app.contactName(for: card, contextGroupId: message.groupId)
+        let avatar = app.contactAvatar(for: card)
+        let icon = card.kind == .group ? "person.3.fill" : "person.crop.circle.fill"
+        return Button {
+            onTapContact?(card)
+        } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                if let q = quotedMessage {
+                    replyQuote(q)
+                }
+                HStack(spacing: 10) {
+                    AvatarView(urlString: avatar, size: 46)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(name)
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(fg)
+                            .lineLimit(1)
+                        Text(card.subtitle)
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(sub)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                }
+                Rectangle()
+                    .fill(divider)
+                    .frame(height: 0.5)
+                HStack(spacing: 5) {
+                    Image(systemName: icon)
+                        .font(.system(size: 11, weight: .semibold))
+                    Text(card.kindLabel)
+                        .font(.system(size: 11.5))
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9.5, weight: .semibold))
+                }
+                .foregroundStyle(sub)
+            }
+            .padding(.horizontal, quotedMessage == nil ? 12 : 9)
+            .padding(.vertical, quotedMessage == nil ? 10 : 9)
+            .frame(minWidth: 205, maxWidth: 288, alignment: .leading)
+            .background(bubbleBackground)
+            .overlay(alignment: mine ? .bottomLeading : .bottomTrailing) {
+                reactionBadge
+            }
+        }
+        .buttonStyle(.plain)
+        .qlTapOnly()
+        .frame(maxWidth: 288, alignment: mine ? .trailing : .leading)
     }
 
     private func cardBubble(_ card: QQCard) -> some View {

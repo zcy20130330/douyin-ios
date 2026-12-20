@@ -1006,6 +1006,51 @@ final class AppState: ObservableObject {
         return nil
     }
 
+    /// 推荐名片解析显示名：优先名片自带名称，其次好友备注/昵称、群昵称、QQ 昵称
+    func contactName(for card: QQContactCard, contextGroupId: Int64? = nil) -> String {
+        if let n = card.name?.trimmingCharacters(in: .whitespacesAndNewlines), !n.isEmpty {
+            return n
+        }
+        if card.kind == .group {
+            if let g = groups.first(where: { $0.groupId == card.id }) { return g.displayName }
+            return "群聊"
+        }
+        if let f = friends.first(where: { $0.userId == card.id }), f.displayName != "QQ \(card.id)" {
+            return f.displayName
+        }
+        if let n = groupDisplayName(card.id, groupId: contextGroupId) { return n }
+        if let sid = selfUserId, card.id == sid,
+           let n = me?.nickname?.trimmingCharacters(in: .whitespacesAndNewlines), !n.isEmpty {
+            return n
+        }
+        return "QQ 用户"
+    }
+
+    /// 推荐名片头像：优先名片自带头像，其次本地好友/群/自己头像，最后 QQ 头像兜底
+    func contactAvatar(for card: QQContactCard) -> String? {
+        if let a = card.avatar?.trimmingCharacters(in: .whitespacesAndNewlines), !a.isEmpty { return a }
+        if card.kind == .group {
+            if let g = groups.first(where: { $0.groupId == card.id }),
+               let a = g.avatar?.trimmingCharacters(in: .whitespacesAndNewlines), !a.isEmpty {
+                return a
+            }
+            return "https://p.qlogo.cn/gh/\(card.id)/\(card.id)/100"
+        }
+        if let f = friends.first(where: { $0.userId == card.id }),
+           let a = f.avatar?.trimmingCharacters(in: .whitespacesAndNewlines), !a.isEmpty {
+            return a
+        }
+        if let p = friendProfiles[String(card.id)],
+           let a = p.avatar?.trimmingCharacters(in: .whitespacesAndNewlines), !a.isEmpty {
+            return a
+        }
+        if let sid = selfUserId, card.id == sid,
+           let a = me?.avatar?.trimmingCharacters(in: .whitespacesAndNewlines), !a.isEmpty {
+            return a
+        }
+        return "https://q1.qlogo.cn/g?b=qq&nk=\(card.id)&s=100"
+    }
+
     /// 群聊文本展示：把 @QQ号 以及群事件中的 “QQ 123456” 替换为群昵称/QQ 昵称
     func displayText(for message: ChatMessage) -> String {
         let raw = message.displayText
@@ -1106,6 +1151,11 @@ final class AppState: ObservableObject {
         try await sendSegments(segs, to: key)
     }
 
+    /// 发送个人名片 / 群名片（OneBot contact 消息段，由 OneBot 侧转换成 QQ 推荐联系人卡片）
+    func sendContactCard(_ card: QQContactCard, to key: ConversationKey) async throws {
+        try await sendSegments([card.segment], to: key)
+    }
+
     func sendImage(data: Data, filename: String, mime: String, to key: ConversationKey) async throws {
         let up = try await api.uploadMedia(data: data, filename: filename, mime: mime)
         let segType = up.segment.type.isEmpty ? (up.kind ?? "image") : up.segment.type
@@ -1156,6 +1206,8 @@ final class AppState: ObservableObject {
             case "text": return seg.data.values["text"]
             case "image": return "[图片]"
             case "file": return seg.data.values["name"].map { "[文件] \($0)" } ?? "[文件]"
+            case "contact":
+                return seg.data.values["type"]?.lowercased() == "group" ? "[群名片]" : "[个人名片]"
             default: return nil
             }
         }
@@ -1712,6 +1764,9 @@ final class AppState: ObservableObject {
                 MessageSegment(type: "json", data: SegmentData(values: [
                     "data": "{\"app\":\"com.tencent.tuwen.lua\",\"meta\":{\"news\":{\"title\":\"我能用脚打游戏！\",\"desc\":\"UP主：阿叶睡不醒QAQ-房间号：1893011217\",\"tag\":\"哔哩哔哩\",\"preview\":\"\(demoImageURL)\",\"jumpUrl\":\"https://b23.tv/pxgFjRE\"}},\"prompt\":\"[分享]我能用脚打游戏！\",\"view\":\"news\"}"
                 ]))
+            ]),
+            gm(1075, 473204883, "阿哲", "[个人名片]", 10, segments: [
+                MessageSegment(type: "contact", data: SegmentData(values: ["type": "qq", "id": "193415929"]))
             ])
         ]
         // 仅用于「连续消息吸顶头像」预览：在星野的连续发言中插入多条消息，便于截图确认吸顶位置

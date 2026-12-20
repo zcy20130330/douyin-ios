@@ -20,6 +20,7 @@ struct ChatView: View {
     @State private var showFileImporter = false
     @State private var errorText: String?
     @State private var showInfo = false
+    @State private var contactSheetTarget: ChatTarget?
     @State private var actionMessage: ChatMessage?
     @State private var replyTarget: ChatMessage?
     @State private var shareItem: ShareItem?
@@ -184,6 +185,16 @@ struct ChatView: View {
                                     }
                                     MessageBubble(message: msg, isGroup: target.isGroup, conversationKey: target.key,
                                                   runPosition: pos, hideAvatar: sticky?.firstId == msg.id,
+                                                  onTapContact: { card in
+                                                      let name = app.contactName(for: card, contextGroupId: groupIdValue)
+                                                      let avatar = app.contactAvatar(for: card)
+                                                      contactSheetTarget = ChatTarget(
+                                                          key: card.kind == .group ? .group(card.id) : .friend(card.id),
+                                                          title: name,
+                                                          avatar: avatar,
+                                                          isGroup: card.kind == .group
+                                                      )
+                                                  },
                                                   onTapQuote: { quoted in
                                                       withAnimation(.easeOut(duration: 0.2)) {
                                                           proxy.scrollTo(quoted.id, anchor: .center)
@@ -376,6 +387,20 @@ struct ChatView: View {
         .sheet(isPresented: $showInfo) {
             ConversationInfoSheet(target: target)
                 .sheetDismissScope()
+        }
+        .sheet(isPresented: Binding(
+            get: { contactSheetTarget != nil },
+            set: { if !$0 { contactSheetTarget = nil } }
+        )) {
+            if let t = contactSheetTarget {
+                if t.isGroup {
+                    ConversationInfoSheet(target: t)
+                        .sheetDismissScope()
+                } else {
+                    FriendInfoSheet(target: t)
+                        .sheetDismissScope()
+                }
+            }
         }
         .sheet(item: $shareItem) { item in
             ShareSheetView(text: item.text)

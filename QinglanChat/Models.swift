@@ -444,6 +444,9 @@ struct ChatMessage: Codable, Hashable, Identifiable {
         if let segText = segments?.first(where: { $0.type == "text" })?.data.values["text"], !segText.isEmpty {
             return segText
         }
+        if let seg = segments?.first(where: { $0.type == "contact" }) {
+            return (seg.data.values["type"]?.lowercased() == "group") ? "[群名片]" : "[个人名片]"
+        }
         return "[消息]"
     }
     var imageSegment: MessageSegment? {
@@ -453,6 +456,7 @@ struct ChatMessage: Codable, Hashable, Identifiable {
         segments?.first(where: { $0.type == "file" })
     }
     var card: QQCard? { QQCard.parse(from: self) }
+    var contactCard: QQContactCard? { QQContactCard.parse(from: self) }
 }
 
 // MARK: - QQ 卡片消息（json / xml）
@@ -628,6 +632,213 @@ struct QQCard: Hashable {
         if s.hasPrefix("http://") { s = "https://" + String(s.dropFirst(7)) }
         else if !s.contains("://") { s = "https://" + s }
         return URL(string: s)
+    }
+
+    private static func firstMatch(_ pattern: String, in text: String) -> String? {
+        guard let re = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive, .dotMatchesLineSeparators]) else { return nil }
+        let ns = text as NSString
+        guard let m = re.firstMatch(in: text, options: [], range: NSRange(location: 0, length: ns.length)),
+              m.numberOfRanges > 1 else { return nil }
+        return ns.substring(with: m.range(at: 1))
+    }
+}
+
+// MARK: - QQ 个人名片 / 群名片
+
+enum QQContactKind: String, Hashable {
+    case qq
+    case group
+
+    var label: String { self == .group ? "群名片" : "个人名片" }
+    var segmentType: String { rawValue }
+}
+
+struct QQContactCard: Hashable {
+    let kind: QQContactKind
+    let id: Int64
+    let name: String?
+    let avatar: String?
+
+    var kindLabel: String { kind.label }
+    var subtitle: String { kind == .group ? "群号 \(id)" : "QQ \(id)" }
+    var segment: MessageSegment {
+        MessageSegment(type: "contact", data: SegmentData(values: [
+            "type": kind.segmentType,
+            "id": String(id)
+        ]))
+    }
+
+    static func parse(from message: ChatMessage) -> QQContactCard? {
+        if let seg = message.segments?.first(where: { $0.type == "contact" }) {
+            let rawType = (seg.data.values["type"] ?? "qq").lowercased()
+            let kind: QQContactKind = rawType.contains("group") ? .group : .qq
+            let rawId = seg.data.values["id"] ?? seg.data.values["qq"] ?? seg.data.values["group_id"]
+                ?? seg.data.values["uin"] ?? seg.data.values["user_id"] ?? ""
+            if let id = parseID(rawId), id > 0 {
+                let name = clean(seg.data.values["name"] ?? seg.data.values["nickname"] ?? seg.data.values["title"])
+                let avatar = clean(seg.data.values["avatar"] ?? seg.data.values["url"])
+                return QQContactCard(kind: kind, id: id, name: name, avatar: avatar)
+            }
+        }
+        if let seg = message.segments?.first(where: { $0.type == "json" }) {
+            let payload = seg.data.values["data"] ?? seg.data.values["content"] ?? ""
+            if let card = parseJSON(payload) { return card }
+        }
+        if let raw = message.rawMessage, !raw.isEmpty {
+            if raw.contains("[CQ:contact") { return parseCQContact(raw) }
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.hasPrefix("{"), let card = parseJSON(trimmed) { return card }
+            if trimmed.contains("<msg"), let card = parseXMLContact(trimmed) { return card }
+        }
+        if let raw = message.text {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.hasPrefix("{"), let card = parseJSON(trimmed) { return card }
+            if trimmed.contains("<msg"), let card = parseXMLContact(trimmed) { return card }
+        }
+        return nil
+    }
+
+    // MARK: - JSON（SnowLuma / com.tencent.contact.lua / 推荐联系人卡片）
+
+    private static func parseJSON(_ raw: String) -> QQContactCard? {
+        let cleaned = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty, let data = cleaned.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) else { return nil }
+        if let str = obj as? String { return parseJSON(str) }
+        guard let root = obj as? [String: Any] else { return nil }
+        let app = (root["app"] as? String)?.lowercased() ?? ""
+        let view = (root["view"] as? String)?.lowercased() ?? ""
+        let prompt = (root["prompt"] as? String) ?? ""
+        let descText = (root["desc"] as? String) ?? ""
+
+        var meta: [String: Any] = [:]
+        var metaKey = ""
+        if let metaRoot = root["meta"] as? [String: Any] {
+            if let c = metaRoot["contact"] as? [String: Any] {
+                meta = c; metaKey = "contact"
+            } else {
+                for key in metaRoot.keys.sorted() {
+                    guard let dict = metaRoot[key] as? [String: Any] else { continue }
+                    meta = dict; metaKey = key
+                    break
+                }
+            }
+        }
+        let contactLike = view.contains("contact") || app.contains("contact")
+            || metaKey.lowercased().contains("contact")
+            || prompt.contains("推荐联系人") || prompt.contains("推荐好友") || prompt.contains("推荐群")
+            || prompt.contains("个人名片") || prompt.contains("群名片") || descText.contains("推荐联系人")
+        guard contactLike else { return nil }
+
+        let typeRaw = stringValue(meta, ["type", "contactType", "kind"]).lowercased()
+        let nameRaw = stringValue(meta, ["nickname", "name", "title", "group_name", "groupName"])
+        let avatarRaw = stringValue(meta, ["avatar", "preview", "icon", "head", "picUrl"])
+        var idRaw = stringValue(meta, ["id", "contact", "uin", "qq", "user_id", "group_id", "groupCode", "group_code", "groupId"])
+
+        // 某些卡片把联系人信息塞在嵌套字典里
+        if idRaw.isEmpty, let nested = meta.values.compactMap({ $0 as? [String: Any] }).first {
+            idRaw = stringValue(nested, ["id", "contact", "uin", "qq", "user_id", "group_id"])
+        }
+        guard let id = parseID(idRaw), id > 0 else { return nil }
+
+        let kind: QQContactKind
+        if typeRaw.contains("group") || !stringValue(meta, ["group_id", "groupCode", "group_code", "groupId"]).isEmpty {
+            kind = .group
+        } else if !typeRaw.isEmpty || prompt.contains("好友") || prompt.contains("联系人") || app.contains("contact") || view.contains("contact") {
+            kind = .qq
+        } else {
+            kind = .qq
+        }
+        return QQContactCard(kind: kind, id: id,
+                             name: clean(nameRaw.isEmpty ? nil : nameRaw),
+                             avatar: clean(avatarRaw.isEmpty ? nil : avatarRaw))
+    }
+
+    // MARK: - XML 兜底
+
+    private static func parseXMLContact(_ raw: String) -> QQContactCard? {
+        let decoded = raw
+            .replacingOccurrences(of: "&#44;", with: ",")
+            .replacingOccurrences(of: "&#91;", with: "[")
+            .replacingOccurrences(of: "&#93;", with: "]")
+            .replacingOccurrences(of: "&amp;", with: "&")
+        let lower = decoded.lowercased()
+        let contactLike = lower.contains("推荐联系人") || lower.contains("个人名片") || lower.contains("群名片")
+            || lower.contains("contact.lua") || lower.contains("type="contact"") || lower.contains("qq号")
+            || lower.contains("群号")
+        guard contactLike, decoded.contains("<msg") else { return nil }
+        let title = cleanXMLText(firstMatch("<title[^>]*>(.*?)</title>", in: decoded) ?? "")
+        let summary = cleanXMLText(firstMatch("<summary[^>]*>(.*?)</summary>", in: decoded) ?? "")
+        let brief = cleanXMLText(firstMatch("brief=\"([^\"]*)\"", in: decoded) ?? "")
+        let idSource = summary + " " + brief + " " + decoded
+        guard let id = firstID(in: idSource) else { return nil }
+        let isGroup = summary.contains("群") || brief.contains("群") || lower.contains("group")
+        let cover = clean(firstMatch("<picture[^>]*cover=\"([^\"]*)\"", in: decoded) ?? "")
+        return QQContactCard(kind: isGroup ? .group : .qq, id: id,
+                             name: title.isEmpty ? nil : title,
+                             avatar: cover.isEmpty ? nil : cover)
+    }
+
+    // MARK: - 原始 CQ 码兜底
+
+    private static func parseCQContact(_ raw: String) -> QQContactCard? {
+        guard let re = try? NSRegularExpression(pattern: "\\[CQ:contact,([^\\]]*)\\]", options: [.caseInsensitive]) else { return nil }
+        let ns = raw as NSString
+        guard let m = re.firstMatch(in: raw, options: [], range: NSRange(location: 0, length: ns.length)),
+              m.numberOfRanges > 1 else { return nil }
+        let body = ns.substring(with: m.range(at: 1))
+        var params: [String: String] = [:]
+        for pair in body.components(separatedBy: ",") {
+            guard let eq = pair.firstIndex(of: "=") else { continue }
+            let k = String(pair[..<eq]).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let v = String(pair[pair.index(after: eq)...])
+            params[k] = v
+        }
+        guard let id = parseID(params["id"] ?? params["qq"] ?? params["group_id"] ?? "") else { return nil }
+        let kind: QQContactKind = (params["type"] ?? "").lowercased().contains("group") ? .group : .qq
+        return QQContactCard(kind: kind, id: id, name: nil, avatar: nil)
+    }
+
+    // MARK: - 工具
+
+    private static func parseID(_ raw: String) -> Int64? {
+        let t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let v = Int64(t) { return v }
+        return firstID(in: t)
+    }
+
+    private static func firstID(in text: String) -> Int64? {
+        guard let re = try? NSRegularExpression(pattern: "(?<![0-9])([0-9]{5,12})(?![0-9])") else { return nil }
+        let ns = text as NSString
+        guard let m = re.firstMatch(in: text, options: [], range: NSRange(location: 0, length: ns.length)),
+              m.numberOfRanges > 1 else { return nil }
+        return Int64(ns.substring(with: m.range(at: 1)))
+    }
+
+    private static func clean(_ raw: String?) -> String? {
+        guard let raw = raw else { return nil }
+        let v = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return v.isEmpty ? nil : v
+    }
+
+    private static func stringValue(_ dict: [String: Any], _ keys: [String]) -> String {
+        for key in keys {
+            if let s = dict[key] as? String {
+                let v = s.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !v.isEmpty { return v }
+            } else if let n = dict[key] as? NSNumber {
+                return n.stringValue
+            }
+        }
+        return ""
+    }
+
+    private static func cleanXMLText(_ raw: String) -> String {
+        var s = raw
+        s = s.replacingOccurrences(of: "<![CDATA[", with: "")
+        s = s.replacingOccurrences(of: "]]>", with: "")
+        s = s.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+        return s.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private static func firstMatch(_ pattern: String, in text: String) -> String? {

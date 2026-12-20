@@ -128,16 +128,6 @@ struct ChatView: View {
                                 .padding(.top, 60)
                             }
                         } else {
-                            if loadingOlder {
-                                HStack(spacing: 6) {
-                                    ProgressView()
-                                    Text("加载更早消息…")
-                                }
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .padding(.vertical, 6)
-                                .accessibilityLabel("正在加载更早消息")
-                            }
                             if messages.isEmpty {
                                 Text("还没有消息，打个招呼吧 👋")
                                     .font(.footnote)
@@ -206,7 +196,7 @@ struct ChatView: View {
                     await app.reloadConversation(target.key)
                 }
                 .onPreferenceChange(ChatScrollOffsetKey.self) { offset in
-                    handleScrollOffset(offset, proxy: proxy)
+                    handleScrollOffset(offset)
                 }
                 .onPreferenceChange(ChatRowFramePreferenceKey.self) { frames in
                     if frames != rowFrames { rowFrames = frames }
@@ -771,7 +761,7 @@ struct ChatView: View {
 
     // MARK: - 向上滑接近顶部时自动加载更早消息
 
-    private func handleScrollOffset(_ offset: CGFloat, proxy: ScrollViewProxy) {
+    private func handleScrollOffset(_ offset: CGFloat) {
         // 先离开顶部一段距离再“上膛”，避免刚进入页面或加载完成后立即连发请求
         if offset < -260 {
             olderArmed = true
@@ -780,20 +770,15 @@ struct ChatView: View {
               offset > -140, offset < 20,
               app.canLoadOlder(target.key) else { return }
         olderArmed = false
-        loadOlderAutomatically(proxy: proxy)
+        loadOlderAutomatically()
     }
 
-    private func loadOlderAutomatically(proxy: ScrollViewProxy) {
+    private func loadOlderAutomatically() {
         guard !loadingOlder, app.canLoadOlder(target.key) else { return }
-        let anchorId = messages.first?.id
         loadingOlder = true
         Task { @MainActor in
             await app.loadOlder(target.key)
             loadingOlder = false
-            guard let anchorId else { return }
-            // 插入更早消息后把原先的第一条固定在顶部，避免画面跳动
-            try? await Task.sleep(nanoseconds: 60_000_000)
-            proxy.scrollTo(anchorId, anchor: .top)
         }
     }
 }

@@ -9,9 +9,15 @@ enum AppTab: Hashable {
 struct RootView: View {
     @EnvironmentObject var app: AppState
     @State private var selectedTab: AppTab
+    private let initialMoreCategory: SearchCategory?
+    private let initialThreadTarget: ChatTarget?
 
-    init(initialTab: AppTab = .messages) {
+    init(initialTab: AppTab = .messages,
+         initialMoreCategory: SearchCategory? = nil,
+         initialThreadTarget: ChatTarget? = nil) {
         _selectedTab = State(initialValue: initialTab)
+        self.initialMoreCategory = initialMoreCategory
+        self.initialThreadTarget = initialThreadTarget
     }
 
     var body: some View {
@@ -25,7 +31,7 @@ struct RootView: View {
                         ContactsView()
                     }
                     Tab(value: AppTab.search, role: .search) {
-                        SearchView()
+                        SearchView(initialMoreCategory: initialMoreCategory, initialThreadTarget: initialThreadTarget)
                     }
                 }
                 .tint(Theme.brand)
@@ -38,7 +44,7 @@ struct RootView: View {
                     ContactsView()
                         .tabItem { Label("联系人", systemImage: "person.2.fill") }
                         .tag(AppTab.contacts)
-                    SearchView()
+                    SearchView(initialMoreCategory: initialMoreCategory, initialThreadTarget: initialThreadTarget)
                         .tabItem { Label("搜索", systemImage: "magnifyingglass") }
                         .tag(AppTab.search)
                 }
@@ -67,14 +73,14 @@ struct PreviewRootView: View {
             case "search":
                 RootView(initialTab: .search)
             case "search-more-contacts":
-                SearchView(initialMoreCategory: .contacts)
+                RootView(initialTab: .search, initialMoreCategory: .contacts)
             case "search-more-groups":
-                SearchView(initialMoreCategory: .groups)
+                RootView(initialTab: .search, initialMoreCategory: .groups)
             case "search-more-messages":
-                SearchView(initialMoreCategory: .messages)
+                RootView(initialTab: .search, initialMoreCategory: .messages)
             case "search-thread-detail":
                 if let thread = previewSearchThread {
-                    SearchView(initialThreadTarget: thread.target)
+                    RootView(initialTab: .search, initialThreadTarget: thread.target)
                 } else {
                     ProgressView("加载聊天记录…")
                 }

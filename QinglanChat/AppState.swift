@@ -100,6 +100,8 @@ final class AppState: ObservableObject {
     let socket = ChatSocket()
 
     private var hasBootstrapped = false
+    private var nameFetchInFlight: Set<Int64> = []
+    private var nameFetchAttempted: Set<Int64> = []
 
     init() {
         let ud = UserDefaults.standard
@@ -124,6 +126,16 @@ final class AppState: ObservableObject {
             }
             if let members = ClientCacheStore.read([String: [MemberItem]].self, "group_members.json") {
                 groupMembersByGroup = members
+                for (key, list) in members {
+                    guard let gid = Int64(key) else { continue }
+                    var names: [Int64: String] = [:]
+                    for m in list {
+                        let card = (m.card ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                        let nick = (m.nickname ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                        names[m.userId] = !card.isEmpty ? card : (!nick.isEmpty ? nick : "QQ \(m.userId)")
+                    }
+                    groupMemberNames[gid] = names
+                }
             }
             for (key, payload) in ClientCacheStore.readConversations() {
                 messagesByConversation[key] = payload.messages
@@ -231,16 +243,12 @@ final class AppState: ObservableObject {
         }
         do {
             let data = try await api.groupMembers(groupId: groupId)
+            storeGroupMembers(groupId, data.members)
             var map: [Int64: String] = [:]
-            var names: [Int64: String] = [:]
             for m in data.members {
                 map[m.userId] = m.role ?? "member"
-                let card = (m.card ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                let nick = (m.nickname ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                names[m.userId] = !card.isEmpty ? card : (!nick.isEmpty ? nick : "QQ \(m.userId)")
             }
             groupMemberRoles[groupId] = map
-            groupMemberNames[groupId] = names
             if let uid = selfUserId ?? me?.userId {
                 if let role = map[uid] {
                     groupRoles[groupId] = role
@@ -609,7 +617,8 @@ final class AppState: ObservableObject {
     var conversations: [Conversation] {
         var out: [Conversation] = []
         for g in groups {
-            let text = (g.lastText ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let rawText = (g.lastText ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let text = rawText.isEmpty ? "" : resolvedGroupText(rawText, groupId: g.groupId)
             let preview: String
             if text.isEmpty {
                 preview = "暂无消息"
@@ -777,6 +786,9 @@ final class AppState: ObservableObject {
                 changed = true
             }
             if let ls = data.latestSeq { latestSeq = max(latestSeq, ls) }
+            if case .group(let gid) = key {
+                prefetchGroupNames(in: messages(for: key), groupId: gid)
+            }
             if changed || !hadConversation { saveConversationCache(key) }
         } catch {
             // 有旧消息时保持旧消息显示，不弹错误盖住
@@ -799,6 +811,9 @@ final class AppState: ObservableObject {
             messagesByConversation[key] = dedupeSort(data.messages + list)
             hasMoreOlder[key] = data.hasMore ?? false
             if let ls = data.latestSeq { latestSeq = max(latestSeq, ls) }
+            if case .group(let gid) = key {
+                prefetchGroupNames(in: messages(for: key), groupId: gid)
+            }
             saveConversationCache(key)
         } catch {
             bannerError = error.localizedDescription
@@ -863,9 +878,136 @@ final class AppState: ObservableObject {
 
     func storeGroupMembers(_ groupId: Int64, _ members: [MemberItem]) {
         let key = String(groupId)
+        var names: [Int64: String] = [:]
+        for m in members {
+            let card = (m.card ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let nick = (m.nickname ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            names[m.userId] = !card.isEmpty ? card : (!nick.isEmpty ? nick : "QQ \(m.userId)")
+        }
+        if groupMemberNames[groupId] != names {
+            groupMemberNames[groupId] = names
+        }
         if groupMembersByGroup[key] != members {
             groupMembersByGroup[key] = members
             saveGroupMembersCache()
+        }
+    }
+
+    // MARK: - 昵称解析（群昵称优先，其次 QQ 昵称；解析 @ 与群事件里的 QQ 号）
+
+    /// 群昵称/群名片优先；没有群名片时使用 QQ 昵称（好友备注不参与此处的群内展示）
+    func groupDisplayName(_ uid: Int64, groupId: Int64?) -> String? {
+        if let gid = groupId {
+            if let member = groupMembersByGroup[String(gid)]?.first(where: { $0.userId == uid }) {
+                let card = (member.card ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                if !card.isEmpty { return card }
+                let nick = (member.nickname ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                if !nick.isEmpty { return nick }
+            }
+            if let n = groupMemberNames[gid]?[uid]?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !n.isEmpty, n != "QQ \(uid)" {
+                return n
+            }
+        }
+        if let f = friends.first(where: { $0.userId == uid }) {
+            let nick = (f.nickname ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !nick.isEmpty { return nick }
+        }
+        if let p = friendProfiles[String(uid)] {
+            let nick = (p.nickname ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !nick.isEmpty { return nick }
+        }
+        if let sid = selfUserId, uid == sid {
+            let nick = (me?.nickname ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !nick.isEmpty { return nick }
+        }
+        return nil
+    }
+
+    /// 群聊文本展示：把 @QQ号 以及群事件中的 “QQ 123456” 替换为群昵称/QQ 昵称
+    func displayText(for message: ChatMessage) -> String {
+        let raw = message.displayText
+        guard let gid = message.groupId else { return raw }
+        var out = raw
+        if out.contains("@") {
+            out = QQTextResolver.resolveMentions(in: out) { [weak self] uid in
+                self?.groupDisplayName(uid, groupId: gid)
+            }
+        }
+        if message.isSystemEvent, out.range(of: "QQ", options: [.caseInsensitive]) != nil {
+            out = QQTextResolver.resolveQQPlaceholders(in: out) { [weak self] uid in
+                self?.groupDisplayName(uid, groupId: gid)
+            }
+        }
+        return out
+    }
+
+    func resolvedGroupText(_ raw: String, groupId: Int64) -> String {
+        var out = raw
+        if out.contains("@") {
+            out = QQTextResolver.resolveMentions(in: out) { [weak self] uid in
+                self?.groupDisplayName(uid, groupId: groupId)
+            }
+        }
+        if out.range(of: "QQ", options: [.caseInsensitive]) != nil {
+            out = QQTextResolver.resolveQQPlaceholders(in: out) { [weak self] uid in
+                self?.groupDisplayName(uid, groupId: groupId)
+            }
+        }
+        return out
+    }
+
+    /// 扫描群聊天记录/事件里出现的 QQ 号，按需补拉 QQ 昵称并写入缓存
+    func prefetchGroupNames(in list: [ChatMessage], groupId: Int64) {
+        guard !UserDefaults.standard.bool(forKey: "QLPreviewDemo") else { return }
+        var ids = Set<Int64>()
+        for m in list {
+            let raw = m.text ?? m.displayText
+            for uid in QQTextResolver.qqIDs(in: raw) { ids.insert(uid) }
+            if m.isSystemEvent {
+                if let uid = m.sender?.userId { ids.insert(uid) }
+                if let uid = m.userId { ids.insert(uid) }
+            }
+        }
+        ensureQQNicknames(Array(ids), groupId: groupId)
+    }
+
+    private func hasQQNickname(_ uid: Int64) -> Bool {
+        if let f = friends.first(where: { $0.userId == uid }),
+           !(f.nickname ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return true }
+        if let p = friendProfiles[String(uid)],
+           !(p.nickname ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return true }
+        if uid == selfUserId,
+           !(me?.nickname ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return true }
+        for list in groupMembersByGroup.values {
+            if let m = list.first(where: { $0.userId == uid }),
+               !(m.card ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                || !(m.nickname ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return true
+            }
+        }
+        if groupMemberNames.values.contains(where: { ($0[uid] ?? "") != "QQ \(uid)" && !($0[uid] ?? "").isEmpty }) {
+            return true
+        }
+        return false
+    }
+
+    func ensureQQNicknames(_ rawIds: [Int64], groupId: Int64? = nil) {
+        guard !UserDefaults.standard.bool(forKey: "QLPreviewDemo") else { return }
+        var pending: [Int64] = []
+        for uid in Set(rawIds).sorted() where uid > 0 {
+            if let gid = groupId, groupDisplayName(uid, groupId: gid) != nil { continue }
+            if hasQQNickname(uid) { continue }
+            if nameFetchAttempted.contains(uid) || nameFetchInFlight.contains(uid) { continue }
+            pending.append(uid)
+        }
+        for uid in pending.prefix(12) {
+            nameFetchInFlight.insert(uid)
+            nameFetchAttempted.insert(uid)
+            Task { @MainActor [weak self] in
+                _ = await self?.refreshFriendProfile(uid)
+                self?.nameFetchInFlight.remove(uid)
+            }
         }
     }
 
@@ -1092,11 +1234,7 @@ final class AppState: ObservableObject {
     private func eventName(_ uid: Int64?, groupId: Int64?, selfId: Int64?) -> String {
         guard let uid else { return "有人" }
         if let selfId, uid == selfId { return "你" }
-        if let gid = groupId, let n = groupMemberNames[gid]?[uid], !n.isEmpty { return n }
-        if let f = friends.first(where: { $0.userId == uid }) {
-            let name = f.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !name.isEmpty { return name }
-        }
+        if let name = groupDisplayName(uid, groupId: groupId) { return name }
         return "QQ \(uid)"
     }
 
@@ -1221,6 +1359,9 @@ final class AppState: ObservableObject {
             friendRequestsRevision += 1
         }
         let myId = selfUserId ?? ev.selfId
+        if ev.groupId != nil {
+            ensureQQNicknames([ev.userId, ev.operatorId, ev.targetId].compactMap { $0 })
+        }
         guard let formatted = formatEvent(ev, selfId: myId) else { return }
 
         let key: ConversationKey?
@@ -1531,5 +1672,66 @@ final class AppState: ObservableObject {
                                        avatar: friendAvatar(193415929))
         ]
         groupMembersByGroup["612812383"] = ConversationInfoSheet.demoMembers
+    }
+}
+
+
+/// 解析群聊文本里的 @QQ号 与群事件占位符 “QQ 123456”
+private enum QQTextResolver {
+    private static let atRegex = try! NSRegularExpression(pattern: "(?<![A-Za-z0-9_.])@([0-9]{5,12})(?![0-9])")
+    private static let qqRegex = try! NSRegularExpression(pattern: "(?<![A-Za-z0-9])QQ[ \\t]*([0-9]{5,12})(?![0-9])", options: [.caseInsensitive])
+
+    static func qqIDs(in text: String) -> [Int64] {
+        guard text.contains("@") || text.range(of: "QQ", options: [.caseInsensitive]) != nil else { return [] }
+        let ns = text as NSString
+        let full = NSRange(location: 0, length: ns.length)
+        var ids: [Int64] = []
+        for m in atRegex.matches(in: text, range: full) where m.numberOfRanges > 1 {
+            if let uid = Int64(ns.substring(with: m.range(at: 1))) { ids.append(uid) }
+        }
+        for m in qqRegex.matches(in: text, range: full) where m.numberOfRanges > 1 {
+            if let uid = Int64(ns.substring(with: m.range(at: 1))) { ids.append(uid) }
+        }
+        return ids
+    }
+
+    static func resolveMentions(in text: String, nameFor: (Int64) -> String?) -> String {
+        replace(atRegex, in: text) { uid in
+            if let n = nameFor(uid)?.trimmingCharacters(in: .whitespacesAndNewlines), !n.isEmpty {
+                return "@\(n)"
+            }
+            return "@\(uid)"
+        }
+    }
+
+    static func resolveQQPlaceholders(in text: String, nameFor: (Int64) -> String?) -> String {
+        replace(qqRegex, in: text) { uid in
+            if let n = nameFor(uid)?.trimmingCharacters(in: .whitespacesAndNewlines), !n.isEmpty {
+                return n
+            }
+            return "QQ \(uid)"
+        }
+    }
+
+    private static func replace(_ regex: NSRegularExpression, in text: String,
+                                transform: (Int64) -> String) -> String {
+        let ns = text as NSString
+        let matches = regex.matches(in: text, range: NSRange(location: 0, length: ns.length))
+        guard !matches.isEmpty else { return text }
+        var out = ""
+        var cursor = 0
+        for m in matches {
+            if m.range.location > cursor {
+                out += ns.substring(with: NSRange(location: cursor, length: m.range.location - cursor))
+            }
+            if m.numberOfRanges > 1, let uid = Int64(ns.substring(with: m.range(at: 1))) {
+                out += transform(uid)
+            } else {
+                out += ns.substring(with: m.range)
+            }
+            cursor = m.range.location + m.range.length
+        }
+        if cursor < ns.length { out += ns.substring(from: cursor) }
+        return out
     }
 }

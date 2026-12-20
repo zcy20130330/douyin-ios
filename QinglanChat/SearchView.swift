@@ -619,6 +619,7 @@ struct SearchMessageHitRow: View {
     let message: ChatMessage
     let fallbackAvatar: String?
     let query: String
+    @EnvironmentObject private var app: AppState
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -634,7 +635,7 @@ struct SearchMessageHitRow: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
-                searchHighlightedText(message.displayText, query: query, base: .secondary)
+                searchHighlightedText(app.displayText(for: message), query: query, base: .secondary)
                     .font(.subheadline)
                     .lineLimit(2)
             }

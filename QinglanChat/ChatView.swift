@@ -155,8 +155,8 @@ struct ChatView: View {
                                 let prevIsEvent = idx > 0 && messages[idx - 1].isSystemEvent
                                 let rowTopPadding: CGFloat = {
                                     guard idx > 0 else { return 0 }
-                                    if msg.isSystemEvent { return prevIsEvent ? 4 : 6 }
-                                    if prevIsEvent { return 6 }
+                                    if msg.isSystemEvent { return prevIsEvent ? 0 : 4 }
+                                    if prevIsEvent { return 4 }
                                     return compactTop ? 3 : 10
                                 }()
                                 MessageBubble(message: msg, isGroup: target.isGroup, conversationKey: target.key,
@@ -220,6 +220,9 @@ struct ChatView: View {
                 .task {
                     if let gid = groupIdValue { await app.ensureGroupRole(groupId: gid) }
                     await app.loadConversationIfNeeded(target.key)
+                    if let gid = groupIdValue {
+                        app.prefetchGroupNames(in: messages, groupId: gid)
+                    }
                     try? await Task.sleep(nanoseconds: 80_000_000)
 
                     // 从搜索结果进入：确保目标消息已加载，再滚动定位并短暂高亮
@@ -609,7 +612,8 @@ struct ChatView: View {
     }
 
     private func forwardText(_ msg: ChatMessage) -> String {
-        if let t = msg.text, !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return t }
+        let resolved = app.displayText(for: msg)
+        if !resolved.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return resolved }
         if msg.imageSegment != nil { return "[图片]" }
         if let seg = msg.fileSegment { return seg.data.values["name"] ?? "[文件]" }
         return msg.displayText

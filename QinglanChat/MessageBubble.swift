@@ -47,10 +47,11 @@ struct MessageBubble: View {
 
     /// 群事件：居中系统提示（自适应浅色/深色，不使用第三方背景图）
     private var systemEventRow: some View {
-        HStack(spacing: 5) {
+        let eventText = app.displayText(for: message)
+        return HStack(spacing: 5) {
             Image(systemName: message.systemEventIcon ?? "bell.fill")
                 .font(.system(size: 11, weight: .semibold))
-            Text(message.displayText)
+            Text(eventText)
                 .font(.system(size: 12.5, weight: .medium))
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -61,9 +62,9 @@ struct MessageBubble: View {
         .background(Capsule().fill(Color(.secondarySystemGroupedBackground)))
         .overlay(Capsule().stroke(Color.primary.opacity(0.05), lineWidth: 0.5))
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 3)
+        .padding(.vertical, 5)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(message.displayText)
+        .accessibilityLabel(eventText)
     }
 
     private var normalBody: some View {
@@ -130,7 +131,7 @@ struct MessageBubble: View {
         } else if let seg = message.fileSegment {
             fileBubble(seg)
         } else {
-            textBubble(message.displayText)
+            textBubble(app.displayText(for: message))
         }
     }
 
@@ -169,7 +170,7 @@ struct MessageBubble: View {
             Text(sender)
                 .font(.system(size: 11.5, weight: .semibold))
                 .foregroundStyle(nameColor)
-            Text(q.displayText)
+            Text(app.displayText(for: q))
                 .font(.system(size: 12.5))
                 .foregroundStyle(textColor)
                 .lineLimit(2)

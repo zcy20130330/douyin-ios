@@ -223,7 +223,7 @@ struct SearchView: View {
                             Button(action: goBack) {
                                 Image(systemName: "chevron.left")
                                     .font(.system(size: 17, weight: .semibold))
-                                    .foregroundStyle(Color.black)
+                                    .foregroundStyle(Color.primary)
                                     .frame(width: 42, height: 42)
                                     .contentShape(Circle())
                                     .qlGlass(in: Circle())
@@ -247,7 +247,7 @@ struct SearchView: View {
                 }
             }
             .ignoresSafeArea(.keyboard, edges: .bottom)
-            .toolbar(.visible, for: .tabBar)
+            .toolbar(.hidden, for: .tabBar)
             .navigationTitle("搜索")
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索聊天记录、用户和群")
             .navigationDestination(for: ChatTarget.self) { target in

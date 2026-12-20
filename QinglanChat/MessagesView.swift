@@ -19,7 +19,7 @@ struct MessagesView: View {
             .background(Color(.systemBackground))
             .navigationTitle("消息")
             .toolbar(.hidden, for: .navigationBar)
-            .toolbar(.visible, for: .tabBar)
+            .toolbar(.hidden, for: .tabBar)
             .navigationDestination(for: ChatTarget.self) { target in
                 ChatView(target: target)
             }

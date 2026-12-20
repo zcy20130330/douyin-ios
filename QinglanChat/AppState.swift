@@ -94,6 +94,8 @@ final class AppState: ObservableObject {
     @Published var groupMembersByGroup: [String: [MemberItem]] = [:]
     @Published var demoNotices: [GroupNoticeItem] = []
     @Published var demoEssenceMessageIds: Set<Int64> = []
+    /// 当前正在显示的聊天页数量：>0 时根视图隐藏底部标签栏，改由聊天页输入栏接管底部
+    @Published var chatVisibleCount = 0
 
     let settings = SettingsStore.shared
     let api = APIClient.shared
@@ -324,6 +326,14 @@ final class AppState: ObservableObject {
         }
     }
 
+    func chatDidAppear() {
+        chatVisibleCount += 1
+    }
+
+    func chatDidDisappear() {
+        chatVisibleCount = max(0, chatVisibleCount - 1)
+    }
+
     func isPinned(_ key: ConversationKey) -> Bool { pinnedConversationKeys.contains(Self.keyString(key)) }
     func isMuted(_ key: ConversationKey) -> Bool { mutedConversationKeys.contains(Self.keyString(key)) }
 
@@ -490,6 +500,78 @@ final class AppState: ObservableObject {
             description: d["group_description"] as? String,
             allShut: jsonBool(d["group_all_shut"])
         )
+    }
+
+    private func parseGroupFiles(_ raw: Any) -> (files: [GroupFileItem], folders: [GroupFolderItem]) {
+        let dict = raw as? [String: Any] ?? [:]
+        var files: [GroupFileItem] = []
+        for f in (dict["files"] as? [[String: Any]] ?? []) {
+            let fid = (f["file_id"] as? String) ?? ""
+            let name = (f["file_name"] as? String) ?? "未命名文件"
+            let busid = Int(jsonInt64(f["busid"]) ?? 0)
+            let size = jsonInt64(f["file_size"]) ?? 0
+            let ut = Int(jsonInt64(f["upload_time"]) ?? 0)
+            let uploader = (f["uploader_name"] as? String) ?? ""
+            files.append(GroupFileItem(id: fid.isEmpty ? "\(name)-\(ut)" : fid, fileId: fid, busid: busid,
+                                       name: name, size: size, uploadTime: ut, uploaderName: uploader))
+        }
+        var folders: [GroupFolderItem] = []
+        for f in (dict["folders"] as? [[String: Any]] ?? []) {
+            let fid = (f["folder_id"] as? String) ?? ""
+            let name = (f["folder_name"] as? String) ?? "未命名文件夹"
+            let count = Int(jsonInt64(f["total_file_count"]) ?? 0)
+            let ct = Int(jsonInt64(f["create_time"]) ?? 0)
+            let creator = (f["create_name"] as? String) ?? ""
+            folders.append(GroupFolderItem(id: fid.isEmpty ? name : fid, folderId: fid, name: name,
+                                           totalFileCount: count, createTime: ct, creatorName: creator))
+        }
+        return (files, folders)
+    }
+
+    func fetchGroupRootFiles(groupId: Int64) async throws -> (files: [GroupFileItem], folders: [GroupFolderItem]) {
+        if UserDefaults.standard.bool(forKey: "QLPreviewDemo") {
+            return ([
+                GroupFileItem(id: "demo-1", fileId: "/demo-pack.zip", busid: 102, name: "青岚整合包 v1.2.zip",
+                              size: 128_450_560, uploadTime: 1797000000, uploaderName: "晚风"),
+                GroupFileItem(id: "demo-2", fileId: "/demo-rules.pdf", busid: 102, name: "群规与常见问题.pdf",
+                              size: 2_340_112, uploadTime: 1796400000, uploaderName: "星野")
+            ], [
+                GroupFolderItem(id: "demo-folder-1", folderId: "/demo-folder", name: "客户端与启动器",
+                                totalFileCount: 3, createTime: 1796000000, creatorName: "晚风")
+            ])
+        }
+        let raw = try await api.relayRequest("get_group_root_files", params: ["group_id": groupId])
+        return parseGroupFiles(raw)
+    }
+
+    func fetchGroupFolderFiles(groupId: Int64, folderId: String) async throws -> (files: [GroupFileItem], folders: [GroupFolderItem]) {
+        if UserDefaults.standard.bool(forKey: "QLPreviewDemo") {
+            return ([
+                GroupFileItem(id: "demo-3", fileId: "/demo-launcher.exe", busid: 102, name: "HMCL-3.5.8.exe",
+                              size: 18_220_032, uploadTime: 1796200000, uploaderName: "晚风")
+            ], [])
+        }
+        let raw = try await api.relayRequest("get_group_files_by_folder", params: [
+            "group_id": groupId,
+            "folder_id": folderId
+        ])
+        return parseGroupFiles(raw)
+    }
+
+    func groupFileDownloadURL(groupId: Int64, fileId: String, busid: Int) async throws -> URL {
+        if UserDefaults.standard.bool(forKey: "QLPreviewDemo") {
+            throw APIError.server("演示模式不支持下载群文件")
+        }
+        let raw = try await api.relayRequest("get_group_file_url", params: [
+            "group_id": groupId,
+            "file_id": fileId,
+            "busid": busid
+        ])
+        let dict = raw as? [String: Any] ?? [:]
+        guard let s = dict["url"] as? String, let url = URL(string: s) else {
+            throw APIError.server("获取下载链接失败")
+        }
+        return url
     }
 
     func fetchGroupNotices(groupId: Int64) async throws -> [GroupNoticeItem] {

@@ -7,10 +7,18 @@ struct ShareItem: Identifiable {
 }
 
 struct ShareSheetView: UIViewControllerRepresentable {
-    let text: String
+    let items: [Any]
+
+    init(text: String) {
+        self.items = [text]
+    }
+
+    init(items: [Any]) {
+        self.items = items
+    }
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: [text], applicationActivities: nil)
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
     }
 
     func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}

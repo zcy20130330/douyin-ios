@@ -51,7 +51,60 @@ struct RootView: View {
                 .tint(Color.primary)
             }
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if app.chatVisibleCount == 0 {
+                QLBottomBar(selectedTab: $selectedTab)
+            }
+        }
         .task { await app.bootstrap() }
+    }
+}
+
+/// 固定底部标签栏：不随页面推入/返回滑动；进入聊天后隐藏，由聊天输入栏接管底部
+struct QLBottomBar: View {
+    @Binding var selectedTab: AppTab
+
+    var body: some View {
+        HStack(spacing: 2) {
+            tabButton(.messages, title: "消息", icon: "bubble.left.and.bubble.right.fill")
+            tabButton(.contacts, title: "联系人", icon: "person.2.fill")
+            tabButton(.search, title: "搜索", icon: "magnifyingglass")
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 6)
+        .frame(maxWidth: 300)
+        .contentShape(Capsule())
+        .qlGlass(in: Capsule())
+        .padding(.horizontal, 24)
+        .padding(.top, 4)
+        .padding(.bottom, 4)
+        .ignoresSafeArea(.keyboard, edges: .bottom)
+    }
+
+    private func tabButton(_ tab: AppTab, title: String, icon: String) -> some View {
+        let selected = selectedTab == tab
+        return Button {
+            selectedTab = tab
+        } label: {
+            VStack(spacing: 2) {
+                Image(systemName: icon)
+                    .font(.system(size: 19, weight: selected ? .semibold : .regular))
+                    .frame(height: 23)
+                Text(title)
+                    .font(.system(size: 10.5, weight: selected ? .semibold : .regular))
+            }
+            .foregroundStyle(selected ? Color.primary : Color.secondary)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 5)
+            .background(
+                Capsule().fill(selected ? Color.primary.opacity(0.10) : Color.clear)
+            )
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .qlTapOnly()
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 

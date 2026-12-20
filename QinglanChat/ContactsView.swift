@@ -16,7 +16,7 @@ struct ContactsView: View {
                             FriendRow(friend: f)
                         }
                         .listRowBackground(Color.clear)
-                        .listRowSeparatorTint(Color.black.opacity(0.08))
+                        .listRowSeparatorTint(Color.primary.opacity(0.08))
                     }
                 }
             }
@@ -25,7 +25,7 @@ struct ContactsView: View {
             .background(Color(.systemBackground))
             .navigationTitle("联系人")
             .navigationBarTitleDisplayMode(.large)
-            .toolbar(.visible, for: .tabBar)
+            .toolbar(.hidden, for: .tabBar)
             .navigationDestination(for: ChatTarget.self) { target in
                 ChatView(target: target)
             }
@@ -36,9 +36,9 @@ struct ContactsView: View {
                     } label: {
                         Image(systemName: "person.badge.plus")
                             .font(.system(size: 18, weight: .semibold))
-                            .foregroundStyle(Color.black)
+                            .foregroundStyle(Color.primary)
                     }
-                    .tint(Color.black)
+                    .tint(Color.primary)
                     .accessibilityLabel("好友申请")
                 }
             }

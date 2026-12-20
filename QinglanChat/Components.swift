@@ -12,10 +12,43 @@ struct ChevronBackButton: View {
         } label: {
             Image(systemName: "chevron.left")
                 .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(Color.black)
+                .foregroundStyle(Color.primary)
         }
-        .tint(Color.black)
+        .tint(Color.primary)
         .accessibilityLabel("返回")
+    }
+}
+
+/// 模态 sheet 右上角关闭按钮（替代返回键）
+struct SheetCloseButton: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        Button {
+            dismiss()
+        } label: {
+            Image(systemName: "xmark")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Color.primary)
+                .frame(width: 32, height: 32)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .tint(Color.primary)
+        .accessibilityLabel("关闭")
+    }
+}
+
+extension View {
+    /// 模态 sheet 使用右上角关闭键，不显示左上角返回键
+    func sheetCloseButton() -> some View {
+        self
+            .navigationBarBackButtonHidden(true)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    SheetCloseButton()
+                }
+            }
     }
 }
 
@@ -171,7 +204,7 @@ struct AvatarView: View {
         }
         .frame(width: size, height: size)
         .clipShape(Circle())
-        .overlay(Circle().stroke(Color.black.opacity(0.05), lineWidth: 0.5))
+        .overlay(Circle().stroke(Color.primary.opacity(0.08), lineWidth: 0.5))
         .task(id: urlString) {
             guard let s = urlString, !s.isEmpty, let url = URL(string: s) else { return }
             // 先顶着本地缓存，再在后台核对是否有更新；没变化不刷新界面

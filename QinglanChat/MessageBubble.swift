@@ -5,6 +5,23 @@ enum BubbleRunPosition {
     case single, first, middle, last
 }
 
+/// 与群事件同款的 10 分钟时间分隔胶囊
+struct TimeSeparatorRow: View {
+    let ts: Int
+
+    var body: some View {
+        Text(TimeFmt.chatSeparator(ts))
+            .font(.system(size: 12.5, weight: .medium))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 5)
+            .background(Capsule().fill(Color(.secondarySystemGroupedBackground)))
+            .overlay(Capsule().stroke(Color.primary.opacity(0.05), lineWidth: 0.5))
+            .frame(maxWidth: .infinity)
+            .accessibilityLabel("消息时间 \(TimeFmt.chatSeparator(ts))")
+    }
+}
+
 struct MessageBubble: View {
     let message: ChatMessage
     let isGroup: Bool
@@ -137,18 +154,17 @@ struct MessageBubble: View {
 
     private func textBubble(_ text: String) -> some View {
         let fg = message.isMine ? Color.white : Color.primary
-        let meta = message.isMine ? Color.white.opacity(0.80) : Color.secondary
         return VStack(alignment: .leading, spacing: 5) {
             if let q = quotedMessage {
                 replyQuote(q)
             }
-            HStack(alignment: .bottom, spacing: 7) {
+            HStack(alignment: .bottom, spacing: 5) {
                 Text(text)
                     .font(.system(size: 16))
                     .foregroundStyle(fg)
                     .fixedSize(horizontal: false, vertical: true)
                     .layoutPriority(1)
-                metaView(meta)
+                starBadge
             }
         }
         .padding(.horizontal, 14)
@@ -192,7 +208,7 @@ struct MessageBubble: View {
                 .padding(.horizontal, 7)
                 .padding(.vertical, 2)
                 .background(Capsule().fill(Color(.systemBackground)))
-                .overlay(Capsule().stroke(Color.black.opacity(0.06), lineWidth: 0.5))
+                .overlay(Capsule().stroke(Color.primary.opacity(0.08), lineWidth: 0.5))
                 .shadow(color: Color.black.opacity(0.10), radius: 2, x: 0, y: 1)
                 .offset(x: message.isMine ? -4 : 4, y: 8)
                 .onTapGesture { app.toggleReaction(message, emoji: r) }
@@ -200,36 +216,19 @@ struct MessageBubble: View {
         }
     }
 
-    private func metaView(_ color: Color) -> some View {
-        let delivered = !app.isMessagePending(message)
-        return HStack(spacing: 3) {
-            if app.starredMessageIds.contains(message.id) {
-                Image(systemName: "star.fill")
-                    .font(.system(size: 8.5))
-                    .foregroundStyle(message.isMine ? Color.yellow : Color.orange)
-            }
-            Text(TimeFmt.chat(message.time))
-                .font(.system(size: 10.5))
-            if message.isMine {
-                // 自己的消息只有一个勾：仅服务器确认后显示，并以弹入动画出现
-                Image(systemName: "checkmark")
-                    .font(.system(size: 8.5, weight: .bold))
-                    .scaleEffect(delivered ? 1 : 0.25, anchor: .center)
-                    .opacity(delivered ? 1 : 0)
-                    .rotationEffect(.degrees(delivered ? 0 : -35))
-                    .animation(.spring(response: 0.38, dampingFraction: 0.56), value: delivered)
-                    .padding(.leading, 1)
-                    .accessibilityHidden(!delivered)
-            }
+    /// 收藏星标（消息时间和已读勾已移除）
+    @ViewBuilder
+    private var starBadge: some View {
+        if app.starredMessageIds.contains(message.id) {
+            Image(systemName: "star.fill")
+                .font(.system(size: 9))
+                .foregroundStyle(message.isMine ? Color.yellow : Color.orange)
+                .padding(.bottom, 1)
         }
-        .foregroundStyle(color)
-        .fixedSize()
-        .padding(.bottom, 1)
     }
 
     @ViewBuilder
     private func imageBubble(url: URL, fallback: String) -> some View {
-        let meta = Color.white
         if let uiImage = imageLoader.image {
             let displaySize = imageDisplaySize(uiImage)
             Image(uiImage: uiImage)
@@ -237,12 +236,15 @@ struct MessageBubble: View {
                 .scaledToFill()
                 .frame(width: displaySize.width, height: displaySize.height)
                 .clipShape(bubbleRadiusShape)
-                .overlay(alignment: .bottomTrailing) {
-                    metaView(meta)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(Color.black.opacity(0.42), in: Capsule())
-                        .padding(7)
+                .overlay(alignment: .topTrailing) {
+                    if app.starredMessageIds.contains(message.id) {
+                        Image(systemName: "star.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Color.yellow)
+                            .padding(5)
+                            .background(Color.black.opacity(0.38), in: Circle())
+                            .padding(7)
+                    }
                 }
                 .overlay(alignment: message.isMine ? .bottomLeading : .bottomTrailing) {
                     reactionBadge
@@ -289,7 +291,6 @@ struct MessageBubble: View {
         }()
         let fg = message.isMine ? Color.white : Color.primary
         let sub = message.isMine ? Color.white.opacity(0.78) : Color.secondary
-        let meta = message.isMine ? Color.white.opacity(0.80) : Color.secondary
         return Button {
             if let url = downloadURL(seg) { openExternal(url.absoluteString) }
         } label: {
@@ -303,7 +304,7 @@ struct MessageBubble: View {
                         Text("文件 · 点击下载").font(.system(size: 11.5)).foregroundStyle(sub)
                     }
                 }
-                metaView(meta)
+                starBadge
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)

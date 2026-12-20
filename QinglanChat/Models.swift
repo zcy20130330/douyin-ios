@@ -540,18 +540,21 @@ struct MemberItem: Codable, Identifiable, Hashable {
     let avatar: String?
     let role: String?
     let title: String?
+    /// 禁言到期时间戳（秒）；0 或已过期表示当前未被禁言
+    let shutUpTimestamp: Int64?
 
     enum CodingKeys: String, CodingKey {
-        case userId, nickname, card, avatar, role, title
+        case userId, nickname, card, avatar, role, title, shutUpTimestamp
     }
 
-    init(userId: Int64, nickname: String? = nil, card: String? = nil, avatar: String? = nil, role: String? = nil, title: String? = nil) {
+    init(userId: Int64, nickname: String? = nil, card: String? = nil, avatar: String? = nil, role: String? = nil, title: String? = nil, shutUpTimestamp: Int64? = nil) {
         self.userId = userId
         self.nickname = nickname
         self.card = card
         self.avatar = avatar
         self.role = role
         self.title = title
+        self.shutUpTimestamp = shutUpTimestamp
     }
 
     init(from decoder: Decoder) throws {
@@ -562,6 +565,11 @@ struct MemberItem: Codable, Identifiable, Hashable {
         self.avatar = try? c.decode(String.self, forKey: .avatar)
         self.role = try? c.decode(String.self, forKey: .role)
         self.title = try? c.decode(String.self, forKey: .title)
+        self.shutUpTimestamp = flexInt64(c, .shutUpTimestamp)
+    }
+
+    var isBanned: Bool {
+        (shutUpTimestamp ?? 0) > Int64(Date().timeIntervalSince1970)
     }
 
     var id: Int64 { userId }
@@ -602,6 +610,25 @@ struct GroupExtraInfo {
     let maxMemberCount: Int
     let description: String?
     let allShut: Bool
+}
+
+struct GroupFileItem: Identifiable, Hashable {
+    let id: String
+    let fileId: String
+    let busid: Int
+    let name: String
+    let size: Int64
+    let uploadTime: Int
+    let uploaderName: String
+}
+
+struct GroupFolderItem: Identifiable, Hashable {
+    let id: String
+    let folderId: String
+    let name: String
+    let totalFileCount: Int
+    let createTime: Int
+    let creatorName: String
 }
 
 struct GroupNoticeItem: Identifiable, Hashable {

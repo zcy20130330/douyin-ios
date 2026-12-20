@@ -61,6 +61,32 @@ enum TimeFmt {
         return ymd.string(from: d) + " " + hm.string(from: d)
     }
 
+    private static let mdhmCN: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_CN")
+        f.dateFormat = "MM月dd日 HH:mm"
+        return f
+    }()
+    private static let ymdhmCN: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_CN")
+        f.dateFormat = "yyyy年MM月dd日 HH:mm"
+        return f
+    }()
+
+    /// 聊天消息 10 分钟时间分隔：今天 xx:xx / 昨天 xx:xx / 今年 xx月xx日 xx:xx / 去年及以前 xxxx年xx月xx日 xx:xx
+    static func chatSeparator(_ ts: Int?) -> String {
+        guard let ts = ts, ts > 0 else { return "" }
+        let d = Date(timeIntervalSince1970: TimeInterval(ts))
+        let cal = Calendar.current
+        if cal.isDateInToday(d) { return hm.string(from: d) }
+        if cal.isDateInYesterday(d) { return "昨天 " + hm.string(from: d) }
+        if cal.component(.year, from: d) == cal.component(.year, from: Date()) {
+            return mdhmCN.string(from: d)
+        }
+        return ymdhmCN.string(from: d)
+    }
+
     static func full(_ ts: Int?) -> String {
         guard let ts = ts, ts > 0 else { return "" }
         let d = Date(timeIntervalSince1970: TimeInterval(ts))

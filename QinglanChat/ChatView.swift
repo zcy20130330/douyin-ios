@@ -26,6 +26,7 @@ struct ChatView: View {
     @State private var toastText: String?
     @State private var entryAnimationEnabled = false
     @State private var rowFrames: [Int: CGRect] = [:]
+    @State private var registeredChatVisibility = false
     @FocusState private var inputFocused: Bool
 
     init(target: ChatTarget, initialMessageId: Int? = nil) {
@@ -101,6 +102,16 @@ struct ChatView: View {
         }
     }
 
+    /// 10 分钟无消息后在普通消息前插入时间分隔；10 分钟内连续消息不显示时间
+    private func shouldShowTimeSeparator(at index: Int, in list: [ChatMessage]) -> Bool {
+        guard index < list.count else { return false }
+        let cur = list[index]
+        guard !cur.isSystemEvent, let curTs = cur.time, curTs > 0 else { return false }
+        guard index > 0 else { return true }
+        let prevTs = list[index - 1].time ?? 0
+        return curTs - prevTs >= 600
+    }
+
     var body: some View {
         ScrollViewReader { proxy in
             GeometryReader { scrollGeo in
@@ -143,29 +154,38 @@ struct ChatView: View {
                                     return false
                                 }()
                                 let prevIsEvent = idx > 0 && messages[idx - 1].isSystemEvent
+                                let showTime = shouldShowTimeSeparator(at: idx, in: messages)
                                 let rowTopPadding: CGFloat = {
+                                    if showTime { return 0 }
                                     guard idx > 0 else { return 0 }
                                     if msg.isSystemEvent { return prevIsEvent ? 0 : 4 }
                                     if prevIsEvent { return 4 }
                                     return compactTop ? 3 : 10
                                 }()
-                                MessageBubble(message: msg, isGroup: target.isGroup, conversationKey: target.key,
-                                              runPosition: pos, hideAvatar: sticky?.firstId == msg.id) { tapped in
-                                    withAnimation(.easeOut(duration: 0.15)) {
-                                        actionMessage = tapped
+                                VStack(spacing: 0) {
+                                    if showTime, let ts = msg.time {
+                                        TimeSeparatorRow(ts: ts)
+                                            .padding(.top, idx == 0 ? 2 : 10)
+                                            .padding(.bottom, 6)
                                     }
+                                    MessageBubble(message: msg, isGroup: target.isGroup, conversationKey: target.key,
+                                                  runPosition: pos, hideAvatar: sticky?.firstId == msg.id) { tapped in
+                                        withAnimation(.easeOut(duration: 0.15)) {
+                                            actionMessage = tapped
+                                        }
+                                    }
+                                    .background(
+                                        GeometryReader { rowGeo in
+                                            Color.clear.preference(
+                                                key: ChatRowFramePreferenceKey.self,
+                                                value: [msg.id: rowGeo.frame(in: .global)]
+                                            )
+                                        }
+                                    )
+                                    .padding(.top, rowTopPadding)
                                 }
-                                .background(
-                                    GeometryReader { rowGeo in
-                                        Color.clear.preference(
-                                            key: ChatRowFramePreferenceKey.self,
-                                            value: [msg.id: rowGeo.frame(in: .global)]
-                                        )
-                                    }
-                                )
                                 .id(msg.id)
                                 .transition(messageEntryTransition)
-                                .padding(.top, rowTopPadding)
                                 .background(
                                     RoundedRectangle(cornerRadius: 14, style: .continuous)
                                         .fill(highlightedMessageId == msg.id ? Theme.brand.opacity(0.12) : Color.clear)
@@ -280,6 +300,18 @@ struct ChatView: View {
                 }
             }
         }
+        .onAppear {
+            if !registeredChatVisibility {
+                registeredChatVisibility = true
+                app.chatDidAppear()
+            }
+        }
+        .onDisappear {
+            if registeredChatVisibility {
+                registeredChatVisibility = false
+                app.chatDidDisappear()
+            }
+        }
         .onChange(of: target.key) { _, _ in
             rowFrames = [:]
         }
@@ -367,10 +399,10 @@ struct ChatView: View {
             if let t = toastText {
                 Text(t)
                     .font(.footnote.weight(.medium))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.primary)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
-                    .background(Capsule().fill(Color.black.opacity(0.78)))
+                    .background(.regularMaterial, in: Capsule())
                     .padding(.top, 8)
                     .transition(.opacity)
                     .zIndex(70)
@@ -432,12 +464,12 @@ struct ChatView: View {
         } label: {
             Image(systemName: "ellipsis")
                 .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(Color.black)
+                .foregroundStyle(Color.primary)
                 .frame(width: 36, height: 36)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .tint(Color.black)
+        .tint(Color.primary)
         .accessibilityLabel(target.isGroup ? "群管理" : "好友管理")
     }
 

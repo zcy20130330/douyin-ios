@@ -43,7 +43,7 @@ struct ProfileView: View {
             .listStyle(.insetGrouped)
             .navigationTitle("个人主页")
             .navigationBarTitleDisplayMode(.inline)
-            .chevronBackButton()
+            .sheetCloseButton()
             .task { await loadConsoleIfNeeded() }
             .refreshable { await loadConsole() }
             .sheet(item: $editingProvider) { provider in
@@ -56,10 +56,10 @@ struct ProfileView: View {
                 if let t = toast {
                     Text(t)
                         .font(.footnote.weight(.medium))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.primary)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
-                        .background(Capsule().fill(Color.black.opacity(0.78)))
+                        .background(.regularMaterial, in: Capsule())
                         .padding(.top, 8)
                         .transition(.move(edge: .top).combined(with: .opacity))
                 }
@@ -679,7 +679,7 @@ struct FriendInfoSheet: View {
             .listStyle(.insetGrouped)
             .navigationTitle("好友管理")
             .navigationBarTitleDisplayMode(.inline)
-            .chevronBackButton()
+            .sheetCloseButton()
             .overlay(alignment: .bottom) {
                 if let tip = copyTip {
                     Text(tip)
@@ -688,7 +688,7 @@ struct FriendInfoSheet: View {
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
                         .background(.ultraThinMaterial, in: Capsule())
-                        .overlay(Capsule().stroke(Color.black.opacity(0.06), lineWidth: 0.5))
+                        .overlay(Capsule().stroke(Color.primary.opacity(0.08), lineWidth: 0.5))
                         .padding(.bottom, 26)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
@@ -792,7 +792,7 @@ struct FriendRemarkEditorSheet: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("完成") { finish() }
                         .fontWeight(.semibold)
-                        .tint(Color.black)
+                        .tint(Color.primary)
                 }
             }
         }
@@ -1018,7 +1018,7 @@ struct FileTransferSheet: View {
             }
             .navigationTitle("传文件")
             .navigationBarTitleDisplayMode(.inline)
-            .chevronBackButton()
+            .sheetCloseButton()
             .fileImporter(isPresented: $showPicker, allowedContentTypes: [.item], allowsMultipleSelection: false) { result in
                 switch result {
                 case .success(let urls):
@@ -1068,7 +1068,7 @@ struct GroupChatInfoView: View {
     @State private var memberError: String?
     @State private var showInvite = false
     @State private var showRemoveSheet = false
-    @State private var showFileTransfer = false
+    @State private var showGroupFiles = false
     @State private var showAlbum = false
     @State private var showEssence = false
     @State private var showLeaveConfirm = false
@@ -1106,10 +1106,6 @@ struct GroupChatInfoView: View {
         let c = (myMember?.card ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         return c.isEmpty ? "未设置" : c
     }
-    private var currentTitleText: String {
-        let t = (myMember?.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return t.isEmpty ? "未设置" : t
-    }
     private var remarkDisplay: String {
         guard let gid = groupId else { return "未设置" }
         let r = app.groupRemarkValue(groupId: gid)
@@ -1143,14 +1139,17 @@ struct GroupChatInfoView: View {
 
                 Section {
                     if let gid = groupId {
-                        if isAdmin {
-                            NavigationLink {
-                                GroupNameEditPage(groupId: gid, initialName: groupName)
-                            } label: {
-                                LabeledContent("群名称", value: groupName)
+                        NavigationLink {
+                            GroupNameEditPage(groupId: gid, initialName: groupName, canEdit: isAdmin)
+                        } label: {
+                            HStack(spacing: 10) {
+                                Text("群名称")
+                                Spacer(minLength: 10)
+                                Text(groupName)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
                             }
-                        } else {
-                            LabeledContent("群名称", value: groupName)
                         }
                         NavigationLink {
                             GroupRemarkEditPage(groupId: gid,
@@ -1191,7 +1190,7 @@ struct GroupChatInfoView: View {
 
                 Section {
                     HStack(spacing: 0) {
-                        appButton("文件", "folder.fill", Color.orange) { showFileTransfer = true }
+                        appButton("文件", "folder.fill", Color.orange) { showGroupFiles = true }
                         appButton("相册", "photo.fill", Theme.brand) { showAlbum = true }
                         appButton("精华消息", "star.bubble.fill", Color.green) { showEssence = true }
                     }
@@ -1243,7 +1242,6 @@ struct GroupChatInfoView: View {
                             }
                         }
                     }
-                    LabeledContent("我的群头衔", value: currentTitleText)
                 }
 
                 if !isOwner {
@@ -1263,7 +1261,7 @@ struct GroupChatInfoView: View {
             .listStyle(.insetGrouped)
             .navigationTitle("聊天信息")
             .navigationBarTitleDisplayMode(.inline)
-            .chevronBackButton()
+            .sheetCloseButton()
             .task {
                 await loadMembers()
                 await loadNotices()
@@ -1287,7 +1285,11 @@ struct GroupChatInfoView: View {
                     GroupMemberRemoveSheet(groupId: gid, groupName: groupName, members: $members)
                 }
             }
-            .sheet(isPresented: $showFileTransfer) { FileTransferSheet() }
+            .sheet(isPresented: $showGroupFiles) {
+                if let gid = groupId {
+                    GroupFilesSheet(groupId: gid, groupName: groupName)
+                }
+            }
             .sheet(isPresented: $showAlbum) { GroupAlbumSheet(conversationKey: target.key) }
             .sheet(isPresented: $showEssence) {
                 if let gid = groupId {
@@ -1313,10 +1315,10 @@ struct GroupChatInfoView: View {
                 if let t = toast {
                     Text(t)
                         .font(.footnote.weight(.medium))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.primary)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
-                        .background(Capsule().fill(Color.black.opacity(0.78)))
+                        .background(.regularMaterial, in: Capsule())
                         .padding(.top, 8)
                         .transition(.opacity)
                 }
@@ -1330,9 +1332,23 @@ struct GroupChatInfoView: View {
         HStack(alignment: .center, spacing: 14) {
             AvatarView(urlString: groupAvatar, size: 64, isGroup: true)
             VStack(alignment: .leading, spacing: 5) {
-                Text(groupName)
-                    .font(.system(size: 22, weight: .bold))
-                    .lineLimit(2)
+                if let gid = groupId {
+                    NavigationLink {
+                        GroupNameEditPage(groupId: gid, initialName: groupName, canEdit: isAdmin)
+                    } label: {
+                        Text(groupName)
+                            .font(.system(size: 22, weight: .bold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    Text(groupName)
+                        .font(.system(size: 22, weight: .bold))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
                 HStack(spacing: 8) {
                     if let gid = groupId {
                         Text(verbatim: "群号 \(gid)")
@@ -1567,7 +1583,10 @@ struct GroupAdminPage: View {
 
     private var myId: Int64? { app.me?.userId }
     private var manageable: [MemberItem] {
-        members.filter { $0.role != "owner" && $0.userId != myId }
+        members.filter { m in
+            if m.userId == myId { return isOwner }
+            return m.role != "owner"
+        }
     }
 
     var body: some View {
@@ -1576,23 +1595,15 @@ struct GroupAdminPage: View {
                 NavigationLink {
                     GroupJoinRequestsPage(groupId: groupId, groupName: groupName)
                 } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: "person.crop.circle.badge.plus")
-                            .font(.system(size: 18, weight: .semibold))
-                            .foregroundStyle(Theme.brand)
-                            .frame(width: 26)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("入群申请")
-                            Text("查看、同意或拒绝待处理的申请")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("入群申请")
+                        Text("查看、同意或拒绝待处理的申请")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
                 }
             } header: {
                 Text("审核")
-            } footer: {
-                Text("仅群主和管理员可见；已处理的申请会自动消失。")
             }
 
             Section {
@@ -1694,10 +1705,10 @@ struct GroupAdminPage: View {
             if let t = toast {
                 Text(t)
                     .font(.footnote.weight(.medium))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.primary)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
-                    .background(Capsule().fill(Color.black.opacity(0.78)))
+                    .background(.regularMaterial, in: Capsule())
                     .padding(.top, 8)
             }
         }
@@ -1831,10 +1842,10 @@ struct GroupJoinRequestsPage: View {
             if let t = toast {
                 Text(t)
                     .font(.footnote.weight(.medium))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.primary)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
-                    .background(Capsule().fill(Color.black.opacity(0.78)))
+                    .background(.regularMaterial, in: Capsule())
                     .padding(.top, 8)
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
@@ -1995,7 +2006,7 @@ struct FriendRequestsPage: View {
         .listStyle(.insetGrouped)
         .navigationTitle("好友申请")
         .navigationBarTitleDisplayMode(.inline)
-        .chevronBackButton()
+        .sheetCloseButton()
         .task { await load() }
         .refreshable { await load() }
         .onChange(of: app.friendRequestsRevision) { _, _ in
@@ -2013,10 +2024,10 @@ struct FriendRequestsPage: View {
             if let t = toast {
                 Text(t)
                     .font(.footnote.weight(.medium))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.primary)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
-                    .background(Capsule().fill(Color.black.opacity(0.78)))
+                    .background(.regularMaterial, in: Capsule())
                     .padding(.top, 8)
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
@@ -2135,6 +2146,7 @@ struct GroupMemberActionSheet: View {
     @State private var errorText: String?
     @State private var toast: String?
     @State private var confirmKick = false
+    @State private var showBanPicker = false
 
     init(groupId: Int64, groupName: String, member: MemberItem, isOwner: Bool, members: Binding<[MemberItem]>) {
         self.groupId = groupId
@@ -2146,8 +2158,10 @@ struct GroupMemberActionSheet: View {
     }
 
     private var myId: Int64? { app.me?.userId }
+    private var isSelf: Bool { current.userId == myId }
+    private var isBanned: Bool { current.isBanned }
     private var canModerate: Bool {
-        if current.role == "owner" || current.userId == myId { return false }
+        if current.role == "owner" || isSelf { return false }
         if current.role == "admin" && !isOwner { return false }
         return true
     }
@@ -2161,19 +2175,25 @@ struct GroupMemberActionSheet: View {
 
                 if canModerate {
                     Section("禁言") {
-                        banButton("禁言 10 分钟", duration: 600, icon: "clock")
-                        banButton("禁言 1 小时", duration: 3600, icon: "clock")
-                        banButton("禁言 1 天", duration: 86400, icon: "clock")
-                        Button {
-                            setBan(duration: 0, label: "解除禁言")
-                        } label: {
-                            Label("解除禁言", systemImage: "speaker.wave.2")
+                        if isBanned {
+                            Button {
+                                setBan(duration: 0, label: "解除禁言")
+                            } label: {
+                                Label("解除禁言", systemImage: "speaker.wave.2.fill")
+                            }
+                            .disabled(busyAction != nil)
+                        } else {
+                            Button {
+                                showBanPicker = true
+                            } label: {
+                                Label("禁言", systemImage: "clock")
+                            }
+                            .disabled(busyAction != nil)
                         }
-                        .disabled(busyAction != nil)
                     }
                 }
 
-                if isOwner && current.userId != myId {
+                if isOwner && !isSelf {
                     Section("管理员") {
                         Button {
                             setAdmin(enable: current.role != "admin")
@@ -2183,6 +2203,9 @@ struct GroupMemberActionSheet: View {
                         }
                         .disabled(busyAction != nil)
                     }
+                }
+
+                if isOwner {
                     Section {
                         TextField("输入群头衔，留空清除", text: $titleDraft)
                             .textInputAutocapitalization(.never)
@@ -2195,6 +2218,10 @@ struct GroupMemberActionSheet: View {
                         .disabled(busyAction != nil || titleDraft.trimmingCharacters(in: .whitespacesAndNewlines) == (current.title ?? ""))
                     } header: {
                         Text("群头衔")
+                    } footer: {
+                        if isSelf {
+                            Text("群主可以在群管理中管理自己的群头衔。")
+                        }
                     }
                 }
 
@@ -2214,7 +2241,12 @@ struct GroupMemberActionSheet: View {
             .listStyle(.insetGrouped)
             .navigationTitle("成员管理")
             .navigationBarTitleDisplayMode(.inline)
-            .chevronBackButton()
+            .sheetCloseButton()
+            .sheet(isPresented: $showBanPicker) {
+                BanDurationPickerSheet(memberName: current.displayName) { seconds in
+                    setBan(duration: seconds, label: "已禁言 \(Self.formatDuration(seconds))")
+                }
+            }
             .confirmationDialog("移出群聊", isPresented: $confirmKick, titleVisibility: .visible) {
                 Button("移出 \(current.displayName)", role: .destructive) { kick() }
                 Button("取消", role: .cancel) {}
@@ -2242,23 +2274,26 @@ struct GroupMemberActionSheet: View {
                 if let t = toast {
                     Text(t)
                         .font(.footnote.weight(.medium))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.primary)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
-                        .background(Capsule().fill(Color.black.opacity(0.78)))
+                        .background(.regularMaterial, in: Capsule())
+                        .overlay(Capsule().stroke(Color.primary.opacity(0.06), lineWidth: 0.5))
                         .padding(.top, 8)
                 }
             }
         }
     }
 
-    private func banButton(_ title: String, duration: Int, icon: String) -> some View {
-        Button {
-            setBan(duration: duration, label: title)
-        } label: {
-            Label(title, systemImage: icon)
-        }
-        .disabled(busyAction != nil)
+    static func formatDuration(_ seconds: Int) -> String {
+        let d = seconds / 86400
+        let h = (seconds % 86400) / 3600
+        let m = (seconds % 3600) / 60
+        var parts: [String] = []
+        if d > 0 { parts.append("\(d)天") }
+        if h > 0 { parts.append("\(h)小时") }
+        if m > 0 { parts.append("\(m)分钟") }
+        return parts.isEmpty ? "0分钟" : parts.joined()
     }
 
     private func setBan(duration: Int, label: String) {
@@ -2267,6 +2302,11 @@ struct GroupMemberActionSheet: View {
         Task { @MainActor in
             do {
                 try await app.setGroupBan(groupId: groupId, userId: current.userId, duration: duration)
+                let until: Int64 = duration > 0 ? Int64(Date().timeIntervalSince1970) + Int64(duration) : 0
+                let updated = MemberItem(userId: current.userId, nickname: current.nickname, card: current.card,
+                                         avatar: current.avatar, role: current.role, title: current.title,
+                                         shutUpTimestamp: until)
+                apply(updated)
                 toast = "\(label)：\(current.displayName)"
             } catch {
                 errorText = "禁言设置失败：\(error.localizedDescription)"
@@ -2282,7 +2322,8 @@ struct GroupMemberActionSheet: View {
             do {
                 try await app.setGroupAdmin(groupId: groupId, userId: current.userId, enable: enable)
                 let updated = MemberItem(userId: current.userId, nickname: current.nickname, card: current.card,
-                                         avatar: current.avatar, role: enable ? "admin" : "member", title: current.title)
+                                         avatar: current.avatar, role: enable ? "admin" : "member",
+                                         title: current.title, shutUpTimestamp: current.shutUpTimestamp)
                 apply(updated)
                 toast = enable ? "已设为管理员" : "已取消管理员"
             } catch {
@@ -2300,7 +2341,8 @@ struct GroupMemberActionSheet: View {
             do {
                 try await app.setGroupSpecialTitle(groupId: groupId, userId: current.userId, title: t)
                 let updated = MemberItem(userId: current.userId, nickname: current.nickname, card: current.card,
-                                         avatar: current.avatar, role: current.role, title: t.isEmpty ? nil : t)
+                                         avatar: current.avatar, role: current.role, title: t.isEmpty ? nil : t,
+                                         shutUpTimestamp: current.shutUpTimestamp)
                 apply(updated)
                 toast = t.isEmpty ? "已清除群头衔" : "已更新群头衔"
             } catch {
@@ -2330,6 +2372,101 @@ struct GroupMemberActionSheet: View {
         current = updated
         if let idx = members.firstIndex(where: { $0.userId == updated.userId }) {
             members[idx] = updated
+        }
+    }
+}
+
+/// 禁言时长轮盘：最大 29 天 13 小时 59 分
+struct BanDurationPickerSheet: View {
+    let memberName: String
+    let onConfirm: (Int) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var days = 0
+    @State private var hours = 0
+    @State private var minutes = 10
+
+    private var hourRange: [Int] {
+        Array(0...(days >= 29 ? 13 : 23))
+    }
+
+    private var totalSeconds: Int {
+        days * 86400 + hours * 3600 + minutes * 60
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 14) {
+                Text("禁言 \(memberName)")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 10)
+
+                HStack(spacing: 0) {
+                    Picker("天", selection: $days) {
+                        ForEach(0...29, id: \.self) { d in
+                            Text("\(d)天").tag(d)
+                        }
+                    }
+                    .pickerStyle(.wheel)
+                    .frame(maxWidth: .infinity)
+                    .clipped()
+
+                    Picker("小时", selection: $hours) {
+                        ForEach(hourRange, id: \.self) { h in
+                            Text("\(h)小时").tag(h)
+                        }
+                    }
+                    .pickerStyle(.wheel)
+                    .frame(maxWidth: .infinity)
+                    .clipped()
+
+                    Picker("分钟", selection: $minutes) {
+                        ForEach(0...59, id: \.self) { m in
+                            Text("\(m)分钟").tag(m)
+                        }
+                    }
+                    .pickerStyle(.wheel)
+                    .frame(maxWidth: .infinity)
+                    .clipped()
+                }
+                .frame(height: 216)
+                .onChange(of: days) { _, newValue in
+                    if newValue >= 29 && hours > 13 { hours = 13 }
+                }
+                .onChange(of: hours) { _, newValue in
+                    if days >= 29 && newValue > 13 { hours = 13 }
+                }
+
+                Text("将禁言 \(GroupMemberActionSheet.formatDuration(totalSeconds))（上限 29天13小时59分）")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+
+                Button {
+                    onConfirm(totalSeconds)
+                    dismiss()
+                } label: {
+                    Text("确定禁言")
+                        .font(.system(size: 16, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Theme.brand)
+                .disabled(totalSeconds <= 0)
+                .padding(.horizontal, 20)
+                .padding(.bottom, 10)
+                Spacer(minLength: 0)
+            }
+            .navigationTitle("禁言时长")
+            .navigationBarTitleDisplayMode(.inline)
+            .sheetCloseButton()
+        }
+        .presentationDetents([.height(420)])
+        .presentationDragIndicator(.visible)
+        .onAppear {
+            days = 0
+            hours = 0
+            minutes = 10
         }
     }
 }
@@ -2379,7 +2516,7 @@ struct GroupMemberRemoveSheet: View {
             .listStyle(.insetGrouped)
             .navigationTitle("移除成员")
             .navigationBarTitleDisplayMode(.inline)
-            .chevronBackButton()
+            .sheetCloseButton()
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(selected.isEmpty ? "移出" : "移出(\(selected.count))") {
@@ -2485,7 +2622,7 @@ struct GroupInviteSheet: View {
             }
             .navigationTitle("邀请好友")
             .navigationBarTitleDisplayMode(.inline)
-            .chevronBackButton()
+            .sheetCloseButton()
         }
     }
 }
@@ -2549,13 +2686,333 @@ struct GroupCardEditPage: View {
                     let m = members[idx]
                     let newCard: String? = trimmed.isEmpty ? m.nickname : trimmed
                     members[idx] = MemberItem(userId: m.userId, nickname: m.nickname, card: newCard,
-                                              avatar: m.avatar, role: m.role, title: m.title)
+                                              avatar: m.avatar, role: m.role, title: m.title,
+                                              shutUpTimestamp: m.shutUpTimestamp)
                 }
                 saving = false
                 dismiss()
             } catch {
                 saving = false
                 errorText = "修改群昵称失败：\(error.localizedDescription)"
+            }
+        }
+    }
+}
+
+// MARK: - 群文件查询与下载
+
+private struct DownloadedGroupFile: Identifiable {
+    let id = UUID()
+    let url: URL
+}
+
+private func qlFormatFileSize(_ bytes: Int64) -> String {
+    if bytes <= 0 { return "0 B" }
+    return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+}
+
+struct GroupFilesSheet: View {
+    let groupId: Int64
+    let groupName: String
+    @EnvironmentObject private var app: AppState
+    @State private var files: [GroupFileItem] = []
+    @State private var folders: [GroupFolderItem] = []
+    @State private var loading = true
+    @State private var errorText: String?
+    @State private var downloadError: String?
+    @State private var downloadingId: String?
+    @State private var downloaded: DownloadedGroupFile?
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if loading && files.isEmpty && folders.isEmpty {
+                    VStack(spacing: 10) {
+                        ProgressView()
+                        Text("正在加载群文件…").font(.footnote).foregroundStyle(.secondary)
+                    }
+                } else if let e = errorText, files.isEmpty && folders.isEmpty {
+                    VStack(spacing: 12) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 34))
+                            .foregroundStyle(.orange)
+                        Text("加载群文件失败").font(.headline)
+                        Text(e).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                        Button {
+                            Task { await load() }
+                        } label: {
+                            Label("重试", systemImage: "arrow.clockwise")
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                    .padding(.horizontal, 24)
+                } else if files.isEmpty && folders.isEmpty {
+                    ContentUnavailableView("暂无群文件", systemImage: "folder",
+                                           description: Text("这个群还没有上传文件"))
+                } else {
+                    List {
+                        if !folders.isEmpty {
+                            Section("文件夹") {
+                                ForEach(folders) { folder in
+                                    NavigationLink {
+                                        GroupFolderFilesPage(groupId: groupId, folder: folder)
+                                    } label: {
+                                        HStack(spacing: 12) {
+                                            Image(systemName: "folder.fill")
+                                                .font(.system(size: 22))
+                                                .foregroundStyle(Color.orange)
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Text(folder.name).lineLimit(2)
+                                                Text(verbatim: "\(max(folder.totalFileCount, 0)) 个文件")
+                                                    .font(.caption)
+                                                    .foregroundStyle(.secondary)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Section("文件") {
+                            if files.isEmpty {
+                                Text("根目录暂无文件").foregroundStyle(.secondary)
+                            } else {
+                                ForEach(files) { file in
+                                    fileRow(file)
+                                }
+                            }
+                        }
+                    }
+                    .listStyle(.insetGrouped)
+                    .refreshable { await load() }
+                }
+            }
+            .navigationTitle("群文件")
+            .navigationBarTitleDisplayMode(.inline)
+            .sheetCloseButton()
+            .task { await load() }
+            .sheet(item: $downloaded) { item in
+                ShareSheetView(items: [item.url])
+            }
+            .alert("下载失败", isPresented: Binding(
+                get: { downloadError != nil },
+                set: { if !$0 { downloadError = nil } }
+            )) {
+                Button("好", role: .cancel) {}
+            } message: {
+                Text(downloadError ?? "")
+            }
+        }
+    }
+
+    private func fileRow(_ file: GroupFileItem) -> some View {
+        Button {
+            startDownload(file)
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "doc.fill")
+                    .font(.system(size: 22))
+                    .foregroundStyle(Theme.brand)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(file.name)
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(2)
+                    Text(verbatim: "\(qlFormatFileSize(file.size)) · \(TimeFmt.relative(file.uploadTime))" + (file.uploaderName.isEmpty ? "" : " · \(file.uploaderName)"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 6)
+                if downloadingId == file.id {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: "arrow.down.circle")
+                        .font(.system(size: 20))
+                        .foregroundStyle(Theme.brand)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(downloadingId != nil)
+    }
+
+    private func load() async {
+        if files.isEmpty && folders.isEmpty { loading = true }
+        errorText = nil
+        defer { loading = false }
+        do {
+            let data = try await app.fetchGroupRootFiles(groupId: groupId)
+            files = data.files
+            folders = data.folders
+        } catch {
+            errorText = error.localizedDescription
+        }
+    }
+
+    private func startDownload(_ file: GroupFileItem) {
+        guard downloadingId == nil else { return }
+        downloadingId = file.id
+        Task { @MainActor in
+            defer { downloadingId = nil }
+            do {
+                let url = try await app.groupFileDownloadURL(groupId: groupId, fileId: file.fileId, busid: file.busid)
+                let (tmp, _) = try await URLSession.shared.download(from: url)
+                let dir = FileManager.default.temporaryDirectory.appendingPathComponent("QinglanDownloads", isDirectory: true)
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                let bad = CharacterSet(charactersIn: "/\\:\0")
+                let safeName = file.name.components(separatedBy: bad).joined(separator: "_")
+                let dest = dir.appendingPathComponent(safeName.isEmpty ? file.id.replacingOccurrences(of: "/", with: "_") : safeName)
+                if FileManager.default.fileExists(atPath: dest.path) {
+                    try FileManager.default.removeItem(at: dest)
+                }
+                try FileManager.default.moveItem(at: tmp, to: dest)
+                downloaded = DownloadedGroupFile(url: dest)
+            } catch {
+                downloadError = "下载群文件失败：\(error.localizedDescription)"
+            }
+        }
+    }
+}
+
+struct GroupFolderFilesPage: View {
+    let groupId: Int64
+    let folder: GroupFolderItem
+    @EnvironmentObject private var app: AppState
+    @State private var files: [GroupFileItem] = []
+    @State private var folders: [GroupFolderItem] = []
+    @State private var loading = true
+    @State private var errorText: String?
+    @State private var downloadError: String?
+    @State private var downloadingId: String?
+    @State private var downloaded: DownloadedGroupFile?
+
+    var body: some View {
+        List {
+            if loading && files.isEmpty && folders.isEmpty {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text("正在加载…").foregroundStyle(.secondary)
+                }
+            } else if let e = errorText, files.isEmpty && folders.isEmpty {
+                Section {
+                    Button {
+                        Task { await load() }
+                    } label: {
+                        Label("加载失败，点击重试", systemImage: "arrow.clockwise")
+                    }
+                    Text(e).font(.footnote).foregroundStyle(.secondary)
+                }
+            } else if files.isEmpty && folders.isEmpty {
+                ContentUnavailableView("文件夹为空", systemImage: "folder",
+                                       description: Text("这个文件夹里还没有文件"))
+                    .listRowBackground(Color.clear)
+            } else {
+                if !folders.isEmpty {
+                    Section("文件夹") {
+                        ForEach(folders) { f in
+                            NavigationLink {
+                                GroupFolderFilesPage(groupId: groupId, folder: f)
+                            } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: "folder.fill")
+                                        .font(.system(size: 21))
+                                        .foregroundStyle(Color.orange)
+                                    Text(f.name).lineLimit(2)
+                                }
+                            }
+                        }
+                    }
+                }
+                if !files.isEmpty {
+                    Section("文件") {
+                        ForEach(files) { file in
+                            Button {
+                                startDownload(file)
+                            } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: "doc.fill")
+                                        .font(.system(size: 21))
+                                        .foregroundStyle(Theme.brand)
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(file.name)
+                                            .font(.system(size: 15, weight: .medium))
+                                            .foregroundStyle(.primary)
+                                            .lineLimit(2)
+                                        Text(verbatim: "\(qlFormatFileSize(file.size)) · \(TimeFmt.relative(file.uploadTime))")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer(minLength: 6)
+                                    if downloadingId == file.id {
+                                        ProgressView().controlSize(.small)
+                                    } else {
+                                        Image(systemName: "arrow.down.circle")
+                                            .font(.system(size: 20))
+                                            .foregroundStyle(Theme.brand)
+                                    }
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(downloadingId != nil)
+                        }
+                    }
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle(folder.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .chevronBackButton()
+        .task { await load() }
+        .refreshable { await load() }
+        .sheet(item: $downloaded) { item in
+            ShareSheetView(items: [item.url])
+        }
+        .alert("下载失败", isPresented: Binding(
+            get: { downloadError != nil },
+            set: { if !$0 { downloadError = nil } }
+        )) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(downloadError ?? "")
+        }
+    }
+
+    private func load() async {
+        if files.isEmpty && folders.isEmpty { loading = true }
+        errorText = nil
+        defer { loading = false }
+        do {
+            let data = try await app.fetchGroupFolderFiles(groupId: groupId, folderId: folder.folderId)
+            files = data.files
+            folders = data.folders
+        } catch {
+            errorText = error.localizedDescription
+        }
+    }
+
+    private func startDownload(_ file: GroupFileItem) {
+        guard downloadingId == nil else { return }
+        downloadingId = file.id
+        Task { @MainActor in
+            defer { downloadingId = nil }
+            do {
+                let url = try await app.groupFileDownloadURL(groupId: groupId, fileId: file.fileId, busid: file.busid)
+                let (tmp, _) = try await URLSession.shared.download(from: url)
+                let dir = FileManager.default.temporaryDirectory.appendingPathComponent("QinglanDownloads", isDirectory: true)
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                let bad = CharacterSet(charactersIn: "/\\:\0")
+                let safeName = file.name.components(separatedBy: bad).joined(separator: "_")
+                let dest = dir.appendingPathComponent(safeName.isEmpty ? file.id.replacingOccurrences(of: "/", with: "_") : safeName)
+                if FileManager.default.fileExists(atPath: dest.path) {
+                    try FileManager.default.removeItem(at: dest)
+                }
+                try FileManager.default.moveItem(at: tmp, to: dest)
+                downloaded = DownloadedGroupFile(url: dest)
+            } catch {
+                downloadError = "下载群文件失败：\(error.localizedDescription)"
             }
         }
     }
@@ -2569,10 +3026,14 @@ struct ChatHistorySearchPage: View {
     @EnvironmentObject private var app: AppState
     @State private var query = ""
 
+    private var trimmedQuery: String {
+        query.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     private var results: [ChatMessage] {
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let q = trimmedQuery.lowercased()
+        guard !q.isEmpty else { return [] }
         let all = app.messages(for: conversationKey).reversed()
-        guard !q.isEmpty else { return Array(all) }
         return all.filter { m in
             let text = (m.text ?? m.displayText).lowercased()
             let sender = (m.sender?.displayName ?? "").lowercased()
@@ -2582,22 +3043,24 @@ struct ChatHistorySearchPage: View {
 
     var body: some View {
         List {
-            ForEach(results) { m in
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text(m.isMine ? "我" : (m.sender?.displayName ?? "成员"))
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        Text(TimeFmt.chat(m.time))
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
+            if !trimmedQuery.isEmpty {
+                ForEach(results) { m in
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text(m.isMine ? "我" : (m.sender?.displayName ?? "成员"))
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Text(TimeFmt.chat(m.time))
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                        Text(m.displayText)
+                            .font(.system(size: 15))
+                            .lineLimit(3)
                     }
-                    Text(m.displayText)
-                        .font(.system(size: 15))
-                        .lineLimit(3)
+                    .padding(.vertical, 2)
                 }
-                .padding(.vertical, 2)
             }
         }
         .listStyle(.plain)
@@ -2606,7 +3069,18 @@ struct ChatHistorySearchPage: View {
         .chevronBackButton()
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索聊天记录")
         .overlay {
-            if results.isEmpty {
+            if trimmedQuery.isEmpty {
+                VStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 34, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    Text("搜索聊天记录")
+                        .font(.headline)
+                    Text("输入关键词后才会显示匹配的消息")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            } else if results.isEmpty {
                 ContentUnavailableView.search(text: query)
             }
         }
@@ -2664,7 +3138,7 @@ struct GroupAlbumSheet: View {
             }
             .navigationTitle("相册")
             .navigationBarTitleDisplayMode(.inline)
-            .chevronBackButton()
+            .sheetCloseButton()
         }
     }
 
@@ -2719,40 +3193,59 @@ struct GroupRemarkEditPage: View {
 
 struct GroupNameEditPage: View {
     let groupId: Int64
+    let canEdit: Bool
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var app: AppState
     @State private var name: String
     @State private var saving = false
     @State private var errorText: String?
 
-    init(groupId: Int64, initialName: String) {
+    init(groupId: Int64, initialName: String, canEdit: Bool = true) {
         self.groupId = groupId
+        self.canEdit = canEdit
         self._name = State(initialValue: initialName)
     }
 
     var body: some View {
-        Form {
-            Section {
-                TextField("输入群名称", text: $name)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-            } footer: {
-                Text("仅群主和管理员可以修改群名称。")
+        Group {
+            if canEdit {
+                Form {
+                    Section {
+                        TextField("输入群名称", text: $name)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                    } footer: {
+                        Text("群主和管理员可以修改群名称。")
+                    }
+                }
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        if saving {
+                            ProgressView()
+                        } else {
+                            Button("保存") { save() }
+                                .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        }
+                    }
+                }
+            } else {
+                Form {
+                    Section {
+                        Text(name)
+                            .font(.system(size: 17))
+                            .foregroundStyle(.primary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                            .padding(.vertical, 2)
+                    } footer: {
+                        Text("仅群主和管理员可以修改群名称，当前仅可查看完整名称。")
+                    }
+                }
             }
         }
         .navigationTitle("群名称")
         .navigationBarTitleDisplayMode(.inline)
         .chevronBackButton()
-        .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                if saving {
-                    ProgressView()
-                } else {
-                    Button("保存") { save() }
-                        .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-            }
-        }
         .alert("保存失败", isPresented: Binding(
             get: { errorText != nil },
             set: { if !$0 { errorText = nil } }
@@ -2765,7 +3258,7 @@ struct GroupNameEditPage: View {
 
     private func save() {
         let t = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty, !saving else { return }
+        guard canEdit, !t.isEmpty, !saving else { return }
         saving = true
         Task { @MainActor in
             do {
@@ -2869,7 +3362,7 @@ struct GroupNoticePage: View {
                 }
                 .navigationTitle("发布群公告")
                 .navigationBarTitleDisplayMode(.inline)
-                .chevronBackButton()
+                .sheetCloseButton()
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("发布") { publish() }
@@ -3054,7 +3547,7 @@ struct GroupEssenceSheet: View {
             .listStyle(.insetGrouped)
             .navigationTitle("精华消息")
             .navigationBarTitleDisplayMode(.inline)
-            .chevronBackButton()
+            .sheetCloseButton()
             .task { await load() }
             .refreshable { await load() }
             .alert("操作失败", isPresented: Binding(

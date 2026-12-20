@@ -1,4 +1,6 @@
 import SwiftUI
+import UIKit
+import CryptoKit
 
 /// 统一的左上角返回按钮：只显示返回箭头，不显示上一页标题文字
 struct ChevronBackButton: View {
@@ -22,11 +24,96 @@ extension View {
     func chevronBackButton() -> some View {
         self
             .navigationBarBackButtonHidden(true)
+            .background(
+                InteractivePopGestureHost()
+                    .frame(width: 0, height: 0)
+                    .allowsHitTesting(false)
+            )
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     ChevronBackButton()
                 }
             }
+    }
+}
+
+/// 隐藏系统返回按钮后重新启用系统左滑返回手势
+struct InteractivePopGestureHost: UIViewControllerRepresentable {
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIViewController(context: Context) -> HostController {
+        let vc = HostController()
+        vc.coordinator = context.coordinator
+        return vc
+    }
+
+    func updateUIViewController(_ uiViewController: HostController, context: Context) {
+        uiViewController.coordinator = context.coordinator
+        uiViewController.attachGesture()
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        weak var navigationController: UINavigationController?
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let nav = navigationController else { return false }
+            return nav.viewControllers.count > 1 && nav.transitionCoordinator == nil
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+            false
+        }
+    }
+
+    final class HostController: UIViewController {
+        weak var coordinator: Coordinator?
+
+        override func loadView() {
+            let v = UIView()
+            v.backgroundColor = .clear
+            v.isUserInteractionEnabled = false
+            view = v
+        }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            attachGesture()
+        }
+
+        override func viewWillAppear(_ animated: Bool) {
+            super.viewWillAppear(animated)
+            attachGesture()
+        }
+
+        override func viewWillLayoutSubviews() {
+            super.viewWillLayoutSubviews()
+            attachGesture()
+        }
+
+        override func didMove(toParent parent: UIViewController?) {
+            super.didMove(toParent: parent)
+            DispatchQueue.main.async { [weak self] in self?.attachGesture() }
+        }
+
+        private var resolvedNavigationController: UINavigationController? {
+            if let nav = navigationController { return nav }
+            var p = parent
+            while let cur = p {
+                if let nav = cur.navigationController { return nav }
+                if let nav = cur as? UINavigationController { return nav }
+                p = cur.parent
+            }
+            return nil
+        }
+
+        func attachGesture() {
+            guard let nav = resolvedNavigationController,
+                  let gesture = nav.interactivePopGestureRecognizer else { return }
+            coordinator?.navigationController = nav
+            gesture.isEnabled = true
+            gesture.delegate = coordinator
+        }
     }
 }
 
@@ -59,22 +146,25 @@ struct AvatarView: View {
     let urlString: String?
     var size: CGFloat = 46
     var isGroup: Bool = false
+    @State private var image: UIImage?
+
+    init(urlString: String?, size: CGFloat = 46, isGroup: Bool = false) {
+        self.urlString = urlString
+        self.size = size
+        self.isGroup = isGroup
+        if let s = urlString, !s.isEmpty, let url = URL(string: s), let cached = ImageDiskCache.cached(url) {
+            _image = State(initialValue: cached)
+        } else {
+            _image = State(initialValue: nil)
+        }
+    }
 
     var body: some View {
         Group {
-            if let s = urlString, !s.isEmpty, let url = URL(string: s) {
-                AsyncImage(url: url) { phase in
-                    switch phase {
-                    case .success(let image):
-                        image.resizable().scaledToFill()
-                    case .failure:
-                        placeholder
-                    case .empty:
-                        placeholder
-                    @unknown default:
-                        placeholder
-                    }
-                }
+            if let image = image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
             } else {
                 placeholder
             }
@@ -82,6 +172,18 @@ struct AvatarView: View {
         .frame(width: size, height: size)
         .clipShape(Circle())
         .overlay(Circle().stroke(Color.black.opacity(0.05), lineWidth: 0.5))
+        .task(id: urlString) {
+            guard let s = urlString, !s.isEmpty, let url = URL(string: s) else { return }
+            // 先顶着本地缓存，再在后台核对是否有更新；没变化不刷新界面
+            if let cached = ImageDiskCache.cached(url) {
+                if image == nil { image = cached }
+            }
+            if let refreshed = await ImageDiskCache.refreshIfStale(url) {
+                image = refreshed
+            } else if image == nil, let cached = ImageDiskCache.cached(url) {
+                image = cached
+            }
+        }
     }
 
     private var placeholder: some View {
@@ -91,6 +193,98 @@ struct AvatarView: View {
                 .font(.system(size: size * 0.40))
                 .foregroundStyle(.white.opacity(0.92))
         }
+    }
+}
+
+/// 图片内存 + 磁盘缓存：先显示旧图，后台校验，内容没变则保持不动
+enum ImageDiskCache {
+    private static let memory = NSCache<NSString, UIImage>()
+    private static let trustDelegate = SelfSignedTrustDelegate()
+    private static let refreshInterval: TimeInterval = 300
+
+    private static let directory: URL = {
+        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        let dir = base.appendingPathComponent("QinglanImageCache", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }()
+
+    private static let session: URLSession = {
+        let cfg = URLSessionConfiguration.default
+        cfg.timeoutIntervalForRequest = 15
+        cfg.timeoutIntervalForResource = 30
+        cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
+        return URLSession(configuration: cfg, delegate: trustDelegate, delegateQueue: nil)
+    }()
+
+    private static func key(_ url: URL) -> String {
+        let digest = SHA256.hash(data: Data(url.absoluteString.utf8))
+        return digest.map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func fileURL(_ url: URL) -> URL {
+        directory.appendingPathComponent(key(url)).appendingPathExtension("img")
+    }
+
+    static func cached(_ url: URL) -> UIImage? {
+        let k = key(url) as NSString
+        if let hit = memory.object(forKey: k) { return hit }
+        guard let data = try? Data(contentsOf: fileURL(url)),
+              let img = UIImage(data: data) else { return nil }
+        memory.setObject(img, forKey: k)
+        return img
+    }
+
+    private static func isFresh(_ url: URL) -> Bool {
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: fileURL(url).path),
+              let date = attrs[.modificationDate] as? Date else { return false }
+        return Date().timeIntervalSince(date) < refreshInterval
+    }
+
+    private static func touch(_ url: URL) {
+        try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: fileURL(url).path)
+    }
+
+    /// 强制拉取并比对：与磁盘旧图一致时返回 nil（不触发 UI 刷新）
+    private static func fetchAndCompare(_ url: URL) async throws -> UIImage? {
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+        req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148", forHTTPHeaderField: "User-Agent")
+        if url.host?.contains("qlogo") == true || url.host?.contains("qpic") == true {
+            req.setValue("https://qzone.qq.com/", forHTTPHeaderField: "Referer")
+        }
+        req.setValue("image/avif,image/webp,image/apng,image/*,*/*;q=0.8", forHTTPHeaderField: "Accept")
+        let (data, response) = try await session.data(for: req)
+        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
+              let img = UIImage(data: data) else {
+            throw URLError(.badServerResponse)
+        }
+        let file = fileURL(url)
+        if let old = try? Data(contentsOf: file), old == data {
+            touch(url)
+            memory.setObject(img, forKey: key(url) as NSString)
+            return nil
+        }
+        try? data.write(to: file, options: .atomic)
+        memory.setObject(img, forKey: key(url) as NSString)
+        return img
+    }
+
+    /// 头像等：有缓存先显示；超过刷新间隔才回源检查，未变化返回 nil
+    static func refreshIfStale(_ url: URL) async -> UIImage? {
+        if cached(url) != nil && isFresh(url) { return nil }
+        do {
+            return try await fetchAndCompare(url)
+        } catch {
+            return nil
+        }
+    }
+
+    /// 聊天图片等：命中缓存直接返回，不重复下载
+    static func fetch(_ url: URL) async throws -> UIImage {
+        if let hit = cached(url) { return hit }
+        if let changed = try await fetchAndCompare(url) { return changed }
+        if let hit = cached(url) { return hit }
+        throw URLError(.cannotLoadFromNetwork)
     }
 }
 

@@ -1,6 +1,61 @@
 import Foundation
 import SwiftUI
 
+// MARK: - 本地查询缓存（先显示上次结果，后台核对有变化再刷新）
+
+private struct BootstrapCachePayload: Codable {
+    let me: MeData?
+    let groups: [GroupItem]
+    let friends: [FriendItem]
+}
+
+private struct ConversationCachePayload: Codable {
+    let messages: [ChatMessage]
+    let hasMore: Bool
+}
+
+private enum ClientCacheStore {
+    static var directory: URL = {
+        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        let dir = base.appendingPathComponent("QinglanDataCache", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }()
+
+    static func read<T: Decodable>(_ type: T.Type, _ name: String) -> T? {
+        let url = directory.appendingPathComponent(name)
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(type, from: data)
+    }
+
+    static func write<T: Encodable>(_ value: T, _ name: String) {
+        let url = directory.appendingPathComponent(name)
+        guard let data = try? JSONEncoder().encode(value) else { return }
+        try? data.write(to: url, options: .atomic)
+    }
+
+    static func conversationKey(fromCacheFile name: String) -> ConversationKey? {
+        guard name.hasPrefix("conv-"), name.hasSuffix(".json") else { return nil }
+        let core = String(name.dropFirst(5).dropLast(5))
+        guard let first = core.first, let id = Int64(core.dropFirst()) else { return nil }
+        if first == "g" { return .group(id) }
+        if first == "f" { return .friend(id) }
+        return nil
+    }
+
+    static func readConversations() -> [(ConversationKey, ConversationCachePayload)] {
+        let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+        var out: [(ConversationKey, ConversationCachePayload)] = []
+        for file in files {
+            let name = file.lastPathComponent
+            guard let key = conversationKey(fromCacheFile: name),
+                  let payload = read(ConversationCachePayload.self, name) else { continue }
+            out.append((key, payload))
+        }
+        return out
+    }
+}
+
 @MainActor
 final class AppState: ObservableObject {
     @Published var me: MeData?
@@ -33,6 +88,10 @@ final class AppState: ObservableObject {
     @Published var groupMemberRoles: [Int64: [Int64: String]] = [:]
     /// 每个群已加载的成员昵称/群名片，用于群事件文案显示成员名字
     @Published var groupMemberNames: [Int64: [Int64: String]] = [:]
+    /// 好友公开资料缓存（按 QQ 号字符串索引，持久化到磁盘）
+    @Published var friendProfiles: [String: FriendProfile] = [:]
+    /// 群成员列表缓存（先展示旧成员，后台核对有变化再刷新）
+    @Published var groupMembersByGroup: [String: [MemberItem]] = [:]
     @Published var demoNotices: [GroupNoticeItem] = []
     @Published var demoEssenceMessageIds: Set<Int64> = []
 
@@ -54,7 +113,62 @@ final class AppState: ObservableObject {
         if let arr = ud.array(forKey: "ql_pinned_convs") as? [String] { pinnedConversationKeys = Set(arr) }
         if let arr = ud.array(forKey: "ql_muted_convs") as? [String] { mutedConversationKeys = Set(arr) }
         if let dict = ud.dictionary(forKey: "ql_group_remarks") as? [String: String] { groupRemarks = dict }
+        if !ud.bool(forKey: "QLPreviewDemo") {
+            if let snap = ClientCacheStore.read(BootstrapCachePayload.self, "bootstrap.json") {
+                me = snap.me
+                groups = snap.groups
+                friends = snap.friends
+            }
+            if let profiles = ClientCacheStore.read([String: FriendProfile].self, "friend_profiles.json") {
+                friendProfiles = profiles
+            }
+            if let members = ClientCacheStore.read([String: [MemberItem]].self, "group_members.json") {
+                groupMembersByGroup = members
+            }
+            for (key, payload) in ClientCacheStore.readConversations() {
+                messagesByConversation[key] = payload.messages
+                hasMoreOlder[key] = payload.hasMore
+            }
+        }
         setupSocket()
+    }
+
+    private func saveBootstrapCache() {
+        guard !UserDefaults.standard.bool(forKey: "QLPreviewDemo") else { return }
+        ClientCacheStore.write(BootstrapCachePayload(me: me, groups: groups, friends: friends), "bootstrap.json")
+    }
+
+    private func saveFriendProfilesCache() {
+        guard !UserDefaults.standard.bool(forKey: "QLPreviewDemo") else { return }
+        ClientCacheStore.write(friendProfiles, "friend_profiles.json")
+    }
+
+    private func saveGroupMembersCache() {
+        guard !UserDefaults.standard.bool(forKey: "QLPreviewDemo") else { return }
+        ClientCacheStore.write(groupMembersByGroup, "group_members.json")
+    }
+
+    private func saveConversationCache(_ key: ConversationKey) {
+        guard !UserDefaults.standard.bool(forKey: "QLPreviewDemo") else { return }
+        let name: String
+        switch key {
+        case .group(let id): name = "conv-g\(id).json"
+        case .friend(let id): name = "conv-f\(id).json"
+        }
+        let payload = ConversationCachePayload(messages: messagesByConversation[key] ?? [],
+                                               hasMore: hasMoreOlder[key] ?? false)
+        ClientCacheStore.write(payload, name)
+    }
+
+    /// 先将新结果与旧结果对比，只有发生变动才更新界面并落盘
+    private func applyBootstrap(me m: MeData, groups g: GroupsData, friends f: FriendsData) {
+        var changed = false
+        if self.me != m { self.me = m; changed = true }
+        if self.groups != g.groups { self.groups = g.groups; changed = true }
+        if self.friends != f.friends { self.friends = f.friends; changed = true }
+        if let ls = m.latestSeq { self.latestSeq = max(self.latestSeq, ls) }
+        if let ls = g.latestSeq { self.latestSeq = max(self.latestSeq, ls) }
+        if changed { saveBootstrapCache() }
     }
 
     // MARK: - 群备注（本地保存，类似 QQ 的群备注）
@@ -577,24 +691,22 @@ final class AppState: ObservableObject {
             hasBootstrapped = true
             return
         }
-        loading = true
-        defer { loading = false }
+        let hasCached = me != nil || !groups.isEmpty || !friends.isEmpty
+        if !hasCached { loading = true }
+        defer { if !hasCached { loading = false } }
         do {
             async let meTask = api.me()
             async let groupsTask = api.groups()
             async let friendsTask = api.friends()
             let (m, g, f) = try await (meTask, groupsTask, friendsTask)
-            self.me = m
-            self.groups = g.groups
-            self.friends = f.friends
-            if let ls = m.latestSeq { self.latestSeq = max(self.latestSeq, ls) }
-            if let ls = g.latestSeq { self.latestSeq = max(self.latestSeq, ls) }
+            applyBootstrap(me: m, groups: g, friends: f)
             self.bannerError = nil
             self.hasBootstrapped = true
             if !socket.connected { socket.connect(sinceSeq: latestSeq) }
             await refreshSearchIndex(showError: false)
         } catch {
-            self.bannerError = error.localizedDescription
+            // 有本地缓存时继续顶着旧数据，不用错误页盖住
+            if hasCached { hasBootstrapped = true } else { self.bannerError = error.localizedDescription }
         }
     }
 
@@ -605,15 +717,14 @@ final class AppState: ObservableObject {
             async let groupsTask = api.groups()
             async let friendsTask = api.friends()
             let (m, g, f) = try await (meTask, groupsTask, friendsTask)
-            self.me = m
-            self.groups = g.groups
-            self.friends = f.friends
-            if let ls = m.latestSeq { self.latestSeq = max(self.latestSeq, ls) }
-            if let ls = g.latestSeq { self.latestSeq = max(self.latestSeq, ls) }
+            applyBootstrap(me: m, groups: g, friends: f)
             self.bannerError = nil
             if !socket.connected { socket.connect(sinceSeq: latestSeq) }
         } catch {
-            self.bannerError = error.localizedDescription
+            // 保留已显示的缓存结果
+            if me == nil && groups.isEmpty && friends.isEmpty {
+                self.bannerError = error.localizedDescription
+            }
         }
     }
 
@@ -639,12 +750,13 @@ final class AppState: ObservableObject {
     }
 
     func loadConversationIfNeeded(_ key: ConversationKey) async {
-        if messagesByConversation[key] != nil { return }
+        // 已缓存/已加载的消息先直接展示；静默向服务器核对，内容不变时不动界面
         await reloadConversation(key)
     }
 
     func reloadConversation(_ key: ConversationKey) async {
         if UserDefaults.standard.bool(forKey: "QLPreviewDemo") { return }
+        let hadConversation = messagesByConversation[key] != nil
         do {
             let data: MessagesData
             switch key {
@@ -653,11 +765,22 @@ final class AppState: ObservableObject {
             case .friend(let uid):
                 data = try await api.messages(userId: uid, limit: 100)
             }
-            messagesByConversation[key] = dedupeSort(data.messages)
-            hasMoreOlder[key] = data.hasMore ?? false
+            let fresh = dedupeSort(data.messages)
+            let freshHasMore = data.hasMore ?? false
+            var changed = false
+            if messagesByConversation[key] != fresh {
+                messagesByConversation[key] = fresh
+                changed = true
+            }
+            if hasMoreOlder[key] != freshHasMore {
+                hasMoreOlder[key] = freshHasMore
+                changed = true
+            }
             if let ls = data.latestSeq { latestSeq = max(latestSeq, ls) }
+            if changed || !hadConversation { saveConversationCache(key) }
         } catch {
-            bannerError = error.localizedDescription
+            // 有旧消息时保持旧消息显示，不弹错误盖住
+            if !hadConversation { bannerError = error.localizedDescription }
         }
     }
 
@@ -676,8 +799,73 @@ final class AppState: ObservableObject {
             messagesByConversation[key] = dedupeSort(data.messages + list)
             hasMoreOlder[key] = data.hasMore ?? false
             if let ls = data.latestSeq { latestSeq = max(latestSeq, ls) }
+            saveConversationCache(key)
         } catch {
             bannerError = error.localizedDescription
+        }
+    }
+
+    // MARK: - 好友资料与备注（缓存优先）
+
+    func cachedFriendProfile(_ uid: Int64) -> FriendProfile? {
+        friendProfiles[String(uid)]
+    }
+
+    @discardableResult
+    func refreshFriendProfile(_ uid: Int64) async -> FriendProfile? {
+        let key = String(uid)
+        if UserDefaults.standard.bool(forKey: "QLPreviewDemo") {
+            return friendProfiles[key]
+        }
+        do {
+            let fresh = try await api.friendProfile(userId: uid)
+            if friendProfiles[key] != fresh {
+                friendProfiles[key] = fresh
+                saveFriendProfilesCache()
+            }
+        } catch {
+            // 失败时继续使用缓存资料
+        }
+        return friendProfiles[key]
+    }
+
+    /// 修改好友备注（空字符串表示清除备注），成功后同步本地好友/资料缓存
+    func setFriendRemark(userId: Int64, remark: String) async throws {
+        let trimmed = remark.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !UserDefaults.standard.bool(forKey: "QLPreviewDemo") {
+            _ = try await api.setFriendRemark(userId: userId, remark: trimmed)
+        }
+        applyFriendRemarkLocally(userId: userId, remark: trimmed)
+    }
+
+    func applyFriendRemarkLocally(userId: Int64, remark: String) {
+        var changed = false
+        if let idx = friends.firstIndex(where: { $0.userId == userId }) {
+            if friends[idx].remark != remark {
+                friends[idx].remark = remark
+                changed = true
+            }
+        }
+        if changed { saveBootstrapCache() }
+        let key = String(userId)
+        if var p = friendProfiles[key], p.remark != remark {
+            p.remark = remark
+            friendProfiles[key] = p
+            saveFriendProfilesCache()
+        }
+    }
+
+    // MARK: - 群成员缓存
+
+    func cachedGroupMembers(_ groupId: Int64) -> [MemberItem]? {
+        groupMembersByGroup[String(groupId)]
+    }
+
+    func storeGroupMembers(_ groupId: Int64, _ members: [MemberItem]) {
+        let key = String(groupId)
+        if groupMembersByGroup[key] != members {
+            groupMembersByGroup[key] = members
+            saveGroupMembersCache()
         }
     }
 
@@ -1335,5 +1523,13 @@ final class AppState: ObservableObject {
         demoEssenceMessageIds = [Int64(900000 + 1067)]
 
         searchMessages = groupMsgs + friendMsgs
+
+        friendProfiles = [
+            "193415929": FriendProfile(userId: 193415929, nickname: "晚风", remark: nil,
+                                       sex: "male", age: 18, birthdayYear: 2008,
+                                       birthdayMonth: 8, birthdayDay: 18,
+                                       avatar: friendAvatar(193415929))
+        ]
+        groupMembersByGroup["612812383"] = ConversationInfoSheet.demoMembers
     }
 }

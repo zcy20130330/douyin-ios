@@ -53,8 +53,7 @@ struct ChatView: View {
     }
 
     private var displayTitle: String {
-        if target.isGroup { return app.target(for: target.key).title }
-        return target.title
+        app.target(for: target.key).title
     }
 
     private var lastMessageId: Int? {
@@ -397,37 +396,20 @@ struct ChatView: View {
         return AnyView(EmptyView())
     }
 
-    /// 聊天页右上角三个点：纯黑色三点，外层使用系统 Liquid Glass 工具栏圆底
+    /// 聊天页右上角三个点：纯黑色三点，外层使用系统 Liquid Glass 工具栏圆底；点击直接进入群管理 / 好友管理
     private var chatMenuButton: some View {
-        Menu {
-            Button {
-                showInfo = true
-            } label: {
-                Label(target.isGroup ? "群管理" : "好友管理",
-                      systemImage: target.isGroup ? "person.2" : "person.crop.circle")
-            }
-            if let gid = groupIdValue {
-                Button {
-                    UIPasteboard.general.string = String(gid)
-                } label: {
-                    Label("复制群号", systemImage: "doc.on.doc")
-                }
-            }
-            if let uid = friendIdValue {
-                Button {
-                    UIPasteboard.general.string = String(uid)
-                } label: {
-                    Label("复制 QQ 号", systemImage: "doc.on.doc")
-                }
-            }
+        Button {
+            showInfo = true
         } label: {
             Image(systemName: "ellipsis")
                 .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(Color.black)
+                .frame(width: 36, height: 36)
+                .contentShape(Circle())
         }
+        .buttonStyle(.plain)
         .tint(Color.black)
-        .qlTapOnly()
-        .accessibilityLabel("对话菜单")
+        .accessibilityLabel(target.isGroup ? "群管理" : "好友管理")
     }
 
     private var composer: some View {

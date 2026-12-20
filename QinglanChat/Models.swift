@@ -39,7 +39,7 @@ func flexBool<K: CodingKey>(_ c: KeyedDecodingContainer<K>, _ k: K) -> Bool? {
 
 // MARK: - 自己 / 群 / 好友
 
-struct MeData: Decodable {
+struct MeData: Codable, Equatable {
     let userId: Int64?
     let nickname: String?
     let avatar: String?
@@ -54,7 +54,7 @@ struct GroupsData: Decodable {
     let latestSeq: Int?
 }
 
-struct GroupItem: Decodable, Identifiable, Hashable {
+struct GroupItem: Codable, Identifiable, Hashable {
     let groupId: Int64
     var groupName: String?
     var remark: String?
@@ -80,10 +80,10 @@ struct FriendsData: Decodable {
     let count: Int?
 }
 
-struct FriendItem: Decodable, Identifiable, Hashable {
+struct FriendItem: Codable, Identifiable, Hashable {
     let userId: Int64
     let nickname: String?
-    let remark: String?
+    var remark: String?
     let avatar: String?
     var lastMessageAt: Int?
     var lastSeq: Int?
@@ -127,6 +127,19 @@ struct FriendItem: Decodable, Identifiable, Hashable {
         self.lastFromSelf = flexBool(c, .lastFromSelf)
     }
 
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(userId, forKey: .userId)
+        try c.encodeIfPresent(nickname, forKey: .nickname)
+        try c.encodeIfPresent(remark, forKey: .remark)
+        try c.encodeIfPresent(avatar, forKey: .avatar)
+        try c.encodeIfPresent(lastMessageAt, forKey: .lastMessageAt)
+        try c.encodeIfPresent(lastSeq, forKey: .lastSeq)
+        try c.encodeIfPresent(lastText, forKey: .lastText)
+        try c.encodeIfPresent(lastSenderName, forKey: .lastSenderName)
+        try c.encodeIfPresent(lastFromSelf, forKey: .lastFromSelf)
+    }
+
     var id: Int64 { userId }
     var displayName: String {
         let r = (remark ?? "").trimmingCharacters(in: .whitespaces)
@@ -134,6 +147,96 @@ struct FriendItem: Decodable, Identifiable, Hashable {
         if let n = nickname, !n.isEmpty { return n }
         return "QQ \(userId)"
     }
+}
+
+/// 好友公开资料（来自 OneBot get_stranger_info，可本地缓存）
+struct FriendProfile: Codable, Hashable {
+    let userId: Int64
+    var nickname: String?
+    var remark: String?
+    var sex: String?
+    var age: Int?
+    var birthdayYear: Int?
+    var birthdayMonth: Int?
+    var birthdayDay: Int?
+    var avatar: String?
+
+    enum CodingKeys: String, CodingKey {
+        case userId, nickname, remark, sex, age
+        case birthdayYear, birthdayMonth, birthdayDay, avatar
+    }
+
+    init(userId: Int64, nickname: String? = nil, remark: String? = nil, sex: String? = nil,
+         age: Int? = nil, birthdayYear: Int? = nil, birthdayMonth: Int? = nil,
+         birthdayDay: Int? = nil, avatar: String? = nil) {
+        self.userId = userId
+        self.nickname = nickname
+        self.remark = remark
+        self.sex = sex
+        self.age = age
+        self.birthdayYear = birthdayYear
+        self.birthdayMonth = birthdayMonth
+        self.birthdayDay = birthdayDay
+        self.avatar = avatar
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.userId = flexInt64(c, .userId) ?? 0
+        self.nickname = try? c.decodeIfPresent(String.self, forKey: .nickname)
+        self.remark = try? c.decodeIfPresent(String.self, forKey: .remark)
+        self.sex = try? c.decodeIfPresent(String.self, forKey: .sex)
+        self.age = flexInt(c, .age)
+        self.birthdayYear = flexInt(c, .birthdayYear)
+        self.birthdayMonth = flexInt(c, .birthdayMonth)
+        self.birthdayDay = flexInt(c, .birthdayDay)
+        self.avatar = try? c.decodeIfPresent(String.self, forKey: .avatar)
+    }
+
+    /// 性别：仅 male/female 视为有效，unknown/空不显示
+    var sexText: String? {
+        switch (sex ?? "").lowercased() {
+        case "male": return "男"
+        case "female": return "女"
+        default: return nil
+        }
+    }
+
+    var validAge: Int? {
+        guard let a = age, a > 0, a < 150 else { return nil }
+        return a
+    }
+
+    var birthdayText: String? {
+        guard let m = birthdayMonth, let d = birthdayDay, (1...12).contains(m), (1...31).contains(d) else { return nil }
+        return "\(m)月\(d)日"
+    }
+
+    /// 星座由生日月日本地推算（OneBot 不返回星座字段）
+    var constellation: String? {
+        guard let m = birthdayMonth, let d = birthdayDay, (1...12).contains(m), (1...31).contains(d) else { return nil }
+        let edges: [(month: Int, day: Int, name: String)] = [
+            (1, 20, "水瓶座"), (2, 19, "双鱼座"), (3, 21, "白羊座"), (4, 20, "金牛座"),
+            (5, 21, "双子座"), (6, 22, "巨蟹座"), (7, 23, "狮子座"), (8, 23, "处女座"),
+            (9, 23, "天秤座"), (10, 24, "天蝎座"), (11, 23, "射手座"), (12, 22, "摩羯座")
+        ]
+        // 先找当月分界：生日 >= 分界日取后一个星座，否则取前一个星座
+        for (idx, e) in edges.enumerated() where e.month == m {
+            if d >= e.day { return e.name }
+            return idx == 0 ? "摩羯座" : edges[idx - 1].name
+        }
+        return nil
+    }
+
+    var constellationText: String? {
+        guard let c = constellation else { return nil }
+        return c
+    }
+}
+
+struct FriendRemarkResult: Decodable {
+    let userId: Int64
+    let remark: String
 }
 
 // MARK: - 消息段
@@ -201,7 +304,7 @@ struct MessageSegment: Codable, Hashable {
 
 // MARK: - 消息
 
-struct MessageSender: Decodable, Hashable {
+struct MessageSender: Codable, Hashable {
     let userId: Int64?
     let nickname: String?
     let card: String?
@@ -237,7 +340,7 @@ struct MessageSender: Decodable, Hashable {
     }
 }
 
-struct ChatMessage: Decodable, Hashable, Identifiable {
+struct ChatMessage: Codable, Hashable, Identifiable {
     let seq: Int?
     let messageId: Int64?
     let messageSeq: Int?
@@ -262,7 +365,7 @@ struct ChatMessage: Decodable, Hashable, Identifiable {
     enum CodingKeys: String, CodingKey {
         case seq, messageId, messageSeq, messageType, groupId, groupName
         case userId, selfId, sender, time, text, rawMessage, segments
-        case replyTo, isSelf, peerId, systemEventIcon
+        case replyTo, isSelf, peerId, systemEventIcon, localId
     }
 
     init(seq: Int? = nil, messageId: Int64? = nil, messageSeq: Int? = nil, messageType: String? = "group", groupId: Int64? = nil, groupName: String? = nil, userId: Int64? = nil, selfId: Int64? = nil, sender: MessageSender? = nil, time: Int? = nil, text: String? = nil, rawMessage: String? = nil, segments: [MessageSegment]? = nil, replyTo: Int64? = nil, isSelf: Bool? = nil, peerId: Int64? = nil, systemEventIcon: String? = nil, localId: Int? = nil) {
@@ -430,7 +533,7 @@ struct DeleteResultData: Decodable {
 
 // MARK: - 群成员
 
-struct MemberItem: Decodable, Identifiable, Hashable {
+struct MemberItem: Codable, Identifiable, Hashable {
     let userId: Int64
     let nickname: String?
     let card: String?

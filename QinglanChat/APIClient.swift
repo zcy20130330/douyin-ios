@@ -138,6 +138,19 @@ final class APIClient {
         try await request("/friends")
     }
 
+    func friendProfile(userId: Int64) async throws -> FriendProfile {
+        try await request("/friends/\(userId)/profile", timeout: 25)
+    }
+
+    func setFriendRemark(userId: Int64, remark: String) async throws -> FriendRemarkResult {
+        struct Body: Encodable { let remark: String }
+        struct Wrapper: Decodable { let userId: Int64?; let remark: String? }
+        let data = try await request("/friends/\(userId)/remark", method: "POST",
+                                     body: try JSONEncoder().encode(Body(remark: remark)),
+                                     contentType: "application/json", timeout: 25) as Wrapper
+        return FriendRemarkResult(userId: data.userId ?? userId, remark: data.remark ?? remark)
+    }
+
     func messages(groupId: Int64? = nil, userId: Int64? = nil, sinceSeq: Int? = nil, beforeSeq: Int? = nil, limit: Int = 100) async throws -> MessagesData {
         var items: [URLQueryItem] = [URLQueryItem(name: "limit", value: String(max(1, min(limit, 500))))]
         if let groupId = groupId { items.append(URLQueryItem(name: "group_id", value: String(groupId))) }

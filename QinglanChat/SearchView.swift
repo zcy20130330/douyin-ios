@@ -194,6 +194,7 @@ struct SearchView: View {
     @State private var query = UserDefaults.standard.string(forKey: "QLPreviewQuery") ?? ""
     @State private var moreCategory: SearchCategory?
     @State private var threadTarget: ChatTarget?
+    @State private var keyboardHeight: CGFloat = 0
 
     init(initialMoreCategory: SearchCategory? = nil, initialThreadTarget: ChatTarget? = nil) {
         _moreCategory = State(initialValue: initialMoreCategory)
@@ -236,9 +237,9 @@ struct SearchView: View {
                         .padding(.bottom, 4)
 
                         if let target = threadTarget {
-                            SearchThreadDetailList(target: target, query: query)
+                            SearchThreadDetailList(target: target, query: query, keyboardHeight: keyboardHeight)
                         } else if let category = moreCategory {
-                            SearchCategoryResultsList(category: category, query: query)
+                            SearchCategoryResultsList(category: category, query: query, keyboardHeight: keyboardHeight)
                         }
                     }
                 } else {
@@ -246,6 +247,7 @@ struct SearchView: View {
                 }
             }
             .ignoresSafeArea(.keyboard, edges: .bottom)
+            .toolbar(.visible, for: .tabBar)
             .navigationTitle("搜索")
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索聊天记录、用户和群")
             .navigationDestination(for: ChatTarget.self) { target in
@@ -275,6 +277,16 @@ struct SearchView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
             WindowChrome.paintWithDelays(.systemBackground)
+            withAnimation(.easeOut(duration: 0.22)) { keyboardHeight = 0 }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+            guard let frame = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue else { return }
+            let screenH = UIScreen.main.bounds.height
+            let height = max(0, screenH - frame.minY)
+            let value: CGFloat = height > 60 ? height : 0
+            if abs(value - keyboardHeight) > 0.5 {
+                withAnimation(.easeOut(duration: 0.22)) { keyboardHeight = value }
+            }
         }
     }
 
@@ -284,10 +296,14 @@ struct SearchView: View {
             ContentUnavailableView("搜索", systemImage: "magnifyingglass", description: Text("搜索聊天记录、联系人和群聊"))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Theme.bg)
+                .offset(y: keyboardHeight > 0 ? -56 : 0)
+                .animation(.easeOut(duration: 0.22), value: keyboardHeight > 0)
         } else if results.friends.isEmpty && results.groups.isEmpty && results.threads.isEmpty {
             ContentUnavailableView("没有找到结果", systemImage: "magnifyingglass", description: Text("换个关键词试试"))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Theme.bg)
+                .offset(y: keyboardHeight > 0 ? -56 : 0)
+                .animation(.easeOut(duration: 0.22), value: keyboardHeight > 0)
         } else {
             List {
                 if !results.friends.isEmpty {
@@ -324,6 +340,16 @@ struct SearchView: View {
                         }
                     } header: {
                         SearchSectionHeader(category: .messages) { moreCategory = .messages }
+                    }
+                }
+
+                if keyboardHeight > 0 {
+                    Section {
+                        Color.clear
+                            .frame(height: max(0, keyboardHeight - 16))
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                            .listRowInsets(EdgeInsets())
                     }
                 }
             }
@@ -442,6 +468,7 @@ struct SearchCategoryResultsList: View {
     @EnvironmentObject var app: AppState
     let category: SearchCategory
     let query: String
+    var keyboardHeight: CGFloat = 0
 
     var body: some View {
         let results = SearchResults(app: app, query: query)
@@ -474,13 +501,26 @@ struct SearchCategoryResultsList: View {
                     .foregroundStyle(SearchHeaderStyle.color)
                     .textCase(nil)
             }
+            if keyboardHeight > 0 {
+                Section {
+                    Color.clear
+                        .frame(height: max(0, keyboardHeight - 16))
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets())
+                }
+            }
         }
         .listStyle(.insetGrouped)
         .overlay {
             if results.query.isEmpty {
                 ContentUnavailableView("搜索", systemImage: "magnifyingglass", description: Text("输入关键词开始搜索"))
+                    .offset(y: keyboardHeight > 0 ? -56 : 0)
+                    .animation(.easeOut(duration: 0.22), value: keyboardHeight > 0)
             } else if isEmpty(results) {
                 ContentUnavailableView("没有找到结果", systemImage: "magnifyingglass", description: Text("换个关键词试试"))
+                    .offset(y: keyboardHeight > 0 ? -56 : 0)
+                    .animation(.easeOut(duration: 0.22), value: keyboardHeight > 0)
             }
         }
         .refreshable { await app.refreshSearchIndex(showError: true) }
@@ -501,6 +541,7 @@ struct SearchThreadDetailList: View {
     @EnvironmentObject var app: AppState
     let target: ChatTarget
     let query: String
+    var keyboardHeight: CGFloat = 0
 
     var body: some View {
         let results = SearchResults(app: app, query: query)
@@ -523,11 +564,22 @@ struct SearchThreadDetailList: View {
                     .font(.footnote)
                     .foregroundStyle(SearchHeaderStyle.color)
             }
+            if keyboardHeight > 0 {
+                Section {
+                    Color.clear
+                        .frame(height: max(0, keyboardHeight - 16))
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets())
+                }
+            }
         }
         .listStyle(.insetGrouped)
         .overlay {
             if (thread?.messages.isEmpty ?? true) {
                 ContentUnavailableView("没有找到相关聊天记录", systemImage: "magnifyingglass", description: Text("换个关键词试试"))
+                    .offset(y: keyboardHeight > 0 ? -56 : 0)
+                    .animation(.easeOut(duration: 0.22), value: keyboardHeight > 0)
             }
         }
         .refreshable { await app.refreshSearchIndex(showError: true) }

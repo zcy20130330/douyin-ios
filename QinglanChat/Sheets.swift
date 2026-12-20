@@ -552,11 +552,14 @@ struct ConversationInfoSheet: View {
     ]
 }
 
-/// 好友管理页（沿用原有只读资料）
+/// 好友管理页：资料缓存优先展示，昵称/备注点击可修改并自动保存
 struct FriendInfoSheet: View {
     let target: ChatTarget
     @EnvironmentObject private var app: AppState
+    @State private var profile: FriendProfile?
+    @State private var showRemarkEditor = false
     @State private var copyTip: String?
+    @State private var copyToken = UUID()
 
     private var friendIdValue: Int64? {
         if case .friend(let id) = target.key { return id }
@@ -566,6 +569,32 @@ struct FriendInfoSheet: View {
         guard let uid = friendIdValue else { return nil }
         return app.friends.first(where: { $0.userId == uid })
     }
+    private var displayProfile: FriendProfile? {
+        if let p = profile { return p }
+        guard let uid = friendIdValue else { return nil }
+        return app.cachedFriendProfile(uid)
+    }
+    private func trimmed(_ s: String?) -> String {
+        (s ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    private var nicknameText: String {
+        let n = trimmed(displayProfile?.nickname)
+        if !n.isEmpty { return n }
+        let fallback = trimmed(friendItem?.nickname)
+        return fallback.isEmpty ? "—" : fallback
+    }
+    private var remarkText: String {
+        if let f = friendItem { return trimmed(f.remark) }
+        return trimmed(displayProfile?.remark)
+    }
+    private var headerName: String {
+        if !remarkText.isEmpty { return remarkText }
+        if nicknameText != "—" { return nicknameText }
+        return target.title
+    }
+    private var shouldShowRemarkRow: Bool {
+        !remarkText.isEmpty && remarkText != nicknameText
+    }
 
     var body: some View {
         NavigationStack {
@@ -574,39 +603,273 @@ struct FriendInfoSheet: View {
                     HStack(spacing: 14) {
                         AvatarView(urlString: target.avatar ?? friendItem?.avatar, size: 60)
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(target.title).font(.headline).lineLimit(2)
+                            Text(headerName).font(.headline).lineLimit(2)
                             if let uid = friendIdValue {
-                                Text(verbatim: "QQ \(uid)").font(.footnote).foregroundStyle(.secondary)
+                                Button {
+                                    copyQQ(uid)
+                                } label: {
+                                    Text(verbatim: "QQ \(uid)")
+                                        .font(.footnote)
+                                        .foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("复制 QQ 号")
                             }
                         }
                     }
                     .padding(.vertical, 2)
                 }
-                Section("好友管理") {
-                    if let f = friendItem {
-                        LabeledContent("昵称", value: f.nickname ?? "—")
-                        if let remark = f.remark, !remark.isEmpty {
-                            LabeledContent("备注", value: remark)
+
+                Section {
+                    if friendIdValue != nil {
+                        Button {
+                            showRemarkEditor = true
+                        } label: {
+                            HStack(spacing: 8) {
+                                Text("昵称").foregroundStyle(.primary)
+                                Spacer(minLength: 10)
+                                Text(nicknameText)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                Image(systemName: "pencil")
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(.tertiary)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("昵称 \(nicknameText)，点击修改备注")
+
+                        if shouldShowRemarkRow {
+                            Button {
+                                showRemarkEditor = true
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Text("备注").foregroundStyle(.primary)
+                                    Spacer(minLength: 10)
+                                    Text(remarkText)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                    Image(systemName: "pencil")
+                                        .font(.system(size: 12, weight: .medium))
+                                        .foregroundStyle(.tertiary)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("备注 \(remarkText)，点击修改备注")
                         }
                     }
                     if let uid = friendIdValue {
-                        LabeledContent("QQ 号", value: String(uid))
                         Button {
-                            UIPasteboard.general.string = String(uid)
-                            copyTip = "已复制 QQ 号"
+                            copyQQ(uid)
                         } label: {
-                            Label("复制 QQ 号", systemImage: "doc.on.doc")
+                            HStack(spacing: 8) {
+                                Text("QQ 号").foregroundStyle(.primary)
+                                Spacer(minLength: 10)
+                                Text(verbatim: String(uid))
+                                    .foregroundStyle(.secondary)
+                            }
                         }
-                    }
-                    if let tip = copyTip {
-                        Text(tip).font(.footnote).foregroundStyle(.secondary)
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("点击复制 QQ 号")
                     }
                 }
+
+                profileSection
             }
             .listStyle(.insetGrouped)
             .navigationTitle("好友管理")
             .navigationBarTitleDisplayMode(.inline)
             .chevronBackButton()
+            .overlay(alignment: .bottom) {
+                if let tip = copyTip {
+                    Text(tip)
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(.primary)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .overlay(Capsule().stroke(Color.black.opacity(0.06), lineWidth: 0.5))
+                        .padding(.bottom, 26)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .task(id: friendIdValue) {
+                guard let uid = friendIdValue else { return }
+                if let cached = app.cachedFriendProfile(uid) { profile = cached }
+                if UserDefaults.standard.bool(forKey: "QLPreviewDemo") { return }
+                if let fresh = await app.refreshFriendProfile(uid) {
+                    if profile != fresh { profile = fresh }
+                }
+            }
+            .sheet(isPresented: $showRemarkEditor) {
+                if let uid = friendIdValue {
+                    FriendRemarkEditorSheet(userId: uid, initialRemark: remarkText, nickname: nicknameText)
+                        .environmentObject(app)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var profileSection: some View {
+        if let p = displayProfile {
+            let sex = p.sexText
+            let age = p.validAge
+            let birthday = p.birthdayText
+            let constellation = p.constellationText
+            if sex != nil || age != nil || birthday != nil || constellation != nil {
+                Section("资料") {
+                    if let sex = sex {
+                        LabeledContent("性别", value: sex)
+                    }
+                    if let age = age {
+                        LabeledContent("年龄", value: "\(age)")
+                    }
+                    if let birthday = birthday {
+                        LabeledContent("生日", value: birthday)
+                    }
+                    if let constellation = constellation {
+                        LabeledContent("星座", value: constellation)
+                    }
+                }
+            }
+        }
+    }
+
+    private func copyQQ(_ uid: Int64) {
+        UIPasteboard.general.string = String(uid)
+        let token = UUID()
+        copyToken = token
+        withAnimation(.easeOut(duration: 0.18)) { copyTip = "已复制 QQ 号" }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) {
+            if copyToken == token {
+                withAnimation(.easeIn(duration: 0.2)) { copyTip = nil }
+            }
+        }
+    }
+}
+
+/// 修改好友备注：输入时自动保存，拖拽关闭/点完成也会保存
+struct FriendRemarkEditorSheet: View {
+    let userId: Int64
+    let initialRemark: String
+    let nickname: String
+    @EnvironmentObject private var app: AppState
+    @Environment(\.dismiss) private var dismiss
+    @State private var text: String = ""
+    @State private var savedRemark: String = ""
+    @State private var saveState: SaveState = .idle
+    @State private var saveTask: Task<Void, Never>?
+    @FocusState private var focused: Bool
+
+    enum SaveState: Equatable {
+        case idle, saving, saved, failed(String)
+    }
+
+    private var trimmedText: String {
+        text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("输入备注（留空则清除）", text: $text)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .submitLabel(.done)
+                        .focused($focused)
+                        .onSubmit { finish() }
+                } header: {
+                    Text("昵称：\(nickname)")
+                } footer: {
+                    saveFooter
+                }
+            }
+            .navigationTitle("修改备注")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") { finish() }
+                        .fontWeight(.semibold)
+                        .tint(Color.black)
+                }
+            }
+        }
+        .presentationDetents([.height(230)])
+        .presentationDragIndicator(.visible)
+        .onAppear {
+            text = initialRemark
+            savedRemark = initialRemark
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { focused = true }
+        }
+        .onChange(of: text) { _, newValue in
+            scheduleAutoSave(newValue)
+        }
+        .onDisappear {
+            saveTask?.cancel()
+            let value = trimmedText
+            if value != savedRemark {
+                Task { @MainActor in
+                    try? await app.setFriendRemark(userId: userId, remark: value)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var saveFooter: some View {
+        switch saveState {
+        case .saving:
+            Text("正在自动保存…")
+        case .saved:
+            Text("已自动保存")
+        case .failed(let message):
+            Text("保存失败：\(message)").foregroundStyle(.red)
+        case .idle:
+            Text("修改后会自动保存，留空则清除备注并显示昵称")
+        }
+    }
+
+    @MainActor
+    private func scheduleAutoSave(_ value: String) {
+        saveTask?.cancel()
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed == savedRemark {
+            if saveState != .idle { saveState = .idle }
+            return
+        }
+        saveTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 550_000_000)
+            guard !Task.isCancelled else { return }
+            await save(trimmed)
+        }
+    }
+
+    @MainActor
+    private func save(_ value: String) async {
+        guard value != savedRemark else { return }
+        saveState = .saving
+        do {
+            try await app.setFriendRemark(userId: userId, remark: value)
+            savedRemark = value
+            saveState = .saved
+        } catch {
+            saveState = .failed(error.localizedDescription)
+        }
+    }
+
+    @MainActor
+    private func finish() {
+        saveTask?.cancel()
+        let value = trimmedText
+        if value != savedRemark {
+            Task { @MainActor in
+                await save(value)
+                dismiss()
+            }
+        } else {
+            dismiss()
         }
     }
 }
@@ -1009,6 +1272,11 @@ struct GroupChatInfoView: View {
                 await loadMembers()
                 await loadNotices()
             }
+            .onDisappear {
+                if let gid = groupId, !members.isEmpty {
+                    app.storeGroupMembers(gid, members)
+                }
+            }
             .sheet(isPresented: $showInvite) {
                 if let gid = groupId {
                     GroupInviteSheet(groupId: gid, groupName: groupName, avatar: groupAvatar)
@@ -1194,11 +1462,15 @@ struct GroupChatInfoView: View {
 
     private func loadMembers() async {
         guard let gid = groupId else { return }
+        if members.isEmpty, let cached = app.cachedGroupMembers(gid) {
+            members = cached
+        }
         if members.isEmpty { loadingMembers = true }
         memberError = nil
         defer { loadingMembers = false }
         if UserDefaults.standard.bool(forKey: "QLPreviewDemo") {
             members = ConversationInfoSheet.demoMembers
+            app.storeGroupMembers(gid, members)
             if let uid = myId, let m = members.first(where: { $0.userId == uid }) {
                 app.groupRoles[gid] = m.role ?? "member"
             }
@@ -1206,12 +1478,18 @@ struct GroupChatInfoView: View {
         }
         do {
             let data = try await app.api.groupMembers(groupId: gid)
-            members = data.members
+            if members != data.members {
+                members = data.members
+            }
+            app.storeGroupMembers(gid, data.members)
             if let uid = myId, let m = members.first(where: { $0.userId == uid }) {
                 app.groupRoles[gid] = m.role ?? "member"
             }
         } catch {
-            memberError = "加载群成员失败：\(error.localizedDescription)"
+            // 有缓存成员时继续显示，不覆盖成错误
+            if members.isEmpty {
+                memberError = "加载群成员失败：\(error.localizedDescription)"
+            }
         }
     }
 

@@ -25,6 +25,7 @@ struct ContactsView: View {
             .background(Color(.systemBackground))
             .navigationTitle("联系人")
             .navigationBarTitleDisplayMode(.large)
+            .toolbar(.visible, for: .tabBar)
             .navigationDestination(for: ChatTarget.self) { target in
                 ChatView(target: target)
             }

@@ -19,6 +19,7 @@ struct MessagesView: View {
             .background(Color(.systemBackground))
             .navigationTitle("消息")
             .toolbar(.hidden, for: .navigationBar)
+            .toolbar(.visible, for: .tabBar)
             .navigationDestination(for: ChatTarget.self) { target in
                 ChatView(target: target)
             }
@@ -52,10 +53,9 @@ struct MessagesView: View {
                     .foregroundStyle(.primary)
                 }
                 .padding(.leading, 5)
-                .padding(.trailing, 14)
+                .padding(.trailing, 10)
                 .padding(.vertical, 5)
                 .contentShape(Capsule())
-                .qlGlass(in: Capsule())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("个人主页与设置")
@@ -79,7 +79,6 @@ struct MessagesView: View {
                     .foregroundStyle(Color.primary)
                     .frame(width: 42, height: 42)
                     .contentShape(Circle())
-                    .qlGlass(in: Circle())
             }
             .qlTapOnly()
             .accessibilityLabel("更多操作")
@@ -87,13 +86,11 @@ struct MessagesView: View {
         .padding(.horizontal, 16)
         .padding(.top, 6)
         .padding(.bottom, 10)
-        // 让玻璃控件及其下方阴影盖在会话列表之上，避免列表白底把阴影拦腰截断
-        .zIndex(1)
     }
 
     private var statusText: String {
-        if app.socketConnected { return "在线 · 实时同步" }
-        if let err = app.socketError, !err.isEmpty { return "重连中 · \(err)" }
+        if app.socketConnected { return "在线" }
+        if let err = app.socketError, !err.isEmpty { return "重连中" }
         if app.me?.online == true { return "在线" }
         return "离线"
     }

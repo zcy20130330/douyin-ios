@@ -160,8 +160,7 @@ struct MessageBubble: View {
                 metaView(meta)
             }
         }
-        .padding(.leading, message.isMine ? 12 : 18)
-        .padding(.trailing, message.isMine ? 18 : 12)
+        .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .background(bubbleBackground)
         .overlay(alignment: message.isMine ? .bottomLeading : .bottomTrailing) {
@@ -241,10 +240,11 @@ struct MessageBubble: View {
     private func imageBubble(url: URL, fallback: String) -> some View {
         let meta = Color.white
         if let uiImage = imageLoader.image {
+            let displaySize = imageDisplaySize(uiImage)
             Image(uiImage: uiImage)
                 .resizable()
-                .scaledToFit()
-                .frame(maxWidth: 220, maxHeight: 260)
+                .scaledToFill()
+                .frame(width: displaySize.width, height: displaySize.height)
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .overlay(alignment: .bottomTrailing) {
                     metaView(meta)
@@ -314,8 +314,7 @@ struct MessageBubble: View {
                 }
                 metaView(meta)
             }
-            .padding(.leading, message.isMine ? 12 : 18)
-            .padding(.trailing, message.isMine ? 18 : 12)
+            .padding(.horizontal, 14)
             .padding(.vertical, 10)
             .frame(minWidth: 202, maxWidth: 288, alignment: .leading)
             .background(bubbleBackground)
@@ -334,13 +333,18 @@ struct MessageBubble: View {
     }
 
     private var bubbleBackground: some View {
-        let radii = bubbleRadii
-        return ChatBubbleShape(isMine: message.isMine,
-                               topLeading: radii.tl, bottomLeading: radii.bl,
-                               topTrailing: radii.tr, bottomTrailing: radii.br,
-                               showTail: showsTail)
+        RoundedRectangle(cornerRadius: 18, style: .continuous)
             .fill(bubbleFill)
             .shadow(color: Color.black.opacity(0.05), radius: 1, x: 0, y: 1)
+    }
+
+    /// 按原图比例自适应，限制在 220×260 内
+    private func imageDisplaySize(_ image: UIImage) -> CGSize {
+        let w = max(image.size.width, 1)
+        let h = max(image.size.height, 1)
+        let scale = min(220 / w, 260 / h)
+        return CGSize(width: max(44, (w * scale).rounded()),
+                      height: max(44, (h * scale).rounded()))
     }
 
     private func downloadURL(_ seg: MessageSegment) -> URL? {
@@ -454,38 +458,12 @@ final class RetryableImageLoader: ObservableObject {
 }
 
 private enum ChatImageCache {
-    static let cache = NSCache<NSURL, UIImage>()
-    private static let trustDelegate = SelfSignedTrustDelegate()
-    static let session: URLSession = {
-        let cfg = URLSessionConfiguration.default
-        cfg.timeoutIntervalForRequest = 15
-        cfg.timeoutIntervalForResource = 30
-        cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
-        cfg.urlCache = URLCache(memoryCapacity: 16 * 1024 * 1024,
-                                diskCapacity: 64 * 1024 * 1024,
-                                diskPath: "qinglan_chat_images")
-        return URLSession(configuration: cfg, delegate: trustDelegate, delegateQueue: nil)
-    }()
-
     static func cached(_ url: URL) -> UIImage? {
-        cache.object(forKey: url as NSURL)
+        ImageDiskCache.cached(url)
     }
 
     static func fetch(_ url: URL) async throws -> UIImage {
-        if let hit = cached(url) { return hit }
-        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
-        req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148", forHTTPHeaderField: "User-Agent")
-        req.setValue("https://qzone.qq.com/", forHTTPHeaderField: "Referer")
-        req.setValue("image/avif,image/webp,image/apng,image/*,*/*;q=0.8", forHTTPHeaderField: "Accept")
-        let (data, response) = try await session.data(for: req)
-        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
-            throw URLError(.badServerResponse)
-        }
-        guard let img = UIImage(data: data) else {
-            throw URLError(.cannotDecodeContentData)
-        }
-        cache.setObject(img, forKey: url as NSURL)
-        return img
+        try await ImageDiskCache.fetch(url)
     }
 }
 

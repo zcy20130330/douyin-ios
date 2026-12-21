@@ -248,6 +248,46 @@ struct DynamicCodingKey: CodingKey {
     init?(intValue: Int) { self.stringValue = String(intValue); self.intValue = intValue }
 }
 
+/// 用于保留消息段里的嵌套对象/数组（例如 inline_keyboard.rows），序列化为紧凑 JSON 字符串存入 values
+enum JSONValue: Codable, Hashable {
+    case string(String)
+    case number(Double)
+    case bool(Bool)
+    case null
+    case array([JSONValue])
+    case object([String: JSONValue])
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        if c.decodeNil() { self = .null }
+        else if let b = try? c.decode(Bool.self) { self = .bool(b) }
+        else if let n = try? c.decode(Double.self) { self = .number(n) }
+        else if let s = try? c.decode(String.self) { self = .string(s) }
+        else if let a = try? c.decode([JSONValue].self) { self = .array(a) }
+        else if let o = try? c.decode([String: JSONValue].self) { self = .object(o) }
+        else { self = .null }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .string(let s): try c.encode(s)
+        case .number(let n): try c.encode(n)
+        case .bool(let b): try c.encode(b)
+        case .null: try c.encodeNil()
+        case .array(let a): try c.encode(a)
+        case .object(let o): try c.encode(o)
+        }
+    }
+
+    var compactJSON: String {
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.withoutEscapingSlashes]
+        guard let data = try? enc.encode(self) else { return "" }
+        return String(data: data, encoding: .utf8) ?? ""
+    }
+}
+
 struct SegmentData: Codable, Hashable {
     var values: [String: String]
 
@@ -265,6 +305,9 @@ struct SegmentData: Codable, Hashable {
                 out[key.stringValue] = b ? "true" : "false"
             } else if let d = try? c.decode(Double.self, forKey: key) {
                 out[key.stringValue] = String(d)
+            } else if let nested = try? c.decode(JSONValue.self, forKey: key),
+                      nested != .null {
+                out[key.stringValue] = nested.compactJSON
             }
         }
         self.values = out
@@ -428,6 +471,15 @@ struct ChatMessage: Codable, Hashable, Identifiable {
         return false
     }
     var displayText: String {
+        if let contact = contactCard {
+            return contact.kind == .group ? "[群名片]" : "[个人名片]"
+        }
+        if let card = card {
+            return card.headline
+        }
+        if let md = markdownCard {
+            return md.previewText
+        }
         let raw = text ?? ""
         // 旧服务端会把纯空格文本误标成 [非文本消息]，这里从原始 text 段恢复
         if raw == "[非文本消息]",
@@ -457,9 +509,149 @@ struct ChatMessage: Codable, Hashable, Identifiable {
     }
     var card: QQCard? { QQCard.parse(from: self) }
     var contactCard: QQContactCard? { QQContactCard.parse(from: self) }
+    var markdownCard: QQMarkdownCard? { QQMarkdownCard.parse(from: self) }
 }
 
-// MARK: - QQ 卡片消息（json / xml）
+// MARK: - QQ 机器人 Markdown 卡片（markdown + inline_keyboard）
+
+struct QQMarkdownButton: Hashable, Identifiable {
+    let label: String
+    let data: String?
+    let visitedLabel: String?
+
+    var id: String { "\(label)#\(data ?? "")#\(visitedLabel ?? "")" }
+}
+
+struct QQMarkdownCard: Hashable {
+    /// 已去除版本 token、图片和链接语法的正文（保留强调/引用等轻量 Markdown）
+    let content: String
+    let imageURL: URL?
+    let rows: [[QQMarkdownButton]]
+
+    var previewText: String {
+        let lines = content.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        guard let first = lines.first else {
+            return rows.isEmpty ? "[Markdown 卡片]" : "[机器人卡片]"
+        }
+        let clean = first
+            .replacingOccurrences(of: "**", with: "")
+            .replacingOccurrences(of: "__", with: "")
+            .replacingOccurrences(of: "`", with: "")
+            .trimmingCharacters(in: CharacterSet(charactersIn: "# "))
+        return clean.isEmpty ? "[机器人卡片]" : clean
+    }
+
+    static func parse(from message: ChatMessage) -> QQMarkdownCard? {
+        guard let seg = message.segments?.first(where: { $0.type == "markdown" }) else { return nil }
+        let raw = seg.data.values["content"] ?? ""
+        guard !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        var text = raw
+
+        // 去掉 QQ Markdown 版本声明：[](%7B%22version%22%3A2%7D)
+        text = replaceRegex("^\\[\\]\\([^)]*\\)\\s*", in: text, with: "", options: [.anchorsMatchLines])
+
+        // 图片：记录首个尺寸合适的图片作为卡片预览，并从正文中移除
+        var bestImage: (url: String, width: Int)?
+        let imagePattern = "!\\[([^\\]]*)\\]\\(([^)]+)\\)"
+        if let re = try? NSRegularExpression(pattern: imagePattern) {
+            let ns = text as NSString
+            let matches = re.matches(in: text, range: NSRange(location: 0, length: ns.length))
+            for m in matches.reversed() {
+                guard m.numberOfRanges >= 3 else { continue }
+                let alt = ns.substring(with: m.range(at: 1))
+                let url = ns.substring(with: m.range(at: 2)).trimmingCharacters(in: .whitespacesAndNewlines)
+                let width = firstInt(in: alt) ?? 0
+                if bestImage == nil || (width >= 48 && width > (bestImage?.width ?? 0)) {
+                    if bestImage == nil || width >= 48 { bestImage = (url, width) }
+                }
+                text = (text as NSString).replacingCharacters(in: m.range, with: "")
+            }
+        }
+
+        // 链接只保留可读文字：[@某人](mqqapi://...) / [按钮文字](mqqapi://...)
+        let linkPattern = "\\[((?:\\\\.|[^\\]])*)\\]\\([^)]+\\)"
+        if let re = try? NSRegularExpression(pattern: linkPattern) {
+            var guardCount = 0
+            while guardCount < 400 {
+                guardCount += 1
+                let ns = text as NSString
+                guard let m = re.firstMatch(in: text, range: NSRange(location: 0, length: ns.length)),
+                      m.numberOfRanges >= 2 else { break }
+                var label = ns.substring(with: m.range(at: 1))
+                label = label.replacingOccurrences(of: "\\[", with: "[")
+                    .replacingOccurrences(of: "\\]", with: "]")
+                text = (text as NSString).replacingCharacters(in: m.range, with: label)
+            }
+        }
+
+        // 解码少量 HTML 实体
+        let pairs = [("&amp;", "&"), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'")]
+        for (k, v) in pairs { text = text.replacingOccurrences(of: k, with: v) }
+        text = text.replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+        var finalLines = text.components(separatedBy: "\n").map { line -> String in
+            var l = line
+            while l.hasSuffix(" ") || l.hasSuffix("\t") { l.removeLast() }
+            return l
+        }
+        while let first = finalLines.first, first.trimmingCharacters(in: .whitespaces).isEmpty { finalLines.removeFirst() }
+        while let last = finalLines.last, last.trimmingCharacters(in: .whitespaces).isEmpty { finalLines.removeLast() }
+        text = finalLines.joined(separator: "\n")
+        guard !text.isEmpty || bestImage != nil else { return nil }
+
+        let rows = parseRows(from: message)
+        let img = bestImage.flatMap { normalizedImageURL($0.url) }
+        return QQMarkdownCard(content: text, imageURL: img, rows: rows)
+    }
+
+    private static func parseRows(from message: ChatMessage) -> [[QQMarkdownButton]] {
+        guard let kb = message.segments?.first(where: { $0.type == "inline_keyboard" }),
+              let raw = kb.data.values["rows"],
+              let data = raw.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data, options: []),
+              let rawRows = obj as? [[String: Any]] else { return [] }
+        return rawRows.compactMap { row -> [QQMarkdownButton]? in
+            let buttons = row["buttons"] as? [[String: Any]] ?? []
+            let mapped = buttons.compactMap { b -> QQMarkdownButton? in
+                let label = (b["label"] as? String) ?? ""
+                guard !label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+                let dataValue: String?
+                if let s = b["data"] as? String { dataValue = s }
+                else if let n = b["data"] as? NSNumber { dataValue = n.stringValue }
+                else { dataValue = nil }
+                return QQMarkdownButton(label: label, data: dataValue,
+                                        visitedLabel: b["visited_label"] as? String)
+            }
+            return mapped.isEmpty ? nil : mapped
+        }
+    }
+
+    private static func normalizedImageURL(_ raw: String) -> URL? {
+        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !s.isEmpty else { return nil }
+        if s.hasPrefix("//") { s = "https:" + s }
+        if s.hasPrefix("http://") { s = "https://" + String(s.dropFirst(7)) }
+        else if !s.contains("://") { s = "https://" + s }
+        return URL(string: s)
+    }
+
+    private static func replaceRegex(_ pattern: String, in text: String, with replacement: String,
+                                     options: NSRegularExpression.Options = []) -> String {
+        guard let re = try? NSRegularExpression(pattern: pattern, options: options) else { return text }
+        let ns = text as NSString
+        return re.stringByReplacingMatches(in: text, range: NSRange(location: 0, length: ns.length), withTemplate: replacement)
+    }
+
+    private static func firstInt(in text: String) -> Int? {
+        guard let re = try? NSRegularExpression(pattern: "([0-9]+)px", options: [.caseInsensitive]) else { return nil }
+        let ns = text as NSString
+        guard let m = re.firstMatch(in: text, range: NSRange(location: 0, length: ns.length)),
+              m.numberOfRanges > 1 else { return nil }
+        return Int(ns.substring(with: m.range(at: 1)))
+    }
+}
 
 struct QQCard: Hashable {
     let title: String
@@ -525,13 +717,55 @@ struct QQCard: Hashable {
 
         var title = stringValue(meta, ["title"])
         var desc = stringValue(meta, ["desc", "summary", "description"])
-        var tag = stringValue(meta, ["tag", "source", "appName", "app_name"])
+        var tag = stringValue(meta, ["tag", "tagName", "source", "appName", "app_name"])
         let preview = stringValue(meta, ["preview", "cover", "picUrl", "pic", "image"])
-        let jump = stringValue(meta, ["jumpUrl", "qqdocurl", "jump_url", "url", "musicUrl"])
+        let jumpPrimary = stringValue(meta, ["jumpUrl", "qqdocurl", "jump_url", "url", "musicUrl"])
+        let jumpFallback = stringValue(meta, ["legacyUrl", "pcJumpUrl"])
         let app = (root["app"] as? String)?.lowercased() ?? ""
         let view = (root["view"] as? String)?.lowercased() ?? ""
-        let isMini = metaKey.hasPrefix("detail") || app.contains("miniapp") || view.contains("miniapp")
+        let metaKeyLower = metaKey.lowercased()
 
+        // 群公告卡片（com.tencent.mannounce）：title / text 是 Base64 编码的 UTF-8 文本
+        if app.contains("mannounce") || metaKeyLower.contains("mannounce") {
+            let decodedTitle = decodeBase64Text(stringValue(meta, ["title"]))
+            let decodedBody = decodeBase64Text(stringValue(meta, ["text", "desc", "summary", "content"]))
+            if let t = decodedTitle, !t.isEmpty { title = t }
+            if let b = decodedBody, !b.isEmpty { desc = b }
+            if tag.isEmpty { tag = "群公告" }
+        }
+
+        // 腾讯频道 / 群相册卡片（com.tencent.feed.lua）
+        if app.contains("feed") || metaKeyLower == "feed" {
+            if desc.isEmpty {
+                desc = stringValue(meta, ["forwardMessage", "subTitle", "tip"])
+            }
+            if desc.isEmpty, let isVideo = meta["isVideo"] as? Bool, isVideo {
+                desc = "视频"
+            }
+        }
+
+        // QQ 空间说说（com.tencent.miniapp.lua）
+        if app.contains("miniapp.lua") || metaKeyLower == "miniapp" {
+            let source = stringValue(meta, ["source"])
+            if !source.isEmpty {
+                if tag.isEmpty { tag = source }
+                else if !tag.contains(source) { tag = "\(tag) · \(source)" }
+            }
+        }
+
+        // 链接优先取 http(s)，避免 mqzone:// / mqqapi:// 在浏览器无法打开
+        let jump: String
+        if jumpPrimary.lowercased().hasPrefix("http") {
+            jump = jumpPrimary
+        } else if jumpFallback.lowercased().hasPrefix("http") {
+            jump = jumpFallback
+        } else if !jumpPrimary.isEmpty {
+            jump = jumpPrimary
+        } else {
+            jump = jumpFallback
+        }
+
+        let isMini = metaKey.hasPrefix("detail") || app.contains("miniapp") || view.contains("miniapp")
         if isMini, !title.isEmpty, !desc.isEmpty {
             // 小程序卡片：title 是应用名（例如“哔哩哔哩”），desc 才是正文标题
             if tag.isEmpty { tag = title }
@@ -595,6 +829,16 @@ struct QQCard: Hashable {
             }
         }
         return ""
+    }
+
+    private static func decodeBase64Text(_ raw: String) -> String? {
+        let t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard t.count >= 4 else { return nil }
+        let compact = t.replacingOccurrences(of: "\\s+", with: "", options: .regularExpression)
+        guard let data = Data(base64Encoded: compact, options: [.ignoreUnknownCharacters]),
+              let text = String(data: data, encoding: .utf8),
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return text
     }
 
     private static func stripPromptPrefix(_ raw: String) -> String {
@@ -731,24 +975,41 @@ struct QQContactCard: Hashable {
         guard contactLike else { return nil }
 
         let typeRaw = stringValue(meta, ["type", "contactType", "kind"]).lowercased()
+        let tagRaw = stringValue(meta, ["tag"])
         let nameRaw = stringValue(meta, ["nickname", "name", "title", "group_name", "groupName"])
         let avatarRaw = stringValue(meta, ["avatar", "preview", "icon", "head", "picUrl"])
-        var idRaw = stringValue(meta, ["id", "contact", "uin", "qq", "user_id", "group_id", "groupCode", "group_code", "groupId"])
+        let jumpRaw = stringValue(meta, ["jumpUrl"])
+        let pcJumpRaw = stringValue(meta, ["pcJumpUrl"])
+        let legacyRaw = stringValue(meta, ["legacyUrl"])
 
-        // 某些卡片把联系人信息塞在嵌套字典里
-        if idRaw.isEmpty, let nested = meta.values.compactMap({ $0 as? [String: Any] }).first {
-            idRaw = stringValue(nested, ["id", "contact", "uin", "qq", "user_id", "group_id"])
+        // QQ 真实群名片/个人名片：jumpUrl / legacyUrl 里带 uin / group_code / card_type；
+        // SnowLuma 推荐联系人卡片：meta 里直接带 id/type，或旧格式把 id 放在 meta.contact。
+        var idValue: Int64?
+        for key in ["id", "uin", "qq", "user_id", "group_id", "groupCode", "group_code", "groupId"] {
+            if idValue == nil, let v = strictID(stringValue(meta, [key])) { idValue = v }
         }
-        guard let id = parseID(idRaw), id > 0 else { return nil }
+        if idValue == nil {
+            for url in [jumpRaw, pcJumpRaw, legacyRaw] {
+                if idValue != nil { break }
+                for key in ["uin", "group_code", "groupCode", "group_id", "groupId"] {
+                    if let rawValue = urlParam(url, key), let v = strictID(rawValue) {
+                        idValue = v; break
+                    }
+                }
+            }
+        }
+        if idValue == nil, let v = strictID(stringValue(meta, ["contact"])) { idValue = v }
+        if idValue == nil, let nested = meta.values.compactMap({ $0 as? [String: Any] }).first {
+            for key in ["id", "uin", "qq", "user_id", "group_id", "groupCode", "group_code", "groupId"] {
+                if idValue == nil, let v = strictID(stringValue(nested, [key])) { idValue = v }
+            }
+        }
+        guard let id = idValue, id > 0 else { return nil }
 
-        let kind: QQContactKind
-        if typeRaw.contains("group") || !stringValue(meta, ["group_id", "groupCode", "group_code", "groupId"]).isEmpty {
-            kind = .group
-        } else if !typeRaw.isEmpty || prompt.contains("好友") || prompt.contains("联系人") || app.contains("contact") || view.contains("contact") {
-            kind = .qq
-        } else {
-            kind = .qq
-        }
+        let hint = [typeRaw, tagRaw, prompt, jumpRaw, pcJumpRaw, legacyRaw]
+            .joined(separator: " ").lowercased()
+        let isGroup = hint.contains("group") || hint.contains("群")
+        let kind: QQContactKind = isGroup ? .group : .qq
         return QQContactCard(kind: kind, id: id,
                              name: clean(nameRaw.isEmpty ? nil : nameRaw),
                              avatar: clean(avatarRaw.isEmpty ? nil : avatarRaw))
@@ -800,6 +1061,26 @@ struct QQContactCard: Hashable {
     }
 
     // MARK: - 工具
+
+    private static func strictID(_ raw: String) -> Int64? {
+        let t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return nil }
+        return Int64(t)
+    }
+
+    private static func urlParam(_ url: String, _ name: String) -> String? {
+        guard let q = url.firstIndex(of: "?") else { return nil }
+        let query = String(url[url.index(after: q)...])
+        for pair in query.split(separator: "&") {
+            let parts = pair.split(separator: "=", maxSplits: 1).map(String.init)
+            guard parts.count == 2 else { continue }
+            let k = parts[0].removingPercentEncoding ?? parts[0]
+            if k.caseInsensitiveCompare(name) == .orderedSame {
+                return parts[1].removingPercentEncoding ?? parts[1]
+            }
+        }
+        return nil
+    }
 
     private static func parseID(_ raw: String) -> Int64? {
         let t = raw.trimmingCharacters(in: .whitespacesAndNewlines)

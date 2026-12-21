@@ -213,14 +213,23 @@ extension View {
     /// iOS 26 原生液态玻璃；旧系统回退到半透明材质
     @ViewBuilder
     func qlGlass<S: Shape>(in shape: S) -> some View {
+#if compiler(>=6.2)
         if #available(iOS 26.0, *) {
             self.glassEffect(.regular.interactive(), in: shape)
         } else {
-            self
-                .background(.ultraThinMaterial, in: shape)
-                .overlay(shape.stroke(Color.white.opacity(0.55), lineWidth: 0.8))
-                .shadow(color: Color.black.opacity(0.08), radius: 10, x: 0, y: 4)
+            legacyGlass(shape)
         }
+#else
+        legacyGlass(shape)
+#endif
+    }
+
+    @ViewBuilder
+    private func legacyGlass<S: Shape>(_ shape: S) -> some View {
+        self
+            .background(.ultraThinMaterial, in: shape)
+            .overlay(shape.stroke(Color.white.opacity(0.55), lineWidth: 0.8))
+            .shadow(color: Color.black.opacity(0.08), radius: 10, x: 0, y: 4)
     }
 }
 

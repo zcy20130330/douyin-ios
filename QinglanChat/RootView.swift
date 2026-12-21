@@ -22,37 +22,51 @@ struct RootView: View {
 
     var body: some View {
         Group {
+#if compiler(>=6.2)
             if #available(iOS 26.0, *) {
-                TabView(selection: $selectedTab) {
-                    Tab("消息", systemImage: "bubble.left.and.bubble.right.fill", value: AppTab.messages) {
-                        MessagesView()
-                    }
-                    Tab("联系人", systemImage: "person.2.fill", value: AppTab.contacts) {
-                        ContactsView()
-                    }
-                    Tab(value: AppTab.search, role: .search) {
-                        SearchView(initialMoreCategory: initialMoreCategory, initialThreadTarget: initialThreadTarget)
-                    }
-                }
-                .tint(Color.primary)
-                .tabViewSearchActivation(.searchTabSelection)
+                modernTabView
             } else {
-                TabView(selection: $selectedTab) {
-                    MessagesView()
-                        .tabItem { Label("消息", systemImage: "bubble.left.and.bubble.right.fill") }
-                        .tag(AppTab.messages)
-                    ContactsView()
-                        .tabItem { Label("联系人", systemImage: "person.2.fill") }
-                        .tag(AppTab.contacts)
-                    SearchView(initialMoreCategory: initialMoreCategory, initialThreadTarget: initialThreadTarget)
-                        .tabItem { Label("搜索", systemImage: "magnifyingglass") }
-                        .tag(AppTab.search)
-                }
-                .tint(Color.primary)
+                legacyTabView
             }
+#else
+            legacyTabView
+#endif
         }
         .task { await app.bootstrap() }
     }
+
+    private var legacyTabView: some View {
+        TabView(selection: $selectedTab) {
+            MessagesView()
+                .tabItem { Label("消息", systemImage: "bubble.left.and.bubble.right.fill") }
+                .tag(AppTab.messages)
+            ContactsView()
+                .tabItem { Label("联系人", systemImage: "person.2.fill") }
+                .tag(AppTab.contacts)
+            SearchView(initialMoreCategory: initialMoreCategory, initialThreadTarget: initialThreadTarget)
+                .tabItem { Label("搜索", systemImage: "magnifyingglass") }
+                .tag(AppTab.search)
+        }
+        .tint(Color.primary)
+    }
+
+#if compiler(>=6.2)
+    private var modernTabView: some View {
+        TabView(selection: $selectedTab) {
+            Tab("消息", systemImage: "bubble.left.and.bubble.right.fill", value: AppTab.messages) {
+                MessagesView()
+            }
+            Tab("联系人", systemImage: "person.2.fill", value: AppTab.contacts) {
+                ContactsView()
+            }
+            Tab(value: AppTab.search, role: .search) {
+                SearchView(initialMoreCategory: initialMoreCategory, initialThreadTarget: initialThreadTarget)
+            }
+        }
+        .tint(Color.primary)
+        .tabViewSearchActivation(.searchTabSelection)
+    }
+#endif
 }
 
 
@@ -136,7 +150,7 @@ struct PreviewRootView: View {
                     FriendRequestsPage()
                 }
                 .sheetDismissScope()
-            case "chat-group", "chat-friend", "chat-menu", "chat-menu-group", "chat-menu-member", "chat-menu-admin", "chat-locate", "chat-sticky":
+            case "chat-group", "chat-friend", "chat-cards", "chat-menu", "chat-menu-group", "chat-menu-member", "chat-menu-admin", "chat-locate", "chat-sticky":
                 TabView {
                     NavigationStack {
                         chatContent
@@ -153,14 +167,14 @@ struct PreviewRootView: View {
             }
         }
         .task {
-            let needBootstrap = ["chat-group", "chat-friend", "chat-locate", "chat-sticky", "chat-menu", "chat-menu-group", "chat-menu-member", "chat-menu-admin", "group-manage", "friend-manage", "group-notice", "group-essence", "group-admin", "group-join-requests", "friend-requests", "settings", "profile", "transfer-file", "astrabot-config", "astrabot-plugins", "search-more-contacts", "search-more-groups", "search-more-messages", "search-thread-detail"].contains(page)
+            let needBootstrap = ["chat-group", "chat-friend", "chat-cards", "chat-locate", "chat-sticky", "chat-menu", "chat-menu-group", "chat-menu-member", "chat-menu-admin", "group-manage", "friend-manage", "group-notice", "group-essence", "group-admin", "group-join-requests", "friend-requests", "settings", "profile", "transfer-file", "astrabot-config", "astrabot-plugins", "search-more-contacts", "search-more-groups", "search-more-messages", "search-thread-detail"].contains(page)
             if !needBootstrap { return }
             await app.bootstrap()
             if page == "search-thread-detail", previewSearchThread == nil {
                 let results = SearchResults(app: app, query: "晚")
                 previewSearchThread = results.threads.first
             }
-            let needTarget = ["chat-group", "chat-friend", "chat-locate", "chat-sticky", "chat-menu", "chat-menu-group", "chat-menu-member", "chat-menu-admin", "group-manage", "friend-manage"].contains(page)
+            let needTarget = ["chat-group", "chat-friend", "chat-cards", "chat-locate", "chat-sticky", "chat-menu", "chat-menu-group", "chat-menu-member", "chat-menu-admin", "group-manage", "friend-manage"].contains(page)
             guard needTarget else { return }
             if chatTarget == nil {
                 if page == "chat-locate" {

@@ -537,6 +537,7 @@ struct ChatView: View {
     private var composer: some View {
         VStack(spacing: 0) {
             replyBar
+#if compiler(>=6.2)
             if #available(iOS 26.0, *) {
                 GlassEffectContainer(spacing: 8) {
                     composerRow
@@ -545,13 +546,20 @@ struct ChatView: View {
                 .padding(.top, 6)
                 .padding(.bottom, 8)
             } else {
-                composerRow
-                    .padding(.horizontal, 12)
-                    .padding(.top, 6)
-                    .padding(.bottom, 8)
-                    .background(.bar)
+                legacyComposerRow
             }
+#else
+            legacyComposerRow
+#endif
         }
+    }
+
+    private var legacyComposerRow: some View {
+        composerRow
+            .padding(.horizontal, 12)
+            .padding(.top, 6)
+            .padding(.bottom, 8)
+            .background(.bar)
     }
 
     /// 消息输入栏：iOS 26 原生 Liquid Glass（加号 / 输入框 / 发送均为玻璃控件）
@@ -983,20 +991,28 @@ private extension View {
     /// iOS 26 官方 Liquid Glass 胶囊；旧系统回退到系统分组背景
     @ViewBuilder
     func qlGlassCapsuleSurface() -> some View {
+#if compiler(>=6.2)
         if #available(iOS 26.0, *) {
             glassEffect(.regular.interactive(), in: Capsule())
         } else {
             background(Color(.secondarySystemBackground), in: Capsule())
         }
+#else
+        background(Color(.secondarySystemBackground), in: Capsule())
+#endif
     }
 
     /// iOS 26 官方 Liquid Glass 圆形；旧系统回退到系统分组背景
     @ViewBuilder
     func qlGlassCircleSurface() -> some View {
+#if compiler(>=6.2)
         if #available(iOS 26.0, *) {
             glassEffect(.regular.interactive(), in: Circle())
         } else {
             background(Color(.secondarySystemBackground), in: Circle())
         }
+#else
+        background(Color(.secondarySystemBackground), in: Circle())
+#endif
     }
 }

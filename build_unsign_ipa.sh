@@ -6,10 +6,10 @@ cd "$(dirname "$0")"
 PROJECT="QinglanChat.xcodeproj"
 SCHEME="QinglanChat"
 CONFIGURATION="${CONFIGURATION:-Release}"
-BUILD_DIR="$(pwd)/build"
-DERIVED="$BUILD_DIR/DerivedData"
+BUILD_DIR="${BUILD_DIR:-$(pwd)/build}"
+DERIVED="${DERIVED_DATA:-$BUILD_DIR/DerivedData}"
 APP="$DERIVED/Build/Products/${CONFIGURATION}-iphoneos/QinglanChat.app"
-IPA="$BUILD_DIR/QinglanChat-unsigned.ipa"
+IPA="${IPA_PATH:-$BUILD_DIR/QinglanChat-unsigned.ipa}"
 
 command -v xcodebuild >/dev/null 2>&1 || { echo "错误：找不到 xcodebuild，请在安装了 Xcode 的 macOS 上运行本脚本"; exit 1; }
 echo "== Xcode =="

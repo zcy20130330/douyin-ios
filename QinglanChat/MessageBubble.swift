@@ -36,6 +36,7 @@ struct MessageBubble: View {
     @StateObject private var imageLoader = RetryableImageLoader()
     @StateObject private var cardImageLoader = RetryableImageLoader()
     @State private var imageRetryToken = 0
+    @State private var markdownExpanded = false
 
     private var isIncomingGroup: Bool { !message.isMine && isGroup }
 
@@ -124,7 +125,7 @@ struct MessageBubble: View {
             await imageLoader.load(url)
         }
         .task(id: cardLoadKey) {
-            guard let url = message.card?.previewURL else { return }
+            guard let url = message.card?.previewURL ?? message.markdownCard?.imageURL else { return }
             await cardImageLoader.load(url)
         }
     }
@@ -149,7 +150,9 @@ struct MessageBubble: View {
     }
 
     private var cardLoadKey: String {
-        message.card?.previewURL?.absoluteString ?? "none"
+        if let url = message.card?.previewURL { return url.absoluteString }
+        if let url = message.markdownCard?.imageURL { return url.absoluteString }
+        return "none"
     }
 
     @ViewBuilder
@@ -158,6 +161,8 @@ struct MessageBubble: View {
             contactBubble(contact)
         } else if let card = message.card {
             cardBubble(card)
+        } else if let md = message.markdownCard {
+            markdownBubble(md)
         } else if let url = primaryImageURL {
             imageBubble(url: url, fallback: message.displayText)
         } else if let seg = message.fileSegment {
@@ -206,6 +211,7 @@ struct MessageBubble: View {
                 return app.contactName(for: contact, contextGroupId: message.groupId)
             }
             if let card = q.card { return card.headline }
+            if let md = q.markdownCard { return md.previewText }
             return app.displayText(for: q)
         }()
         // 外层气泡圆角 18，引用卡片四周内缩 9，内层圆角 9 与外层同心
@@ -388,6 +394,159 @@ struct MessageBubble: View {
         .buttonStyle(.plain)
         .qlTapOnly()
         .frame(maxWidth: 288, alignment: mine ? .trailing : .leading)
+    }
+
+    private func markdownBubble(_ card: QQMarkdownCard) -> some View {
+        let mine = message.isMine
+        let fg = mine ? Color.white : Color.primary
+        let sub = mine ? Color.white.opacity(0.76) : Color.secondary
+        let divider = mine ? Color.white.opacity(0.18) : Color.primary.opacity(0.08)
+        let full = card.content
+        let fullLines = full.components(separatedBy: "\n")
+        let isLong = full.count > 360 || fullLines.count > 12
+        let shown: String = {
+            if !isLong || markdownExpanded { return full }
+            var lines = fullLines
+            if lines.count > 12 { lines = Array(lines.prefix(12)) }
+            var out = lines.joined(separator: "\n")
+            if out.count > 360 { out = String(out.prefix(360)) }
+            if out.count < full.count { out += "…" }
+            return out
+        }()
+        let lines = shown.components(separatedBy: "\n")
+        let buttonCount = card.rows.reduce(0) { $0 + $1.count }
+        return VStack(alignment: .leading, spacing: 8) {
+            if let q = quotedMessage {
+                replyQuote(q)
+            }
+            HStack(alignment: .top, spacing: 10) {
+                VStack(alignment: .leading, spacing: 3) {
+                    ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                        markdownLine(line, fg: fg, sub: sub)
+                    }
+                }
+                Spacer(minLength: 0)
+                if card.imageURL != nil {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(Color.primary.opacity(0.08))
+                        if let uiImage = cardImageLoader.image {
+                            Image(uiImage: uiImage)
+                                .resizable()
+                                .scaledToFill()
+                        } else if cardImageLoader.isLoading {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Image(systemName: "photo")
+                                .font(.system(size: 16))
+                                .foregroundStyle(sub)
+                        }
+                    }
+                    .frame(width: 64, height: 64)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                }
+            }
+            if isLong {
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    markdownExpanded.toggle()
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(markdownExpanded ? "收起" : "展开全部")
+                            .font(.system(size: 12.5, weight: .semibold))
+                        Image(systemName: markdownExpanded ? "chevron.up" : "chevron.down")
+                            .font(.system(size: 9.5, weight: .semibold))
+                    }
+                    .foregroundStyle(mine ? Color.white.opacity(0.9) : Theme.brand)
+                }
+                .buttonStyle(.plain)
+            }
+            if !card.rows.isEmpty {
+                Rectangle()
+                    .fill(divider)
+                    .frame(height: 0.5)
+                VStack(spacing: 6) {
+                    ForEach(Array(card.rows.enumerated()), id: \.offset) { _, row in
+                        HStack(spacing: 6) {
+                            ForEach(row) { btn in
+                                Text(btn.label)
+                                    .font(.system(size: 12.5, weight: .medium))
+                                    .foregroundStyle(mine ? Color.white : Theme.brand)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.68)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 6)
+                                    .frame(maxWidth: .infinity)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .fill(mine ? Color.white.opacity(0.16) : Theme.brand.opacity(0.10))
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .stroke(mine ? Color.white.opacity(0.22) : Theme.brand.opacity(0.20), lineWidth: 0.5)
+                                    )
+                            }
+                        }
+                    }
+                }
+            }
+            Rectangle()
+                .fill(divider)
+                .frame(height: 0.5)
+            HStack(spacing: 5) {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 10.5, weight: .semibold))
+                Text("机器人卡片")
+                    .font(.system(size: 11.5))
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                if buttonCount > 0 {
+                    Text("\(buttonCount) 个按钮")
+                        .font(.system(size: 11))
+                }
+            }
+            .foregroundStyle(sub)
+        }
+        .padding(.horizontal, quotedMessage == nil ? 12 : 9)
+        .padding(.vertical, quotedMessage == nil ? 10 : 9)
+        .frame(minWidth: 220, maxWidth: 288, alignment: .leading)
+        .background(bubbleBackground)
+        .overlay(alignment: mine ? .bottomLeading : .bottomTrailing) {
+            reactionBadge
+        }
+        .frame(maxWidth: 288, alignment: mine ? .trailing : .leading)
+    }
+
+    @ViewBuilder
+    private func markdownLine(_ raw: String, fg: Color, sub: Color) -> some View {
+        let trimmed = raw.trimmingCharacters(in: .whitespaces)
+        if trimmed.isEmpty {
+            Spacer().frame(height: 4)
+        } else if trimmed.hasPrefix(">") {
+            let content = String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces)
+            Text(inlineMarkdown(content))
+                .font(.system(size: 13))
+                .foregroundStyle(sub)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+        } else {
+            let hashes = trimmed.prefix(while: { $0 == "#" }).count
+            let heading = hashes > 0 && hashes <= 6 && trimmed.dropFirst(hashes).hasPrefix(" ")
+            let body = heading ? String(trimmed.dropFirst(hashes)).trimmingCharacters(in: .whitespaces) : trimmed
+            Text(inlineMarkdown(body))
+                .font(.system(size: heading ? (hashes <= 3 ? 16.5 : 15) : 14.5,
+                              weight: heading ? .bold : .regular))
+                .foregroundStyle(fg)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func inlineMarkdown(_ s: String) -> AttributedString {
+        var opts = AttributedString.MarkdownParsingOptions()
+        opts.interpretedSyntax = .inlineOnlyPreservingWhitespace
+        if let a = try? AttributedString(markdown: s, options: opts) { return a }
+        return AttributedString(s)
     }
 
     private func cardBubble(_ card: QQCard) -> some View {

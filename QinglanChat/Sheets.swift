@@ -83,9 +83,17 @@ struct ProfileView: View {
                     Circle()
                         .fill(app.socketConnected ? Color.green : Color.orange)
                         .frame(width: 7, height: 7)
-                    Text(app.socketConnected ? "在线" : "离线")
+                    Text(app.socketConnected ? (app.onlineClients > 1 ? "在线 · 同时 \(app.onlineClients) 台设备" : "在线") : "离线")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                }
+                if app.socketConnected && !app.onlineClientDevices.isEmpty {
+                    Text(app.onlineClientDevices.joined(separator: " · "))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(3)
+                        .padding(.horizontal, 12)
                 }
                 if let uid = app.me?.userId {
                     Text(verbatim: "QQ \(uid)")

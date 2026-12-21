@@ -1,5 +1,6 @@
 import Foundation
 import Security
+import UIKit
 
 enum APIError: LocalizedError {
     case badURL
@@ -417,6 +418,18 @@ final class APIClient {
         if let sinceSeq = sinceSeq {
             items.append(URLQueryItem(name: "since_seq", value: String(sinceSeq)))
         }
+        // 多客户端同时在线：每个安装实例一个稳定 client_id，并上报平台/设备/版本
+        let ud = UserDefaults.standard
+        var cid = ud.string(forKey: "ql_client_id") ?? ""
+        if cid.isEmpty {
+            cid = UUID().uuidString
+            ud.set(cid, forKey: "ql_client_id")
+        }
+        let ver = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0"
+        items.append(URLQueryItem(name: "client_id", value: cid))
+        items.append(URLQueryItem(name: "platform", value: "ios"))
+        items.append(URLQueryItem(name: "device", value: UIDevice.current.name))
+        items.append(URLQueryItem(name: "version", value: ver))
         comps.queryItems = items
         return comps.url
     }

@@ -88,7 +88,9 @@ struct MessagesView: View {
     }
 
     private var statusText: String {
-        if app.socketConnected { return "在线" }
+        if app.socketConnected {
+            return app.onlineClients > 1 ? "在线 · \(app.onlineClients) 台设备" : "在线"
+        }
         if let err = app.socketError, !err.isEmpty { return "重连中" }
         if app.me?.online == true { return "在线" }
         return "离线"

@@ -12,6 +12,8 @@ final class ChatSocket: ObservableObject {
     var onStateChange: ((Bool) -> Void)?
     var onErrorChange: ((String?) -> Void)?
     var onHello: ((Int?) -> Void)?
+    /// 多客户端在线：同时在线总数 + 设备列表（原始字典）
+    var onPresence: ((Int, [[String: Any]]) -> Void)?
     var onMessage: ((ChatMessage, Bool) -> Void)?
     var onEvent: ((OneBotEvent) -> Void)?
     var onSyncRequired: ((Int, Int) -> Void)?
@@ -136,6 +138,15 @@ final class ChatSocket: ObservableObject {
             retryDelay = 1.5
             let d = obj["data"] as? [String: Any]
             onHello?(asInt(d?["latest_seq"]))
+            if let d = d, let count = asInt(d["online_clients"]) {
+                let clients = d["clients"] as? [[String: Any]] ?? []
+                onPresence?(max(1, count), clients)
+            }
+        case "presence":
+            let d = obj["data"] as? [String: Any]
+            let count = asInt(d?["online_clients"]) ?? 1
+            let clients = d?["clients"] as? [[String: Any]] ?? []
+            onPresence?(max(1, count), clients)
         case "message":
             guard let d = obj["data"], JSONSerialization.isValidJSONObject(d),
                   let dd = try? JSONSerialization.data(withJSONObject: d) else { return }

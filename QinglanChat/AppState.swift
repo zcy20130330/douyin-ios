@@ -94,6 +94,9 @@ final class AppState: ObservableObject {
     @Published var isLoadingSearch = false
     @Published var socketConnected = false
     @Published var socketError: String?
+    /// 多客户端同时在线：当前在线客户端总数与设备名列表
+    @Published var onlineClients: Int = 0
+    @Published var onlineClientDevices: [String] = []
     /// 收到新的好友申请事件时自增，供好友申请页实时刷新
     @Published var friendRequestsRevision = 0
     @Published var starredMessageIds: Set<Int> = []
@@ -702,6 +705,20 @@ final class AppState: ObservableObject {
             self.socketConnected = true
             self.socketError = nil
         }
+        socket.onPresence = { [weak self] count, clients in
+            guard let self = self else { return }
+            self.onlineClients = max(1, count)
+            self.onlineClientDevices = clients.map { c in
+                let dev = ((c["device"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                if !dev.isEmpty { return dev }
+                switch ((c["platform"] as? String) ?? "").lowercased() {
+                case "ios": return "iPhone / iPad"
+                case "android": return "Android 设备"
+                case "web": return "网页端"
+                default: return "客户端"
+                }
+            }
+        }
         socket.onMessage = { [weak self] msg, replay in
             self?.ingest(msg, isReplay: replay)
         }
@@ -713,7 +730,12 @@ final class AppState: ObservableObject {
             Task { await self.syncMessagesFrom(from: from) }
         }
         socket.onStateChange = { [weak self] value in
-            self?.socketConnected = value
+            guard let self = self else { return }
+            self.socketConnected = value
+            if !value {
+                self.onlineClients = 0
+                self.onlineClientDevices = []
+            }
         }
         socket.onErrorChange = { [weak self] value in
             self?.socketError = value

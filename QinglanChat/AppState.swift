@@ -3,13 +3,13 @@ import SwiftUI
 
 // MARK: - 本地查询缓存（先显示上次结果，后台核对有变化再刷新）
 
-private struct BootstrapCachePayload: Codable {
+struct BootstrapCachePayload: Codable {
     let me: MeData?
     let groups: [GroupItem]
     let friends: [FriendItem]
 }
 
-private struct ConversationCachePayload: Codable {
+struct ConversationCachePayload: Codable {
     let messages: [ChatMessage]
     let hasMore: Bool
 }

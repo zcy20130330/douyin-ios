@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -89,7 +90,7 @@ fun ConversationInfoSheet(
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ) {
         Column(
-            Modifier.fillMaxWidth().heightIn(min = 480.dp, max = 760.dp).padding(bottom = 14.dp)
+            Modifier.fillMaxWidth().fillMaxHeight().padding(bottom = 14.dp)
         ) {
             val picker = cardPicker
             val managing = manageMember

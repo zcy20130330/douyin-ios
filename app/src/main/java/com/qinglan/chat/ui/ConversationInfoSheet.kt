@@ -351,13 +351,17 @@ private fun ColumnScope.GroupInfoMain(
                                     if (m.role == "owner" || m.role == "admin") {
                                         Surface(
                                             color = if (m.role == "owner") Color(0xFFF5A623) else MaterialTheme.colorScheme.primary,
-                                            shape = RoundedCornerShape(4.dp),
-                                            modifier = Modifier.align(Alignment.BottomCenter).padding(top = 30.dp)
+                                            shape = RoundedCornerShape(3.dp),
+                                            modifier = Modifier.align(Alignment.BottomCenter)
                                         ) {
                                             Text(
                                                 if (m.role == "owner") "群主" else "管理",
-                                                fontSize = 8.5.sp, color = Color.White,
-                                                modifier = Modifier.padding(horizontal = 3.dp, vertical = 0.5.dp)
+                                                fontSize = 8.5.sp,
+                                                lineHeight = 10.sp,
+                                                color = Color.White,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                modifier = Modifier.padding(horizontal = 3.dp, vertical = 0.dp)
                                             )
                                         }
                                     }

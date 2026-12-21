@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -135,7 +136,7 @@ fun FileTransferSheet(state: UiState, vm: ChatViewModel, onDismiss: () -> Unit) 
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ) {
         Column(
-            Modifier.fillMaxWidth().heightIn(min = 520.dp, max = 720.dp).padding(bottom = 20.dp)
+            Modifier.fillMaxWidth().fillMaxHeight().padding(bottom = 20.dp)
         ) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp),

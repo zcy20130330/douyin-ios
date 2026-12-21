@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -77,7 +78,7 @@ fun FriendRequestsSheet(vm: ChatViewModel, onDismiss: () -> Unit) {
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ) {
         Column(
-            Modifier.fillMaxWidth().heightIn(min = 460.dp, max = 700.dp).padding(bottom = 18.dp)
+            Modifier.fillMaxWidth().fillMaxHeight().padding(bottom = 18.dp)
         ) {
             val d = detail
             if (d == null) {
@@ -222,7 +223,7 @@ fun GroupJoinRequestsSheet(groupId: Long, groupName: String, vm: ChatViewModel, 
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ) {
-        Column(Modifier.fillMaxWidth().heightIn(min = 460.dp, max = 700.dp).padding(bottom = 18.dp)) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight().padding(bottom = 18.dp)) {
             val d = detail
             if (d == null) {
                 Row(

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -190,7 +191,7 @@ fun AstrabotConfigContent(
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxWidth().heightIn(max = 740.dp),
+        modifier = Modifier.fillMaxWidth().fillMaxHeight(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)
     ) {
         item {
@@ -527,7 +528,7 @@ fun AstrabotPluginsContent(
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxWidth().heightIn(max = 740.dp),
+        modifier = Modifier.fillMaxWidth().fillMaxHeight(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)
     ) {
         item {

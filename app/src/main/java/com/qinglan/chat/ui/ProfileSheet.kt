@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -117,7 +118,7 @@ fun ProfileSheet(state: UiState, vm: ChatViewModel, onDismiss: () -> Unit) {
             )
         } else {
         LazyColumn(
-            modifier = Modifier.fillMaxWidth().heightIn(max = 740.dp).padding(bottom = 26.dp),
+            modifier = Modifier.fillMaxWidth().fillMaxHeight().padding(bottom = 26.dp),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp)
         ) {
             item {

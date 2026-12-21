@@ -520,8 +520,8 @@ struct ChatView: View {
         Group {
             if let r = replyTarget {
                 let name = r.sender?.displayName ?? (r.isMine ? "我" : target.title)
-                HStack(alignment: .center, spacing: 10) {
-                    VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .center, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 1) {
                         Text("回复 \(name)")
                             .font(.system(size: 12.5, weight: .semibold))
                             .foregroundStyle(.secondary)
@@ -531,12 +531,12 @@ struct ChatView: View {
                             .foregroundStyle(.primary)
                             .lineLimit(1)
                     }
-                    Spacer(minLength: 8)
+                    Spacer(minLength: 6)
                     Button {
                         withAnimation(.easeOut(duration: 0.18)) { replyTarget = nil }
                     } label: {
                         Image(systemName: "xmark")
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(.system(size: 12.5, weight: .semibold))
                             .foregroundStyle(.secondary)
                             .frame(width: 28, height: 28)
                             .contentShape(Circle())
@@ -545,9 +545,9 @@ struct ChatView: View {
                     .accessibilityLabel("取消回复")
                 }
                 .padding(.horizontal, 14)
-                .padding(.vertical, 9)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .qlGlassRoundedInputSurface(cornerRadius: 20)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+                .qlGlassCapsuleSurface()
                 .padding(.horizontal, 12)
                 .padding(.top, 6)
                 .transition(.move(edge: .bottom).combined(with: .opacity))

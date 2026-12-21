@@ -5,6 +5,7 @@ import SwiftUI
 struct AstrabotPluginsPage: View {
     @State private var plugins: [AstrabotPlugin]
     @State private var loading: Bool
+    @State private var loadedOnce: Bool = false
     @State private var errorText: String? = nil
     @State private var busyIds: Set<String> = []
     @State private var detailPlugin: AstrabotPlugin? = nil
@@ -37,7 +38,7 @@ struct AstrabotPluginsPage: View {
                 }
             }
 
-            if loading && plugins.isEmpty {
+            if plugins.isEmpty && (loading || (!loadedOnce && errorText == nil)) {
                 Section {
                     LoadingIndicator()
                         .frame(height: 180)
@@ -90,7 +91,7 @@ struct AstrabotPluginsPage: View {
                 .accessibilityLabel("刷新插件列表")
             }
         }
-        .task { await load() }
+        .task { await autoLoad() }
         .sheet(item: $detailPlugin) { plugin in
             AstrabotPluginDetailSheet(plugin: plugin) {
                 Task { await load() }
@@ -99,9 +100,22 @@ struct AstrabotPluginsPage: View {
     }
 
     @MainActor
+    private func autoLoad() async {
+        await load()
+        var delay: UInt64 = 2_000_000_000
+        while !Task.isCancelled && !loadedOnce && errorText == nil {
+            try? await Task.sleep(nanoseconds: delay)
+            if Task.isCancelled { return }
+            await load()
+            delay = min(delay + 2_000_000_000, 10_000_000_000)
+        }
+    }
+
+    @MainActor
     private func load() async {
         if isDemoPreview {
             if plugins.isEmpty { plugins = AstrabotClient.demoPlugins }
+            loadedOnce = true
             errorText = nil
             loading = false
             return
@@ -112,9 +126,11 @@ struct AstrabotPluginsPage: View {
             let fresh = try await AstrabotClient.shared.fetchPlugins()
             if fresh != plugins { plugins = fresh }
             ClientCacheStore.write(fresh, "astrabot_plugins.json")
+            loadedOnce = true
             errorText = nil
         } catch {
-            if plugins.isEmpty { errorText = error.localizedDescription }
+            // 只有断网才显示失败；其他错误静默自动重试
+            if plugins.isEmpty && error.isOfflineError { errorText = error.localizedDescription }
         }
     }
 
@@ -136,7 +152,7 @@ struct AstrabotPluginsPage: View {
             if let i = plugins.firstIndex(where: { $0.id == plugin.id }) {
                 plugins[i].enabled = old
             }
-            errorText = "切换「\(plugin.name)」失败：\(error.localizedDescription)"
+            if error.isOfflineError { errorText = "切换「\(plugin.name)」失败：\(error.localizedDescription)" }
         }
         busyIds.remove(plugin.id)
     }
@@ -154,7 +170,7 @@ struct AstrabotPluginsPage: View {
                 try await AstrabotClient.shared.reloadPlugin(pluginId: plugin.id)
             }
         } catch {
-            errorText = "重载「\(plugin.name)」失败：\(error.localizedDescription)"
+            if error.isOfflineError { errorText = "重载「\(plugin.name)」失败：\(error.localizedDescription)" }
         }
     }
 }
@@ -314,7 +330,7 @@ private struct AstrabotPluginDetailSheet: View {
             message = "已重新加载插件"
             onChanged()
         } catch {
-            message = "重载失败：\(error.localizedDescription)"
+            if error.isOfflineError { message = "重载失败：\(error.localizedDescription)" }
         }
     }
 }

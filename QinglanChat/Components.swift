@@ -441,7 +441,7 @@ enum ImageDiskCache {
         cfg.timeoutIntervalForRequest = 30
         cfg.timeoutIntervalForResource = 60
         cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
-        cfg.httpMaximumConnectionsPerHost = 6
+        cfg.httpMaximumConnectionsPerHost = 10
         return URLSession(configuration: cfg, delegate: trustDelegate, delegateQueue: nil)
     }()
 
@@ -482,7 +482,14 @@ enum ImageDiskCache {
             || host.hasSuffix("qq.com.cn") || host.contains("gtimg.cn") {
             req.setValue("https://qzone.qq.com/", forHTTPHeaderField: "Referer")
         }
+        // 网关媒体地址同时带 ?key=：补上同值请求头，避免某些情况下只认 Header 导致图片偶发 401
+        if url.path.contains("/edge/v1/client/media/"),
+           let comps = URLComponents(url: url, resolvingAgainstBaseURL: false),
+           let key = comps.queryItems?.first(where: { $0.name == "key" })?.value, !key.isEmpty {
+            req.setValue(key, forHTTPHeaderField: "X-Access-Key")
+        }
         req.setValue("image/avif,image/webp,image/apng,image/*,*/*;q=0.8", forHTTPHeaderField: "Accept")
+        req.setValue("zh-CN,zh;q=0.9", forHTTPHeaderField: "Accept-Language")
         req.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
         let (data, response) = try await session.data(for: req)
         guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
@@ -520,6 +527,31 @@ enum ImageDiskCache {
             if let changed = try await fetchAndCompare(url) { return changed }
             if let hit = cached(url) { return hit }
             throw URLError(.cannotLoadFromNetwork)
+        }
+    }
+}
+
+/// 自动重试的远程图片：失败不显示任何错误图标，后台持续重试
+struct AutoRetryImage: View {
+    let url: URL
+    var contentMode: ContentMode = .fill
+    @StateObject private var loader = RetryableImageLoader()
+
+    var body: some View {
+        Group {
+            if let image = loader.image {
+                Image(uiImage: image)
+                    .resizable()
+                    .aspectRatio(contentMode: contentMode)
+            } else {
+                ZStack {
+                    Color.clear
+                    ProgressView().controlSize(.small)
+                }
+            }
+        }
+        .task(id: url) {
+            await loader.load(url)
         }
     }
 }

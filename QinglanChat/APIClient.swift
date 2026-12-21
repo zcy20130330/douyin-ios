@@ -28,6 +28,10 @@ extension Error {
             if case .network = e { return true }
             return false
         }
+        if let e = self as? AstrabotError {
+            if case .network = e { return true }
+            return false
+        }
         if let e = self as? URLError {
             switch e.code {
             case .notConnectedToInternet, .networkConnectionLost, .timedOut, .cannotConnectToHost,
@@ -59,6 +63,14 @@ extension Error {
                 return true
             case .badURL:
                 return false
+            }
+        }
+        if let e = self as? AstrabotError {
+            switch e {
+            case .network, .server, .decode: return true
+            case .http(let code, _):
+                return code == 408 || code == 429 || (500...599).contains(code)
+            case .badURL, .notConfigured: return false
             }
         }
         return true

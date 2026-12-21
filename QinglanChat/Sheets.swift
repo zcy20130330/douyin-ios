@@ -131,20 +131,19 @@ struct ProfileView: View {
                 consoleInfoRow("群缓存与归档",
                                value: "\(c.messages.gatewayGroups ?? 0) 个群 · \(self.num(c.messages.gatewayTotal)) 条消息",
                                detail: "今日新增 \(self.num(c.messages.gatewayToday)) 条 · 客户端发出 \(self.num(c.messages.gatewayApiSent)) 条")
-            } else if consoleLoading {
-                LoadingIndicator()
-                    .frame(height: 170)
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-            } else {
+            } else if let e = consoleError {
                 Button {
                     Task { await loadConsole() }
                 } label: {
                     Label("读取控制台失败，点击重试", systemImage: "arrow.clockwise")
                 }
-                if let e = consoleError {
-                    Text(e).font(.footnote).foregroundStyle(.secondary)
-                }
+                Text(e).font(.footnote).foregroundStyle(.secondary)
+            } else {
+                // 非断网失败不显示错误，后台持续静默重试
+                LoadingIndicator()
+                    .frame(height: 170)
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
             }
         } header: {
             HStack {
@@ -330,6 +329,13 @@ struct ProfileView: View {
 
     private func loadConsoleIfNeeded() async {
         await loadConsole()
+        var delay: UInt64 = 2_000_000_000
+        while !Task.isCancelled && console == nil && consoleError == nil {
+            try? await Task.sleep(nanoseconds: delay)
+            if Task.isCancelled { return }
+            await loadConsole()
+            delay = min(delay + 2_000_000_000, 10_000_000_000)
+        }
     }
 
     private func loadConsole() async {
@@ -1355,6 +1361,13 @@ struct GroupChatInfoView: View {
             }
             .task {
                 await loadMembers()
+                var delay: UInt64 = 2_000_000_000
+                while !Task.isCancelled && members.isEmpty && memberError == nil {
+                    try? await Task.sleep(nanoseconds: delay)
+                    if Task.isCancelled { break }
+                    await loadMembers()
+                    delay = min(delay + 2_000_000_000, 10_000_000_000)
+                }
                 await loadNotices()
             }
             .onDisappear {
@@ -1509,7 +1522,7 @@ struct GroupChatInfoView: View {
     @ViewBuilder
     private var memberSection: some View {
         Section {
-            if members.isEmpty && loadingMembers {
+            if members.isEmpty && (loadingMembers || memberError == nil) {
                 LoadingIndicator()
                     .frame(height: 170)
                     .listRowBackground(Color.clear)
@@ -1765,15 +1778,18 @@ struct GroupAdminPage: View {
                         set: { newValue in setWholeBan(newValue) }
                     ))
                     .disabled(busy)
-                } else {
+                } else if let e = infoError {
                     Button {
                         Task { await loadInfo() }
                     } label: {
                         Label("加载群设置失败，点击重试", systemImage: "arrow.clockwise")
                     }
-                    if let e = infoError {
-                        Text(e).font(.footnote).foregroundStyle(.secondary)
-                    }
+                    Text(e).font(.footnote).foregroundStyle(.secondary)
+                } else {
+                    LoadingIndicator()
+                        .frame(height: 120)
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
                 }
             } header: {
                 Text("群设置")
@@ -1813,7 +1829,7 @@ struct GroupAdminPage: View {
         .navigationTitle("群管理")
         .navigationBarTitleDisplayMode(.inline)
         .chevronBackButton()
-        .task { await loadInfo() }
+        .task { await autoLoadInfo() }
         .sheet(item: $selectedMember) { member in
             GroupMemberActionSheet(groupId: groupId, groupName: groupName,
                                    member: member, isOwner: isOwner, members: $members)
@@ -1844,6 +1860,17 @@ struct GroupAdminPage: View {
                         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
             }
+        }
+    }
+
+    private func autoLoadInfo() async {
+        await loadInfo()
+        var delay: UInt64 = 2_000_000_000
+        while !Task.isCancelled && !infoLoaded && infoError == nil {
+            try? await Task.sleep(nanoseconds: delay)
+            if Task.isCancelled { return }
+            await loadInfo()
+            delay = min(delay + 2_000_000_000, 10_000_000_000)
         }
     }
 
@@ -1911,6 +1938,7 @@ struct GroupJoinRequestsPage: View {
     @EnvironmentObject private var app: AppState
     @State private var requests: [GroupJoinRequestItem]
     @State private var loading: Bool
+    @State private var loadedOnce: Bool = false
     @State private var errorText: String? = nil
     @State private var processingFlag: String? = nil
     @State private var toast: String? = nil
@@ -1931,7 +1959,7 @@ struct GroupJoinRequestsPage: View {
 
     var body: some View {
         List {
-            if loading && requests.isEmpty {
+            if (loading || (!loadedOnce && errorText == nil)) && requests.isEmpty {
                 LoadingIndicator()
                     .frame(height: 220)
                     .listRowBackground(Color.clear)
@@ -1969,7 +1997,7 @@ struct GroupJoinRequestsPage: View {
         .navigationDestination(item: $detailRequest) { req in
             GroupJoinRequestDetailPage(request: req)
         }
-        .task { await load() }
+        .task { await autoLoad() }
         .alert("操作失败", isPresented: Binding(
             get: { errorText != nil && !requests.isEmpty },
             set: { if !$0 { errorText = nil } }
@@ -1980,11 +2008,23 @@ struct GroupJoinRequestsPage: View {
         }
     }
 
+    private func autoLoad() async {
+        await load()
+        var delay: UInt64 = 2_000_000_000
+        while !Task.isCancelled && !loadedOnce && errorText == nil {
+            try? await Task.sleep(nanoseconds: delay)
+            if Task.isCancelled { return }
+            await load()
+            delay = min(delay + 2_000_000_000, 10_000_000_000)
+        }
+    }
+
     private func load() async {
         if requests.isEmpty && loading == false { loading = true }
         if isDemoPreview {
             requests = GroupJoinRequestItem.demo
             ClientCacheStore.write(requests, cacheKey)
+            loadedOnce = true
             errorText = nil
             loading = false
             return
@@ -1996,6 +2036,7 @@ struct GroupJoinRequestsPage: View {
                 withAnimation { requests = data.requests }
             }
             ClientCacheStore.write(data.requests, cacheKey)
+            loadedOnce = true
             errorText = nil
         } catch {
             if error.isOfflineError { errorText = error.localizedDescription }
@@ -2133,6 +2174,7 @@ struct FriendRequestsPage: View {
     @EnvironmentObject private var app: AppState
     @State private var requests: [FriendRequestItem]
     @State private var loading: Bool
+    @State private var loadedOnce: Bool = false
     @State private var errorText: String? = nil
     @State private var processingFlag: String? = nil
     @State private var toast: String? = nil
@@ -2151,7 +2193,7 @@ struct FriendRequestsPage: View {
 
     var body: some View {
         List {
-            if loading && requests.isEmpty {
+            if (loading || (!loadedOnce && errorText == nil)) && requests.isEmpty {
                 LoadingIndicator()
                     .frame(height: 220)
                     .listRowBackground(Color.clear)
@@ -2189,7 +2231,7 @@ struct FriendRequestsPage: View {
         .navigationDestination(item: $detailRequest) { req in
             FriendRequestDetailPage(request: req)
         }
-        .task { await load() }
+        .task { await autoLoad() }
         .onChange(of: app.friendRequestsRevision) { _, _ in
             Task { await load() }
         }
@@ -2203,11 +2245,23 @@ struct FriendRequestsPage: View {
         }
     }
 
+    private func autoLoad() async {
+        await load()
+        var delay: UInt64 = 2_000_000_000
+        while !Task.isCancelled && !loadedOnce && errorText == nil {
+            try? await Task.sleep(nanoseconds: delay)
+            if Task.isCancelled { return }
+            await load()
+            delay = min(delay + 2_000_000_000, 10_000_000_000)
+        }
+    }
+
     private func load() async {
         if requests.isEmpty && loading == false { loading = true }
         if isDemoPreview {
             requests = FriendRequestItem.demo
             ClientCacheStore.write(requests, cacheKey)
+            loadedOnce = true
             errorText = nil
             loading = false
             return
@@ -2219,6 +2273,7 @@ struct FriendRequestsPage: View {
                 withAnimation { requests = data.requests }
             }
             ClientCacheStore.write(data.requests, cacheKey)
+            loadedOnce = true
             errorText = nil
         } catch {
             if error.isOfflineError { errorText = error.localizedDescription }
@@ -2874,7 +2929,7 @@ struct GroupFilesSheet: View {
     var body: some View {
         NavigationStack {
             Group {
-                if loading && !hasSnapshot {
+                if !hasSnapshot && (loading || errorText == nil) {
                     LoadingIndicator()
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if let e = errorText, files.isEmpty && folders.isEmpty {
@@ -2931,7 +2986,7 @@ struct GroupFilesSheet: View {
             .navigationTitle("群文件")
             .navigationBarTitleDisplayMode(.inline)
             .sheetCloseButton()
-            .task { await load() }
+            .task { await autoLoad() }
             .sheet(item: $downloaded) { item in
                 ShareSheetView(items: [item.url])
             }
@@ -2977,6 +3032,17 @@ struct GroupFilesSheet: View {
         }
         .buttonStyle(.plain)
         .disabled(downloadingId != nil)
+    }
+
+    private func autoLoad() async {
+        await load()
+        var delay: UInt64 = 2_000_000_000
+        while !Task.isCancelled && !hasSnapshot && errorText == nil {
+            try? await Task.sleep(nanoseconds: delay)
+            if Task.isCancelled { return }
+            await load()
+            delay = min(delay + 2_000_000_000, 10_000_000_000)
+        }
     }
 
     private func load() async {
@@ -3047,7 +3113,7 @@ struct GroupFolderFilesPage: View {
 
     var body: some View {
         List {
-            if loading && !hasSnapshot {
+            if !hasSnapshot && (loading || errorText == nil) {
                 LoadingIndicator()
                     .frame(height: 220)
                     .listRowBackground(Color.clear)
@@ -3121,7 +3187,7 @@ struct GroupFolderFilesPage: View {
         .navigationTitle(folder.name)
         .navigationBarTitleDisplayMode(.inline)
         .chevronBackButton()
-        .task { await load() }
+        .task { await autoLoad() }
         .sheet(item: $downloaded) { item in
             ShareSheetView(items: [item.url])
         }
@@ -3132,6 +3198,17 @@ struct GroupFolderFilesPage: View {
             Button("好", role: .cancel) {}
         } message: {
             Text(downloadError ?? "")
+        }
+    }
+
+    private func autoLoad() async {
+        await load()
+        var delay: UInt64 = 2_000_000_000
+        while !Task.isCancelled && !hasSnapshot && errorText == nil {
+            try? await Task.sleep(nanoseconds: delay)
+            if Task.isCancelled { return }
+            await load()
+            delay = min(delay + 2_000_000_000, 10_000_000_000)
         }
     }
 
@@ -3262,16 +3339,7 @@ struct GroupAlbumSheet: View {
                                 Color.clear
                                     .aspectRatio(1, contentMode: .fit)
                                     .overlay(
-                                        AsyncImage(url: p.url) { phase in
-                                            switch phase {
-                                            case .success(let img):
-                                                img.resizable().scaledToFill()
-                                            case .failure:
-                                                Image(systemName: "photo").foregroundStyle(.secondary)
-                                            default:
-                                                ProgressView()
-                                            }
-                                        }
+                                        AutoRetryImage(url: p.url)
                                     )
                                     .clipped()
                             }
@@ -3306,6 +3374,7 @@ struct GroupNoticePage: View {
     @Binding var notices: [GroupNoticeItem]
     @EnvironmentObject private var app: AppState
     @State private var loading = true
+    @State private var didLoad = false
     @State private var loadError: String? = nil
     @State private var composing = false
     @State private var draft = ""
@@ -3330,7 +3399,7 @@ struct GroupNoticePage: View {
                         .foregroundStyle(.orange)
                 }
             }
-            if loading && notices.isEmpty {
+            if notices.isEmpty && (loading || (!didLoad && loadError == nil)) {
                 Section {
                     LoadingIndicator()
                         .frame(height: 180)
@@ -3366,7 +3435,7 @@ struct GroupNoticePage: View {
             }
         }
         .chevronBackButton()
-        .task { await load() }
+        .task { await autoLoad() }
         .sheet(isPresented: $composing) {
             NavigationStack {
                 Form {
@@ -3452,6 +3521,17 @@ struct GroupNoticePage: View {
         .padding(.vertical, 3)
     }
 
+    private func autoLoad() async {
+        await load()
+        var delay: UInt64 = 2_000_000_000
+        while !Task.isCancelled && notices.isEmpty && !didLoad && loadError == nil {
+            try? await Task.sleep(nanoseconds: delay)
+            if Task.isCancelled { return }
+            await load()
+            delay = min(delay + 2_000_000_000, 10_000_000_000)
+        }
+    }
+
     private func load() async {
         if notices.isEmpty, let cached = ClientCacheStore.read([GroupNoticeItem].self, "group_notices_\(groupId).json") {
             notices = cached
@@ -3464,6 +3544,8 @@ struct GroupNoticePage: View {
             let fresh = try await app.fetchGroupNotices(groupId: groupId)
             if notices != fresh { notices = fresh }
             ClientCacheStore.write(fresh, "group_notices_\(groupId).json")
+            didLoad = true
+            loadError = nil
         } catch {
             if notices.isEmpty && error.isOfflineError { loadError = "加载群公告失败：\(error.localizedDescription)" }
 
@@ -3518,7 +3600,7 @@ struct GroupEssenceSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                if loading && !hasSnapshot {
+                if !hasSnapshot && (loading || errorText == nil) {
                     Section {
                         LoadingIndicator()
                             .frame(height: 180)
@@ -3549,20 +3631,11 @@ struct GroupEssenceSheet: View {
                                     .font(.system(size: 15))
                                     .lineLimit(6)
                                 if let u = item.imageURL, let url = URL(string: u) {
-                                    AsyncImage(url: url) { phase in
-                                        switch phase {
-                                        case .success(let img):
-                                            img.resizable().scaledToFill()
-                                        case .failure:
-                                            Image(systemName: "photo").foregroundStyle(.secondary)
-                                        default:
-                                            ProgressView()
-                                        }
-                                    }
-                                    .frame(width: 120, height: 160)
-                                    .background(Color(.secondarySystemFill))
-                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                    .clipped()
+                                    AutoRetryImage(url: url)
+                                        .frame(width: 120, height: 160)
+                                        .background(Color(.secondarySystemFill))
+                                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                        .clipped()
                                 }
                             }
                             .padding(.vertical, 3)
@@ -3586,7 +3659,7 @@ struct GroupEssenceSheet: View {
             .navigationTitle("精华消息")
             .navigationBarTitleDisplayMode(.inline)
             .sheetCloseButton()
-            .task { await load() }
+            .task { await autoLoad() }
             .alert("操作失败", isPresented: Binding(
                 get: { errorText != nil },
                 set: { if !$0 { errorText = nil } }
@@ -3598,8 +3671,19 @@ struct GroupEssenceSheet: View {
         }
     }
 
+    private func autoLoad() async {
+        await load()
+        var delay: UInt64 = 2_000_000_000
+        while !Task.isCancelled && !hasSnapshot && errorText == nil {
+            try? await Task.sleep(nanoseconds: delay)
+            if Task.isCancelled { return }
+            await load()
+            delay = min(delay + 2_000_000_000, 10_000_000_000)
+        }
+    }
+
     private func load() async {
-        if !hasSnapshot { loading = true }
+        if !hasSnapshot { loading = true; errorText = nil }
         defer { loading = false }
         do {
             let fresh = try await app.fetchEssenceMessages(groupId: groupId)

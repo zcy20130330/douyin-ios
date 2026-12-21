@@ -622,8 +622,11 @@ struct ChatMessage: Codable, Hashable, Identifiable {
     /// 是否为表情包 / 贴图（OneBot image 段的 sub_type == 1 / summary 标注为表情 / 带 emoji_id）
     var isStickerImage: Bool {
         guard let seg = imageSegment else { return false }
-        if seg.data.values["sub_type"] == "1" || seg.data.values["subtype"] == "1" { return true }
-        if let summary = seg.data.values["summary"], summary.contains("表情") { return true }
+        let subType = seg.data.values["sub_type"] ?? seg.data.values["subtype"] ?? ""
+        // QQ 图片子类型：0 普通图片，1 动画表情 / 贴图，7 商城表情
+        if subType == "1" || subType == "7" { return true }
+        if let summary = seg.data.values["summary"],
+           summary.contains("表情") || summary.contains("贴图") { return true }
         if seg.data.values["emoji_id"] != nil || seg.data.values["emoji_package_id"] != nil { return true }
         return false
     }

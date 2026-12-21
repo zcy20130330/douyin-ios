@@ -335,30 +335,21 @@ struct MessageBubble: View {
             }
             .accessibilityAddTraits(.isButton)
             .accessibilityLabel(isSticker ? "表情，点击全屏查看" : "图片，点击全屏查看")
-        } else if imageLoader.didFail {
-            // 失败提示一律隐藏：只保留中性占位，后台继续静默重试，点按也可立即重试
+        } else {
+            // 加载失败不显示任何错误文案/失败图标：保留中性占位与加载动画，后台持续自动重试，点按可立即重试
             Button {
                 imageRetryToken += 1
             } label: {
                 ZStack {
                     placeholderShape.fill(Color(.secondarySystemGroupedBackground))
-                    Image(systemName: "photo")
-                        .font(.system(size: 20, weight: .medium))
-                        .foregroundStyle(Color.secondary.opacity(0.55))
+                    ProgressView()
+                        .controlSize(.small)
                 }
-                .frame(width: isSticker ? 110 : 150, height: 110)
+                .frame(width: isSticker ? 120 : 160, height: isSticker ? 120 : 120)
             }
             .buttonStyle(.plain)
             .qlTapOnly()
             .accessibilityLabel(isSticker ? "表情" : "图片")
-        } else {
-            ZStack {
-                placeholderShape
-                    .fill(Color(.secondarySystemGroupedBackground))
-                    .frame(width: isSticker ? 100 : 160, height: isSticker ? 100 : 120)
-                ProgressView()
-                    .controlSize(.small)
-            }
         }
     }
 
@@ -428,7 +419,6 @@ struct MessageBubble: View {
         let isLong = full.count > 360 || fullLines.count > 12
         let shown = markdownCollapsedText(full, fullLines: fullLines, isLong: isLong)
         let lines = shown.components(separatedBy: "\n")
-        let buttonCount = card.rows.reduce(0) { $0 + $1.count }
         return VStack(alignment: .leading, spacing: 8) {
             if let q = quotedMessage {
                 replyQuote(q)
@@ -443,7 +433,6 @@ struct MessageBubble: View {
                     .frame(height: 0.5)
                 markdownRows(card, mine: mine)
             }
-            markdownFooter(buttonCount: buttonCount, divider: divider, sub: sub)
         }
         .padding(.horizontal, quotedMessage == nil ? 12 : 9)
         .padding(.vertical, quotedMessage == nil ? 10 : 9)
@@ -485,12 +474,8 @@ struct MessageBubble: View {
             shape.fill(Color.primary.opacity(0.08))
             if let uiImage = cardImageLoader.image {
                 Image(uiImage: uiImage).resizable().scaledToFill()
-            } else if cardImageLoader.isLoading {
-                ProgressView().controlSize(.small)
             } else {
-                Image(systemName: "photo")
-                    .font(.system(size: 16))
-                    .foregroundStyle(sub)
+                ProgressView().controlSize(.small)
             }
         }
         .frame(width: 64, height: 64)
@@ -541,27 +526,6 @@ struct MessageBubble: View {
             .frame(maxWidth: .infinity)
             .background(shape.fill(fill))
             .overlay(shape.stroke(stroke, lineWidth: 0.5))
-    }
-
-    private func markdownFooter(buttonCount: Int, divider: Color, sub: Color) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Rectangle()
-                .fill(divider)
-                .frame(height: 0.5)
-            HStack(spacing: 5) {
-                Image(systemName: "sparkles")
-                    .font(.system(size: 10.5, weight: .semibold))
-                Text("机器人卡片")
-                    .font(.system(size: 11.5))
-                    .lineLimit(1)
-                Spacer(minLength: 4)
-                if buttonCount > 0 {
-                    Text("\(buttonCount) 个按钮")
-                        .font(.system(size: 11))
-                }
-            }
-            .foregroundStyle(sub)
-        }
     }
 
     @ViewBuilder
@@ -636,12 +600,8 @@ struct MessageBubble: View {
                                 Image(uiImage: uiImage)
                                     .resizable()
                                     .scaledToFill()
-                            } else if cardImageLoader.isLoading {
-                                ProgressView().controlSize(.small)
                             } else {
-                                Image(systemName: "photo")
-                                    .font(.system(size: 16))
-                                    .foregroundStyle(sub)
+                                ProgressView().controlSize(.small)
                             }
                         }
                         .frame(width: 64, height: 64)
@@ -727,13 +687,13 @@ struct MessageBubble: View {
             .shadow(color: Color.black.opacity(0.05), radius: 1, x: 0, y: 1)
     }
 
-    /// 按原图比例自适应：表情/贴图最长边写死 180pt（小于屏幕短边一半，不动态计算）；
+    /// 按原图比例自适应：表情/贴图最长边写死 190pt（不超过手机屏幕宽度一半，不动态计算）；
     /// 普通图片限制在 220×260 内
     private func imageDisplaySize(_ image: UIImage) -> CGSize {
         let w = max(image.size.width, 1)
         let h = max(image.size.height, 1)
         if message.isStickerImage {
-            let maxSide: CGFloat = 180
+            let maxSide: CGFloat = 190
             let scale = min(1, maxSide / max(w, h))
             return CGSize(width: max(32, (w * scale).rounded()),
                           height: max(32, (h * scale).rounded()))
@@ -869,10 +829,11 @@ final class RetryableImageLoader: ObservableObject {
     }
 
     private func scheduleSilentRetry(_ url: URL, gen: Int, round: Int) {
-        guard round <= 6 else { return }
         retryTask?.cancel()
         retryTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 2_500_000_000 + UInt64(round) * 1_500_000_000)
+            // 持续静默重试：间隔逐步拉长但不超过约 12 秒，直到加载成功或 URL 变化
+            let seconds = min(round, 8) * 1.5
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
             guard !Task.isCancelled, let self, gen == self.generation, self.currentURL == url else { return }
             do {
                 let img = try await ChatImageCache.fetch(url)
@@ -881,6 +842,7 @@ final class RetryableImageLoader: ObservableObject {
                 self.isLoading = false
                 self.didFail = false
             } catch {
+                guard !Task.isCancelled, gen == self.generation else { return }
                 self.scheduleSilentRetry(url, gen: gen, round: round + 1)
             }
         }
@@ -911,18 +873,17 @@ final class QQFaceImageStore: ObservableObject {
             inFlight.insert(em)
             Task { @MainActor [weak self] in
                 var attempt = 0
-                while true {
+                while self?.images[em] == nil {
                     do {
                         let raw = try await ImageDiskCache.fetch(url)
                         // 统一缩到 22pt，嵌入文本后行高与系统 emoji 接近
                         let img = raw.preparingThumbnail(of: CGSize(width: 22, height: 22)) ?? raw
                         self?.images[em] = img
-                        self?.inFlight.remove(em)
-                        return
+                        break
                     } catch {
                         attempt += 1
-                        if attempt >= 5 { break }
-                        try? await Task.sleep(nanoseconds: UInt64(attempt * 600) * 1_000_000)
+                        let delay = min(attempt, 8) * 1_500_000_000
+                        try? await Task.sleep(nanoseconds: UInt64(delay))
                     }
                 }
                 self?.inFlight.remove(em)

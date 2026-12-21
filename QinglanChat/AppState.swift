@@ -838,9 +838,10 @@ final class AppState: ObservableObject {
     }
 
     private func scheduleBootstrapRetry(attempt: Int = 1) {
-        guard attempt <= 4, !UserDefaults.standard.bool(forKey: "QLPreviewDemo") else { return }
+        guard !UserDefaults.standard.bool(forKey: "QLPreviewDemo") else { return }
+        let step = min(attempt, 6)
         Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(attempt) * 1_800_000_000)
+            try? await Task.sleep(nanoseconds: UInt64(step) * 1_800_000_000)
             guard let self, !self.hasBootstrapped else { return }
             do {
                 async let meTask = self.api.me()
@@ -855,6 +856,8 @@ final class AppState: ObservableObject {
                 if error.isOfflineError {
                     self.bannerError = error.localizedDescription
                 } else {
+                    // 非断网失败隐藏提示并持续静默重试（间隔封顶约 11 秒）
+                    self.bannerError = nil
                     self.scheduleBootstrapRetry(attempt: attempt + 1)
                 }
             }
@@ -947,8 +950,7 @@ final class AppState: ObservableObject {
 
     private func scheduleConversationRetry(_ key: ConversationKey) {
         guard !UserDefaults.standard.bool(forKey: "QLPreviewDemo") else { return }
-        let attempt = (conversationRetryCount[key] ?? 0) + 1
-        guard attempt <= 6 else { return }
+        let attempt = min((conversationRetryCount[key] ?? 0) + 1, 8)
         conversationRetryCount[key] = attempt
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(attempt) * 1_500_000_000)

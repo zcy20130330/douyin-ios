@@ -42,9 +42,9 @@ struct MessageActionOverlay: View {
     let onEssence: (() -> Void)?
     let onDelete: () -> Void
 
-    private let menuWidth: CGFloat = 204
-    private let rowHeight: CGFloat = 40
-    private let menuVPad: CGFloat = 6
+    private let menuWidth: CGFloat = 178
+    private let rowHeight: CGFloat = 36
+    private let menuVPad: CGFloat = 5
 
     private var rowCount: Int {
         3 + 1 + (onRecall != nil ? 1 : 0) + (onEssence != nil ? 1 : 0)
@@ -67,8 +67,10 @@ struct MessageActionOverlay: View {
                               width: anchorFrame.width,
                               height: anchorFrame.height)
             }()
-            let bottomLimit = geo.size.height - geo.safeAreaInsets.bottom - 16
-            let desiredMenuTop = anchor.maxY + 8
+            // 底部避让：Home Indicator 也算进安全区，避免菜单贴近或压到小横条
+            let bottomInset = max(geo.safeAreaInsets.bottom, 34)
+            let bottomLimit = geo.size.height - bottomInset - 16
+            let desiredMenuTop = anchor.maxY + 10
             let overflow = max(0, desiredMenuTop + menuHeight - bottomLimit)
             // 上移量不超过消息顶部到安全区顶部的距离
             let shift = min(overflow, max(0, anchor.minY - geo.safeAreaInsets.top - 12))
@@ -83,11 +85,11 @@ struct MessageActionOverlay: View {
             }()
 
             ZStack(alignment: .topLeading) {
-                // 背景：全屏模糊 + 轻压暗
+                // 背景：全屏轻微模糊 + 极轻压暗，其他区域保持可辨认
                 Rectangle()
-                    .fill(.regularMaterial)
+                    .fill(.ultraThinMaterial)
                     .ignoresSafeArea()
-                Color.black.opacity(0.14)
+                Color.black.opacity(0.08)
                     .ignoresSafeArea()
                     .contentShape(Rectangle())
                     .onTapGesture { onClose() }
@@ -95,7 +97,7 @@ struct MessageActionOverlay: View {
                 // 被长按消息：在原位置略微放大
                 previewBubble
                     .frame(width: geo.size.width - 32, alignment: message.isMine ? .trailing : .leading)
-                    .scaleEffect(1.06)
+                    .scaleEffect(1.08)
                     .position(x: geo.size.width / 2, y: previewCenterY)
 
                 // 操作菜单：紧贴消息底部
@@ -171,10 +173,10 @@ struct MessageActionOverlay: View {
         }
         .padding(.vertical, menuVPad)
         .frame(width: menuWidth)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .background(Color.white.opacity(0.42), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .background(Color.white.opacity(0.42), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
                 .stroke(Color.white.opacity(0.62), lineWidth: 1)
         )
         .shadow(color: Color.black.opacity(0.18), radius: 20, x: 0, y: 8)
@@ -182,16 +184,16 @@ struct MessageActionOverlay: View {
 
     private func menuRow(_ title: String, _ icon: String, tint: Color = .primary, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 Image(systemName: icon)
-                    .font(.system(size: 16, weight: .medium))
-                    .frame(width: 22)
+                    .font(.system(size: 15, weight: .medium))
+                    .frame(width: 20)
                 Text(title)
-                    .font(.system(size: 15.5))
+                    .font(.system(size: 14.5))
                 Spacer(minLength: 0)
             }
             .foregroundStyle(tint)
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 12)
             .frame(height: rowHeight)
             .contentShape(Rectangle())
         }

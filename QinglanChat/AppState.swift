@@ -14,7 +14,7 @@ private struct ConversationCachePayload: Codable {
     let hasMore: Bool
 }
 
-private enum ClientCacheStore {
+enum ClientCacheStore {
     static var directory: URL = {
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         let dir = base.appendingPathComponent("QinglanDataCache", isDirectory: true)
@@ -32,6 +32,25 @@ private enum ClientCacheStore {
         let url = directory.appendingPathComponent(name)
         guard let data = try? JSONEncoder().encode(value) else { return }
         try? data.write(to: url, options: .atomic)
+    }
+
+    static func remove(_ name: String) {
+        let url = directory.appendingPathComponent(name)
+        try? FileManager.default.removeItem(at: url)
+    }
+
+    /// 把任意 id 变成安全的缓存文件名片段（保持稳定，不跨进程随机）
+    static func safeKey(_ raw: String) -> String {
+        var hash: UInt64 = 1469598103934665603
+        for b in raw.utf8 {
+            hash ^= UInt64(b)
+            hash = hash &* 1099511628211
+        }
+        let cleaned = raw.unicodeScalars.map { scalar -> String in
+            if CharacterSet.alphanumerics.contains(scalar) { return String(scalar) }
+            return "_"
+        }.joined().prefix(48)
+        return "\(cleaned)-\(String(format: "%016llx", hash))"
     }
 
     static func conversationKey(fromCacheFile name: String) -> ConversationKey? {
@@ -145,6 +164,9 @@ final class AppState: ObservableObject {
                 messagesByConversation[key] = payload.messages
                 hasMoreOlder[key] = payload.hasMore
             }
+            if let cachedSearch = ClientCacheStore.read([ChatMessage].self, "search_messages.json") {
+                searchMessages = cachedSearch
+            }
         }
         setupSocket()
     }
@@ -174,6 +196,11 @@ final class AppState: ObservableObject {
         let payload = ConversationCachePayload(messages: messagesByConversation[key] ?? [],
                                                hasMore: hasMoreOlder[key] ?? false)
         ClientCacheStore.write(payload, name)
+    }
+
+    private func saveSearchCache() {
+        guard !UserDefaults.standard.bool(forKey: "QLPreviewDemo") else { return }
+        ClientCacheStore.write(searchMessages, "search_messages.json")
     }
 
     /// 先将新结果与旧结果对比，只有发生变动才更新界面并落盘
@@ -705,7 +732,7 @@ final class AppState: ObservableObject {
             let text = rawText.isEmpty ? "" : resolvedGroupText(rawText, groupId: g.groupId)
             let preview: String
             if text.isEmpty {
-                preview = "暂无消息"
+                preview = ""
             } else {
                 let sender = g.lastSenderName ?? ""
                 preview = (g.lastFromSelf == true || sender.isEmpty) ? text : "\(sender): \(text)"
@@ -718,7 +745,7 @@ final class AppState: ObservableObject {
             let sender = f.lastSenderName ?? ""
             let preview: String
             if text.isEmpty {
-                preview = "[新会话]"
+                preview = ""
             } else {
                 preview = (f.lastFromSelf == true || sender.isEmpty) ? text : "\(sender): \(text)"
             }
@@ -1387,10 +1414,16 @@ final class AppState: ObservableObject {
 
     private func removeRecalledMessage(_ msg: ChatMessage, in key: ConversationKey) {
         if var list = messagesByConversation[key] {
+            let before = list
             list.removeAll { $0.id == msg.id }
-            messagesByConversation[key] = list
+            if list != before {
+                messagesByConversation[key] = list
+                saveConversationCache(key)
+            }
         }
+        let oldSearch = searchMessages
         searchMessages.removeAll { $0.id == msg.id }
+        if searchMessages != oldSearch { saveSearchCache() }
         if let gid = msg.groupId, let idx = groups.firstIndex(where: { $0.groupId == gid }), groups[idx].lastSeq == msg.seq {
             groups[idx].lastText = "[已撤回]"
         }
@@ -1586,9 +1619,43 @@ final class AppState: ObservableObject {
         return -positive - 1
     }
 
+    /// 他人撤回消息时把原消息从本地会话/搜索索引/缓存中移除，避免原内容继续留在列表里
+    private func removeMessageForRecall(messageId: Int64?, keyHint: ConversationKey? = nil) {
+        guard let messageId else { return }
+        let midSeq = Int64(messageId)
+        func matches(_ m: ChatMessage) -> Bool {
+            if let id = m.messageId, id == messageId { return true }
+            if let ms = m.messageSeq, Int64(ms) == midSeq { return true }
+            return false
+        }
+        var keys = Set(messagesByConversation.keys)
+        if let keyHint { keys.insert(keyHint) }
+        for key in keys {
+            guard var list = messagesByConversation[key] else { continue }
+            let before = list
+            list.removeAll(where: matches)
+            if list != before {
+                messagesByConversation[key] = list
+                saveConversationCache(key)
+            }
+        }
+        let oldSearch = searchMessages
+        searchMessages.removeAll(where: matches)
+        if searchMessages != oldSearch { saveSearchCache() }
+    }
+
     private func ingestEvent(_ ev: OneBotEvent) {
         let post = (ev.postType ?? "").lowercased()
         guard post != "message_sent" else { return }
+        if post == "notice" {
+            let nt = (ev.noticeType ?? "").lowercased()
+            if nt == "group_recall" || nt == "friend_recall" || nt == "group_msg_recall" {
+                var hint: ConversationKey?
+                if let gid = ev.groupId { hint = .group(gid) }
+                else if let uid = ev.userId, uid != (selfUserId ?? ev.selfId) { hint = .friend(uid) }
+                removeMessageForRecall(messageId: ev.messageId, keyHint: hint)
+            }
+        }
         if post == "request", (ev.requestType ?? "").lowercased() == "friend" {
             friendRequestsRevision += 1
         }
@@ -1751,7 +1818,11 @@ final class AppState: ObservableObject {
         do {
             let data = try await api.messages(limit: 500)
             let merged = dedupeSort(searchMessages + data.messages)
-            searchMessages = Array(merged.suffix(1500))
+            let next = Array(merged.suffix(1500))
+            if next != searchMessages {
+                searchMessages = next
+                saveSearchCache()
+            }
             if let ls = data.latestSeq { latestSeq = max(latestSeq, ls) }
         } catch {
             if showError, error.isOfflineError { bannerError = error.localizedDescription }

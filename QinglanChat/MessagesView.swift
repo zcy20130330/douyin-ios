@@ -110,34 +110,30 @@ struct MessagesView: View {
     }
 
     private var content: some View {
-        List {
-            if app.loading && app.conversations.isEmpty {
-                HStack(spacing: 10) {
-                    ProgressView()
-                    Text("正在加载会话…").foregroundStyle(.secondary)
+        Group {
+            if app.loading && app.conversations.isEmpty && app.bannerError == nil {
+                LoadingIndicator()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color(.systemBackground))
+            } else {
+                List {
+                    ForEach(app.conversations) { conv in
+                        Button {
+                            path.append(app.target(for: conv.key))
+                        } label: {
+                            ConversationRow(conv: conv)
+                        }
+                        .buttonStyle(.plain)
+                        .listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets(top: 9, leading: 18, bottom: 9, trailing: 16))
+                        .listRowBackground(Color.clear)
+                    }
                 }
-                .listRowSeparator(.hidden)
-            }
-            ForEach(app.conversations) { conv in
-                Button {
-                    path.append(app.target(for: conv.key))
-                } label: {
-                    ConversationRow(conv: conv)
-                }
-                .buttonStyle(.plain)
-                .listRowSeparator(.hidden)
-                .listRowInsets(EdgeInsets(top: 9, leading: 18, bottom: 9, trailing: 16))
-                .listRowBackground(Color.clear)
-            }
-        }
-        .listStyle(.plain)
-        .environment(\.defaultMinListRowHeight, 0)
-        .scrollContentBackground(.hidden)
-        .background(Color(.systemBackground))
-        .refreshable { await app.refreshAll() }
-        .overlay {
-            if app.conversations.isEmpty && !app.loading {
-                ContentUnavailableView("暂无会话", systemImage: "bubble.left.and.bubble.right", description: Text("下拉刷新，或点右上角 + 扫一扫 / 传文件"))
+                .listStyle(.plain)
+                .environment(\.defaultMinListRowHeight, 0)
+                .scrollContentBackground(.hidden)
+                .background(Color(.systemBackground))
+                .refreshable { await app.refreshAll() }
             }
         }
     }

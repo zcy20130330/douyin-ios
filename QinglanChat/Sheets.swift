@@ -3,14 +3,29 @@ import UniformTypeIdentifiers
 
 // MARK: - 个人主页（含设置）
 
+private struct ConsoleCachePayload: Codable {
+    let overview: ConsoleOverview
+    let updatedAt: Date
+}
+
 struct ProfileView: View {
     @EnvironmentObject var app: AppState
-    @State private var console: ConsoleOverview?
+    @State private var console: ConsoleOverview? = nil
     @State private var consoleLoading = false
-    @State private var consoleError: String?
-    @State private var consoleUpdatedAt: Date?
-    @State private var editingProvider: ConsoleProvider?
-    @State private var toast: String?
+    @State private var consoleError: String? = nil
+    @State private var consoleUpdatedAt: Date? = nil
+    @State private var editingProvider: ConsoleProvider? = nil
+    @State private var toast: String? = nil
+
+    init() {
+        if let cached = ClientCacheStore.read(ConsoleCachePayload.self, "console_overview.json") {
+            _console = State(initialValue: cached.overview)
+            _consoleUpdatedAt = State(initialValue: cached.updatedAt)
+            _consoleLoading = State(initialValue: false)
+        } else {
+            _consoleLoading = State(initialValue: true)
+        }
+    }
 
     private var isDemoPreview: Bool {
         UserDefaults.standard.bool(forKey: "QLPreviewDemo")
@@ -36,7 +51,7 @@ struct ProfileView: View {
                 if let c = console {
                     tokenSection(c)
                     messageSection(c)
-                    providerSection(c)
+                    if !c.providers.isEmpty { providerSection(c) }
                 }
                 astrabotSection
             }
@@ -103,7 +118,6 @@ struct ProfileView: View {
                             .minimumScaleFactor(0.8)
                     }
                     Spacer(minLength: 6)
-                    if consoleLoading { ProgressView() }
                 }
                 consoleInfoRow("AstrBot 服务",
                                value: "\(c.bot.astrbot.state ?? "unknown") · \(self.duration(c.bot.astrbot.uptimeS))",
@@ -118,10 +132,10 @@ struct ProfileView: View {
                                value: "\(c.messages.gatewayGroups ?? 0) 个群 · \(self.num(c.messages.gatewayTotal)) 条消息",
                                detail: "今日新增 \(self.num(c.messages.gatewayToday)) 条 · 客户端发出 \(self.num(c.messages.gatewayApiSent)) 条")
             } else if consoleLoading {
-                HStack(spacing: 8) {
-                    ProgressView()
-                    Text("正在读取控制台数据…").foregroundStyle(.secondary)
-                }
+                LoadingIndicator()
+                    .frame(height: 170)
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
             } else {
                 Button {
                     Task { await loadConsole() }
@@ -143,8 +157,6 @@ struct ProfileView: View {
                         .textCase(nil)
                 }
             }
-        } footer: {
-            Text("机器人、AstrBot、SnowLuma 与客户端网关状态；下拉可刷新。")
         }
     }
 
@@ -208,8 +220,6 @@ struct ProfileView: View {
             }
         } header: {
             Text("Token 消耗")
-        } footer: {
-            Text("数据来自 AstrBot 统计库；合计 = 输入（未缓存 + 缓存）+ 输出。")
         }
     }
 
@@ -235,10 +245,7 @@ struct ProfileView: View {
 
     private func providerSection(_ c: ConsoleOverview) -> some View {
         Section {
-            if c.providers.isEmpty {
-                Text("暂无可配置的 API Key").foregroundStyle(.secondary)
-            } else {
-                ForEach(c.providers) { p in
+            ForEach(c.providers) { p in
                     Button {
                         editingProvider = p
                     } label: {
@@ -277,12 +284,9 @@ struct ProfileView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                }
             }
         } header: {
             Text("API Key 配置")
-        } footer: {
-            Text("点按任意一项修改 Key，保存后写入 AstrBot 配置并自动重启机器人。\(c.providers.count) 个可配置项。")
         }
     }
 
@@ -304,12 +308,7 @@ struct ProfileView: View {
                     Image(systemName: "slider.horizontal.3")
                         .foregroundStyle(Theme.brand)
                         .frame(width: 24)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("配置项")
-                        Text("默认用户名、配置文件与人格")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+                    Text("配置项")
                 }
             }
             NavigationLink {
@@ -319,46 +318,43 @@ struct ProfileView: View {
                     Image(systemName: "puzzlepiece.extension.fill")
                         .foregroundStyle(Theme.brand)
                         .frame(width: 24)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("插件管理")
-                        Text(isDemoPreview ? "5 个已安装插件" : "启用、停用与重载插件")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+                    Text("插件管理")
                 }
             }
         } header: {
             Text("Astrabot 面板")
-        } footer: {
-            Text("用于直连 Astrabot OpenAPI 查看配置项与插件；API Key 在 Astrabot 面板「设置 → OpenAPI」创建。")
         }
     }
 
     // MARK: 数据加载与格式化
 
     private func loadConsoleIfNeeded() async {
-        if console != nil || consoleLoading { return }
         await loadConsole()
     }
 
     private func loadConsole() async {
-        if consoleLoading { return }
         if isDemoPreview {
             console = .demo
             consoleUpdatedAt = Date()
             consoleError = nil
             return
         }
-        consoleLoading = true
+        let hadData = console != nil
+        if !hadData { consoleLoading = true }
         consoleError = nil
         defer { consoleLoading = false }
         do {
             let data = try await app.api.consoleOverview()
-            withAnimation { console = data }
-            consoleUpdatedAt = Date()
+            let now = Date()
+            if console != data {
+                withAnimation { console = data }
+                ClientCacheStore.write(ConsoleCachePayload(overview: data, updatedAt: now), "console_overview.json")
+            }
+            consoleUpdatedAt = now
+            consoleError = nil
         } catch {
-            if error.isOfflineError { consoleError = error.localizedDescription }
-            if console == nil { console = nil }
+            if error.isOfflineError && console == nil { consoleError = error.localizedDescription }
+
         }
     }
 
@@ -408,8 +404,8 @@ struct ConsoleProviderKeySheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var key = ""
     @State private var saving = false
-    @State private var errorText: String?
-    @State private var savedMessage: String?
+    @State private var errorText: String? = nil
+    @State private var savedMessage: String? = nil
     @State private var showSavedAlert = false
 
     private var isDemoPreview: Bool {
@@ -442,8 +438,6 @@ struct ConsoleProviderKeySheet: View {
                         .autocorrectionDisabled()
                 } header: {
                     Text("新的 API Key")
-                } footer: {
-                    Text("保存后会把新 Key 写入 AstrBot 配置、生成备份并重启机器人，重启期间机器人短暂离线。")
                 }
 
                 if let e = errorText {
@@ -544,10 +538,10 @@ struct ConversationInfoSheet: View {
 struct FriendInfoSheet: View {
     let target: ChatTarget
     @EnvironmentObject private var app: AppState
-    @State private var profile: FriendProfile?
+    @State private var profile: FriendProfile? = nil
     @State private var showRemarkEditor = false
     @State private var showSendPicker = false
-    @State private var copyTip: String?
+    @State private var copyTip: String? = nil
     @State private var copyToken = UUID()
 
     private var friendIdValue: Int64? {
@@ -782,7 +776,8 @@ struct QLTextEditSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var text: String = ""
     @State private var saving = false
-    @State private var errorText: String?
+    @State private var errorText: String? = nil
+
     @FocusState private var focused: Bool
 
     private var trimmedText: String {
@@ -863,6 +858,7 @@ struct QLTextEditSheet: View {
         }
         .onChange(of: text) { _, _ in
             if errorText != nil { errorText = nil }
+
         }
     }
 
@@ -939,12 +935,12 @@ struct MemberRow: View {
 struct FileTransferSheet: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject var app: AppState
-    @State private var pickedTarget: ChatTarget?
+    @State private var pickedTarget: ChatTarget? = nil
     @State private var showPicker = false
     @State private var sending = false
-    @State private var sentFileName: String?
-    @State private var sentToTitle: String?
-    @State private var errorText: String?
+    @State private var sentFileName: String? = nil
+    @State private var sentToTitle: String? = nil
+    @State private var errorText: String? = nil
 
     private var targets: [ChatTarget] {
         var out: [ChatTarget] = []
@@ -1028,8 +1024,6 @@ struct FileTransferSheet: View {
                             }
                         } header: {
                             Text("选择要发送到的会话")
-                        } footer: {
-                            Text("单个文件上限 20 MB，支持文档、压缩包、音视频等任意类型。")
                         }
                     }
                     .listStyle(.insetGrouped)
@@ -1087,9 +1081,9 @@ struct GroupChatInfoView: View {
     let target: ChatTarget
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var app: AppState
-    @State private var members: [MemberItem] = []
-    @State private var loadingMembers = false
-    @State private var memberError: String?
+    @State private var members: [MemberItem]
+    @State private var loadingMembers: Bool
+    @State private var memberError: String? = nil
     @State private var showSendPicker = false
     @State private var showInvite = false
     @State private var showRemoveSheet = false
@@ -1097,11 +1091,28 @@ struct GroupChatInfoView: View {
     @State private var showAlbum = false
     @State private var showEssence = false
     @State private var showLeaveConfirm = false
-    @State private var activeTextEdit: GroupTextEditKind?
-    @State private var notices: [GroupNoticeItem] = []
+    @State private var activeTextEdit: GroupTextEditKind? = nil
+    @State private var notices: [GroupNoticeItem]
     @State private var leaving = false
-    @State private var errorText: String?
-    @State private var toast: String?
+    @State private var errorText: String? = nil
+    @State private var toast: String? = nil
+
+    init(target: ChatTarget) {
+        self.target = target
+        let gid: Int64? = {
+            if case .group(let id) = target.key { return id }
+            return nil
+        }()
+        let cachedMembers: [MemberItem]? = gid.flatMap { id in
+            ClientCacheStore.read([String: [MemberItem]].self, "group_members.json")?[String(id)]
+        }
+        _members = State(initialValue: cachedMembers ?? [])
+        _loadingMembers = State(initialValue: cachedMembers == nil)
+        let cachedNotices: [GroupNoticeItem]? = gid.flatMap { id in
+            ClientCacheStore.read([GroupNoticeItem].self, "group_notices_\(id).json")
+        }
+        _notices = State(initialValue: cachedNotices ?? [])
+    }
 
     private var groupId: Int64? {
         if case .group(let id) = target.key { return id }
@@ -1498,86 +1509,82 @@ struct GroupChatInfoView: View {
     @ViewBuilder
     private var memberSection: some View {
         Section {
-            if let gid = groupId {
-                NavigationLink {
-                    GroupMemberListPage(groupId: gid, groupName: groupName, members: members)
-                } label: {
-                    HStack {
-                        Text("群成员")
-                        Spacer()
-                        if loadingMembers {
-                            ProgressView().controlSize(.small)
-                        } else {
+            if members.isEmpty && loadingMembers {
+                LoadingIndicator()
+                    .frame(height: 170)
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+            } else {
+                if let gid = groupId {
+                    NavigationLink {
+                        GroupMemberListPage(groupId: gid, groupName: groupName, members: members)
+                    } label: {
+                        HStack {
+                            Text("群成员")
+                            Spacer()
                             Text(verbatim: "\(memberTotal)人")
                                 .foregroundStyle(.secondary)
                         }
                     }
+                    .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 2, trailing: 16))
                 }
-                .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 2, trailing: 16))
-            }
-            if let err = memberError {
-                Text(err).font(.footnote).foregroundStyle(.secondary)
-            } else {
-                VStack(alignment: .leading, spacing: 10) {
-                    LazyVGrid(columns: gridCols, spacing: 8) {
-                        ForEach(visibleMembers) { member in
-                            VStack(spacing: 5) {
-                                AvatarView(urlString: member.avatar, size: 48)
-                                Text(member.displayName)
-                                    .font(.system(size: 11.5))
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.8)
-                                    .foregroundStyle(.primary)
+                if let err = memberError {
+                    Text(err).font(.footnote).foregroundStyle(.secondary)
+                } else {
+                    VStack(alignment: .leading, spacing: 10) {
+                        LazyVGrid(columns: gridCols, spacing: 8) {
+                            ForEach(visibleMembers) { member in
+                                VStack(spacing: 5) {
+                                    AvatarView(urlString: member.avatar, size: 48)
+                                    Text(member.displayName)
+                                        .font(.system(size: 11.5))
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.8)
+                                        .foregroundStyle(.primary)
+                                }
+                                .frame(maxWidth: .infinity)
                             }
-                            .frame(maxWidth: .infinity)
-                        }
-                        Button {
-                            showInvite = true
-                        } label: {
-                            VStack(spacing: 5) {
-                                Image(systemName: "plus")
-                                    .font(.system(size: 21, weight: .medium))
-                                    .foregroundStyle(.secondary)
-                                    .frame(width: 48, height: 48)
-                                    .background(Color(.secondarySystemFill), in: Circle())
-                                Text("邀请")
-                                    .font(.system(size: 11.5))
-                                    .foregroundStyle(.secondary)
-                            }
-                            .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.plain)
-
-                        if isAdmin {
                             Button {
-                                showRemoveSheet = true
+                                showInvite = true
                             } label: {
                                 VStack(spacing: 5) {
-                                    Image(systemName: "minus")
+                                    Image(systemName: "plus")
                                         .font(.system(size: 21, weight: .medium))
                                         .foregroundStyle(.secondary)
                                         .frame(width: 48, height: 48)
                                         .background(Color(.secondarySystemFill), in: Circle())
-                                    Text("移除")
+                                    Text("邀请")
                                         .font(.system(size: 11.5))
                                         .foregroundStyle(.secondary)
                                 }
                                 .frame(maxWidth: .infinity)
                             }
                             .buttonStyle(.plain)
+
+                            if isAdmin {
+                                Button {
+                                    showRemoveSheet = true
+                                } label: {
+                                    VStack(spacing: 5) {
+                                        Image(systemName: "minus")
+                                            .font(.system(size: 21, weight: .medium))
+                                            .foregroundStyle(.secondary)
+                                            .frame(width: 48, height: 48)
+                                            .background(Color(.secondarySystemFill), in: Circle())
+                                        Text("移除")
+                                            .font(.system(size: 11.5))
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .frame(maxWidth: .infinity)
+                                }
+                                .buttonStyle(.plain)
+                            }
                         }
                     }
-                    if members.isEmpty && loadingMembers {
-                        HStack(spacing: 8) {
-                            ProgressView()
-                            Text("正在加载群成员…").font(.footnote).foregroundStyle(.secondary)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
+                    .padding(.vertical, 0)
+                    .listRowInsets(EdgeInsets(top: 2, leading: 16, bottom: 12, trailing: 16))
+                    .listRowSeparator(.hidden)
                 }
-                .padding(.vertical, 0)
-                .listRowInsets(EdgeInsets(top: 2, leading: 16, bottom: 12, trailing: 16))
-                .listRowSeparator(.hidden)
             }
         }
     }
@@ -1602,8 +1609,9 @@ struct GroupChatInfoView: View {
         guard let gid = groupId else { return }
         if members.isEmpty, let cached = app.cachedGroupMembers(gid) {
             members = cached
+            loadingMembers = false
         }
-        if members.isEmpty { loadingMembers = true }
+        if members.isEmpty && loadingMembers == false { loadingMembers = true }
         memberError = nil
         defer { loadingMembers = false }
         if UserDefaults.standard.bool(forKey: "QLPreviewDemo") {
@@ -1633,8 +1641,15 @@ struct GroupChatInfoView: View {
 
     private func loadNotices() async {
         guard let gid = groupId else { return }
+        if notices.isEmpty, let cached = ClientCacheStore.read([GroupNoticeItem].self, "group_notices_\(gid).json") {
+            notices = cached
+        }
         do {
-            notices = try await app.fetchGroupNotices(groupId: gid)
+            let fresh = try await app.fetchGroupNotices(groupId: gid)
+            if notices != fresh {
+                notices = fresh
+                ClientCacheStore.write(fresh, "group_notices_\(gid).json")
+            }
         } catch {
             // 保留已有公告列表；进入公告页时可重试
         }
@@ -1697,15 +1712,26 @@ struct GroupAdminPage: View {
     @Binding var members: [MemberItem]
     let isOwner: Bool
     @EnvironmentObject private var app: AppState
-    @State private var allShut = false
-    @State private var infoLoaded = false
-    @State private var loadingInfo = true
-    @State private var infoError: String?
-    @State private var selectedMember: MemberItem?
-    @State private var pendingKick: MemberItem?
-    @State private var errorText: String?
+    @State private var allShut: Bool
+    @State private var infoLoaded: Bool
+    @State private var loadingInfo: Bool
+    @State private var infoError: String? = nil
+    @State private var selectedMember: MemberItem? = nil
+    @State private var pendingKick: MemberItem? = nil
+    @State private var errorText: String? = nil
     @State private var busy = false
-    @State private var toast: String?
+    @State private var toast: String? = nil
+
+    init(groupId: Int64, groupName: String, members: Binding<[MemberItem]>, isOwner: Bool) {
+        self.groupId = groupId
+        self.groupName = groupName
+        self._members = members
+        self.isOwner = isOwner
+        let cached = ClientCacheStore.read(GroupExtraInfo.self, "group_detail_\(groupId).json")
+        _allShut = State(initialValue: cached?.allShut ?? false)
+        _infoLoaded = State(initialValue: cached != nil)
+        _loadingInfo = State(initialValue: cached == nil)
+    }
 
     private var myId: Int64? { app.me?.userId }
     private var manageable: [MemberItem] {
@@ -1721,12 +1747,7 @@ struct GroupAdminPage: View {
                 NavigationLink {
                     GroupJoinRequestsPage(groupId: groupId, groupName: groupName)
                 } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("入群申请")
-                        Text("查看、同意或拒绝待处理的申请")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+                    Text("入群申请")
                 }
             } header: {
                 Text("审核")
@@ -1734,10 +1755,10 @@ struct GroupAdminPage: View {
 
             Section {
                 if loadingInfo && !infoLoaded {
-                    HStack(spacing: 8) {
-                        ProgressView()
-                        Text("正在加载群设置…").foregroundStyle(.secondary)
-                    }
+                    LoadingIndicator()
+                        .frame(height: 120)
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
                 } else if infoLoaded {
                     Toggle("全员禁言", isOn: Binding(
                         get: { allShut },
@@ -1756,14 +1777,10 @@ struct GroupAdminPage: View {
                 }
             } header: {
                 Text("群设置")
-            } footer: {
-                Text("开启全员禁言后，仅群主和管理员可以发言。")
             }
 
-            Section {
-                if manageable.isEmpty {
-                    Text("暂无可管理的成员").foregroundStyle(.secondary)
-                } else {
+            if !manageable.isEmpty {
+                Section {
                     ForEach(manageable) { member in
                         Button {
                             selectedMember = member
@@ -1786,9 +1803,9 @@ struct GroupAdminPage: View {
                             }
                         }
                     }
+                } header: {
+                    Text("成员管理")
                 }
-            } header: {
-                Text("成员管理")
             }
         }
         .listStyle(.insetGrouped)
@@ -1810,8 +1827,6 @@ struct GroupAdminPage: View {
                 Button("移出 \(m.displayName)", role: .destructive) { kick(m) }
             }
             Button("取消", role: .cancel) {}
-        } message: {
-            Text("移出后对方将不再位于「\(groupName)」中。")
         }
         .alert("操作失败", isPresented: Binding(
             get: { errorText != nil },
@@ -1833,7 +1848,7 @@ struct GroupAdminPage: View {
     }
 
     private func loadInfo() async {
-        loadingInfo = true
+        if !infoLoaded { loadingInfo = true }
         infoError = nil
         defer { loadingInfo = false }
         if UserDefaults.standard.bool(forKey: "QLPreviewDemo") {
@@ -1843,11 +1858,14 @@ struct GroupAdminPage: View {
         }
         do {
             let detail = try await app.fetchGroupDetail(groupId: groupId)
-            allShut = detail.allShut
-            infoLoaded = true
+            if !infoLoaded || allShut != detail.allShut {
+                allShut = detail.allShut
+                infoLoaded = true
+            }
+            ClientCacheStore.write(detail, "group_detail_\(groupId).json")
         } catch {
-            infoLoaded = false
-            if error.isOfflineError { infoError = error.localizedDescription }
+            if !infoLoaded && error.isOfflineError { infoError = error.localizedDescription }
+
         }
     }
 
@@ -1891,23 +1909,33 @@ struct GroupJoinRequestsPage: View {
     let groupId: Int64
     let groupName: String
     @EnvironmentObject private var app: AppState
-    @State private var requests: [GroupJoinRequestItem] = []
-    @State private var loading = true
-    @State private var errorText: String?
-    @State private var processingFlag: String?
-    @State private var toast: String?
+    @State private var requests: [GroupJoinRequestItem]
+    @State private var loading: Bool
+    @State private var errorText: String? = nil
+    @State private var processingFlag: String? = nil
+    @State private var toast: String? = nil
+    @State private var detailRequest: GroupJoinRequestItem? = nil
 
     private var isDemoPreview: Bool {
         UserDefaults.standard.bool(forKey: "QLPreviewDemo")
+    }
+    private var cacheKey: String { "group_join_requests_\(groupId).json" }
+
+    init(groupId: Int64, groupName: String) {
+        self.groupId = groupId
+        self.groupName = groupName
+        let cached = ClientCacheStore.read([GroupJoinRequestItem].self, "group_join_requests_\(groupId).json")
+        _requests = State(initialValue: cached ?? [])
+        _loading = State(initialValue: cached == nil)
     }
 
     var body: some View {
         List {
             if loading && requests.isEmpty {
-                HStack(spacing: 8) {
-                    ProgressView()
-                    Text("正在加载入群申请…").foregroundStyle(.secondary)
-                }
+                LoadingIndicator()
+                    .frame(height: 220)
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
             } else if let e = errorText, requests.isEmpty {
                 Section {
                     Button {
@@ -1917,20 +1945,17 @@ struct GroupJoinRequestsPage: View {
                     }
                     Text(e).font(.footnote).foregroundStyle(.secondary)
                 }
-            } else if requests.isEmpty {
-                ContentUnavailableView("暂无入群申请", systemImage: "person.crop.circle.badge.checkmark",
-                                       description: Text("新的入群申请会显示在这里"))
-                    .listRowBackground(Color.clear)
-            } else {
+            } else if !requests.isEmpty {
                 Section {
                     ForEach(requests) { req in
                         GroupJoinRequestRow(
                             request: req,
                             processing: processingFlag == req.flag,
-                            disabled: processingFlag != nil
-                        ) { approve in
-                            decide(req, approve: approve)
-                        }
+                            disabled: processingFlag != nil,
+                            onOpen: { detailRequest = req },
+                            onDecision: { approve in decide(req, approve: approve) }
+                        )
+                        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 9))
                         .transition(.asymmetric(insertion: .opacity,
                                                 removal: .move(edge: .trailing).combined(with: .opacity)))
                     }
@@ -1941,6 +1966,9 @@ struct GroupJoinRequestsPage: View {
         .navigationTitle("入群申请")
         .navigationBarTitleDisplayMode(.inline)
         .chevronBackButton()
+        .navigationDestination(item: $detailRequest) { req in
+            GroupJoinRequestDetailPage(request: req)
+        }
         .task { await load() }
         .alert("操作失败", isPresented: Binding(
             get: { errorText != nil && !requests.isEmpty },
@@ -1953,9 +1981,10 @@ struct GroupJoinRequestsPage: View {
     }
 
     private func load() async {
-        loading = true
+        if requests.isEmpty && loading == false { loading = true }
         if isDemoPreview {
             requests = GroupJoinRequestItem.demo
+            ClientCacheStore.write(requests, cacheKey)
             errorText = nil
             loading = false
             return
@@ -1963,7 +1992,10 @@ struct GroupJoinRequestsPage: View {
         defer { loading = false }
         do {
             let data = try await app.api.groupJoinRequests(groupId: groupId)
-            withAnimation { requests = data.requests }
+            if data.requests != requests {
+                withAnimation { requests = data.requests }
+            }
+            ClientCacheStore.write(data.requests, cacheKey)
             errorText = nil
         } catch {
             if error.isOfflineError { errorText = error.localizedDescription }
@@ -1984,6 +2016,7 @@ struct GroupJoinRequestsPage: View {
                     requests.removeAll { $0.flag == req.flag }
                     toast = approve ? "已同意 \(req.displayName) 的申请" : "已拒绝 \(req.displayName) 的申请"
                 }
+                ClientCacheStore.write(requests, cacheKey)
             } catch {
                 if error.isOfflineError { errorText = error.localizedDescription }
             }
@@ -1992,33 +2025,76 @@ struct GroupJoinRequestsPage: View {
     }
 }
 
+private struct GroupJoinRequestDetailPage: View {
+    let request: GroupJoinRequestItem
+
+    var body: some View {
+        List {
+            Section {
+                HStack(spacing: 14) {
+                    AvatarView(urlString: request.avatar, size: 60)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(request.displayName)
+                            .font(.headline)
+                        Text(verbatim: "QQ \(request.userId)")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+            Section("申请信息") {
+                Text(request.applicationText)
+                    .font(.system(size: 15))
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let t = request.time {
+                Section("时间") {
+                    Text(TimeFmt.chat(t))
+                        .font(.system(size: 15))
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle("申请详情")
+        .navigationBarTitleDisplayMode(.inline)
+        .chevronBackButton()
+    }
+}
+
 private struct GroupJoinRequestRow: View {
     let request: GroupJoinRequestItem
     let processing: Bool
     let disabled: Bool
+    var onOpen: () -> Void
     var onDecision: (Bool) -> Void
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            AvatarView(urlString: request.avatar, size: 48)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(request.displayName)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                Text(verbatim: "QQ \(request.userId)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Text(request.applicationText)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 2)
+        HStack(alignment: .center, spacing: 12) {
+            Button(action: onOpen) {
+                HStack(spacing: 12) {
+                    AvatarView(urlString: request.avatar, size: 48)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(request.displayName)
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        Text(verbatim: "QQ \(request.userId)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            Spacer(minLength: 6)
+            .buttonStyle(.plain)
+
             if processing {
                 ProgressView()
-                    .frame(width: 58, height: 32)
+                    .frame(width: 32, height: 32)
             } else {
                 Menu {
                     Button {
@@ -2032,19 +2108,22 @@ private struct GroupJoinRequestRow: View {
                         Label("拒绝", systemImage: "xmark.circle")
                     }
                 } label: {
-                    Text("同意")
-                        .font(.system(size: 14.5, weight: .semibold))
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Color.primary)
+                        .frame(width: 30, height: 30)
+                        .background(Color(.secondarySystemFill), in: Circle())
                 } primaryAction: {
                     onDecision(true)
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .tint(Color.primary)
+                .buttonStyle(.plain)
                 .disabled(disabled)
                 .accessibilityLabel("同意入群申请，长按可选择拒绝")
             }
         }
-        .padding(.vertical, 4)
+        .padding(.top, 8)
+        .padding(.bottom, 8)
+        .padding(.trailing, 8)
     }
 }
 
@@ -2052,23 +2131,31 @@ private struct GroupJoinRequestRow: View {
 
 struct FriendRequestsPage: View {
     @EnvironmentObject private var app: AppState
-    @State private var requests: [FriendRequestItem] = []
-    @State private var loading = true
-    @State private var errorText: String?
-    @State private var processingFlag: String?
-    @State private var toast: String?
+    @State private var requests: [FriendRequestItem]
+    @State private var loading: Bool
+    @State private var errorText: String? = nil
+    @State private var processingFlag: String? = nil
+    @State private var toast: String? = nil
+    @State private var detailRequest: FriendRequestItem? = nil
 
     private var isDemoPreview: Bool {
         UserDefaults.standard.bool(forKey: "QLPreviewDemo")
+    }
+    private let cacheKey = "friend_requests.json"
+
+    init() {
+        let cached = ClientCacheStore.read([FriendRequestItem].self, "friend_requests.json")
+        _requests = State(initialValue: cached ?? [])
+        _loading = State(initialValue: cached == nil)
     }
 
     var body: some View {
         List {
             if loading && requests.isEmpty {
-                HStack(spacing: 8) {
-                    ProgressView()
-                    Text("正在加载好友申请…").foregroundStyle(.secondary)
-                }
+                LoadingIndicator()
+                    .frame(height: 220)
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
             } else if let e = errorText, requests.isEmpty {
                 Section {
                     Button {
@@ -2078,20 +2165,17 @@ struct FriendRequestsPage: View {
                     }
                     Text(e).font(.footnote).foregroundStyle(.secondary)
                 }
-            } else if requests.isEmpty {
-                ContentUnavailableView("暂无好友申请", systemImage: "person.badge.plus",
-                                       description: Text("新的好友申请会显示在这里"))
-                    .listRowBackground(Color.clear)
-            } else {
+            } else if !requests.isEmpty {
                 Section {
                     ForEach(requests) { req in
                         FriendRequestRow(
                             request: req,
                             processing: processingFlag == req.flag,
-                            disabled: processingFlag != nil
-                        ) { approve in
-                            decide(req, approve: approve)
-                        }
+                            disabled: processingFlag != nil,
+                            onOpen: { detailRequest = req },
+                            onDecision: { approve in decide(req, approve: approve) }
+                        )
+                        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 9))
                         .transition(.asymmetric(insertion: .opacity,
                                                 removal: .move(edge: .trailing).combined(with: .opacity)))
                     }
@@ -2102,6 +2186,9 @@ struct FriendRequestsPage: View {
         .navigationTitle("好友申请")
         .navigationBarTitleDisplayMode(.inline)
         .sheetCloseButton()
+        .navigationDestination(item: $detailRequest) { req in
+            FriendRequestDetailPage(request: req)
+        }
         .task { await load() }
         .onChange(of: app.friendRequestsRevision) { _, _ in
             Task { await load() }
@@ -2117,9 +2204,10 @@ struct FriendRequestsPage: View {
     }
 
     private func load() async {
-        loading = true
+        if requests.isEmpty && loading == false { loading = true }
         if isDemoPreview {
             requests = FriendRequestItem.demo
+            ClientCacheStore.write(requests, cacheKey)
             errorText = nil
             loading = false
             return
@@ -2127,7 +2215,10 @@ struct FriendRequestsPage: View {
         defer { loading = false }
         do {
             let data = try await app.api.friendRequests()
-            withAnimation { requests = data.requests }
+            if data.requests != requests {
+                withAnimation { requests = data.requests }
+            }
+            ClientCacheStore.write(data.requests, cacheKey)
             errorText = nil
         } catch {
             if error.isOfflineError { errorText = error.localizedDescription }
@@ -2148,6 +2239,7 @@ struct FriendRequestsPage: View {
                     requests.removeAll { $0.flag == req.flag }
                     toast = approve ? "已同意 \(req.displayName) 的好友申请" : "已拒绝 \(req.displayName) 的好友申请"
                 }
+                ClientCacheStore.write(requests, cacheKey)
                 if approve && !isDemoPreview {
                     await app.refreshAll()
                 }
@@ -2159,33 +2251,83 @@ struct FriendRequestsPage: View {
     }
 }
 
+private struct FriendRequestDetailPage: View {
+    let request: FriendRequestItem
+
+    var body: some View {
+        List {
+            Section {
+                HStack(spacing: 14) {
+                    AvatarView(urlString: request.avatar, size: 60)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(request.displayName)
+                            .font(.headline)
+                        Text(verbatim: "QQ \(request.userId)")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+            Section("申请信息") {
+                Text(request.applicationText)
+                    .font(.system(size: 15))
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let source = request.source?.trimmingCharacters(in: .whitespacesAndNewlines), !source.isEmpty {
+                Section("来源") {
+                    Text(source)
+                        .font(.system(size: 15))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            if let t = request.time {
+                Section("时间") {
+                    Text(TimeFmt.chat(t))
+                        .font(.system(size: 15))
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle("申请详情")
+        .navigationBarTitleDisplayMode(.inline)
+        .chevronBackButton()
+    }
+}
+
 private struct FriendRequestRow: View {
     let request: FriendRequestItem
     let processing: Bool
     let disabled: Bool
+    var onOpen: () -> Void
     var onDecision: (Bool) -> Void
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            AvatarView(urlString: request.avatar, size: 48)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(request.displayName)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                Text(verbatim: "QQ \(request.userId)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Text(request.applicationText)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 2)
+        HStack(alignment: .center, spacing: 12) {
+            Button(action: onOpen) {
+                HStack(spacing: 12) {
+                    AvatarView(urlString: request.avatar, size: 48)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(request.displayName)
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        Text(verbatim: "QQ \(request.userId)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            Spacer(minLength: 6)
+            .buttonStyle(.plain)
+
             if processing {
                 ProgressView()
-                    .frame(width: 58, height: 32)
+                    .frame(width: 32, height: 32)
             } else {
                 Menu {
                     Button {
@@ -2199,19 +2341,19 @@ private struct FriendRequestRow: View {
                         Label("拒绝", systemImage: "xmark.circle")
                     }
                 } label: {
-                    Text("同意")
-                        .font(.system(size: 14.5, weight: .semibold))
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Color.primary)
+                        .frame(width: 30, height: 30)
+                        .background(Color(.secondarySystemFill), in: Circle())
                 } primaryAction: {
                     onDecision(true)
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .tint(Color.primary)
+                .buttonStyle(.plain)
                 .disabled(disabled)
                 .accessibilityLabel("同意好友申请，长按可选择拒绝")
             }
         }
-        .padding(.vertical, 4)
     }
 }
 
@@ -2224,9 +2366,9 @@ struct GroupMemberActionSheet: View {
     @EnvironmentObject private var app: AppState
     @State private var current: MemberItem
     @State private var titleDraft: String
-    @State private var busyAction: String?
-    @State private var errorText: String?
-    @State private var toast: String?
+    @State private var busyAction: String? = nil
+    @State private var errorText: String? = nil
+    @State private var toast: String? = nil
     @State private var confirmKick = false
     @State private var showBanPicker = false
 
@@ -2300,10 +2442,6 @@ struct GroupMemberActionSheet: View {
                         .disabled(busyAction != nil || titleDraft.trimmingCharacters(in: .whitespacesAndNewlines) == (current.title ?? ""))
                     } header: {
                         Text("群头衔")
-                    } footer: {
-                        if isSelf {
-                            Text("群主可以在群管理中管理自己的群头衔。")
-                        }
                     }
                 }
 
@@ -2315,8 +2453,6 @@ struct GroupMemberActionSheet: View {
                             Label("移出群聊", systemImage: "person.badge.minus")
                         }
                         .disabled(busyAction != nil)
-                    } footer: {
-                        Text("移出后对方将不再位于「\(groupName)」中。")
                     }
                 }
             }
@@ -2545,7 +2681,7 @@ struct GroupMemberRemoveSheet: View {
     @State private var selected: Set<Int64> = []
     @State private var confirming = false
     @State private var busy = false
-    @State private var errorText: String?
+    @State private var errorText: String? = nil
 
     private var candidates: [MemberItem] {
         members.filter { $0.role != "owner" && $0.userId != app.me?.userId }
@@ -2575,8 +2711,6 @@ struct GroupMemberRemoveSheet: View {
                     }
                 } header: {
                     Text("选择要移出的成员")
-                } footer: {
-                    Text("移出后对方将不在「\(groupName)」中，此操作仅群主和管理员可用。")
                 }
             }
             .listStyle(.insetGrouped)
@@ -2687,8 +2821,7 @@ struct GroupInviteSheet: View {
                             .contentShape(Rectangle())
                     }
                     .accessibilityLabel("分享群名片")
-                } footer: {
-                    Text("QQ 机器人接口不支持直接拉人入群，可复制群号或分享群名片给好友，让对方在 QQ 中搜索加入。")
+
                 }
             }
             .navigationTitle("邀请好友")
@@ -2705,6 +2838,11 @@ private struct DownloadedGroupFile: Identifiable {
     let url: URL
 }
 
+private struct GroupFilesCachePayload: Codable {
+    let files: [GroupFileItem]
+    let folders: [GroupFolderItem]
+}
+
 private func qlFormatFileSize(_ bytes: Int64) -> String {
     if bytes <= 0 { return "0 B" }
     return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
@@ -2714,22 +2852,31 @@ struct GroupFilesSheet: View {
     let groupId: Int64
     let groupName: String
     @EnvironmentObject private var app: AppState
-    @State private var files: [GroupFileItem] = []
-    @State private var folders: [GroupFolderItem] = []
-    @State private var loading = true
-    @State private var errorText: String?
-    @State private var downloadError: String?
-    @State private var downloadingId: String?
-    @State private var downloaded: DownloadedGroupFile?
+    @State private var files: [GroupFileItem]
+    @State private var folders: [GroupFolderItem]
+    @State private var loading: Bool
+    @State private var hasSnapshot: Bool
+    @State private var errorText: String? = nil
+    @State private var downloadError: String? = nil
+    @State private var downloadingId: String? = nil
+    @State private var downloaded: DownloadedGroupFile? = nil
+
+    init(groupId: Int64, groupName: String) {
+        self.groupId = groupId
+        self.groupName = groupName
+        let cached = ClientCacheStore.read(GroupFilesCachePayload.self, "group_files_root_\(groupId).json")
+        _files = State(initialValue: cached?.files ?? [])
+        _folders = State(initialValue: cached?.folders ?? [])
+        _loading = State(initialValue: cached == nil)
+        _hasSnapshot = State(initialValue: cached != nil)
+    }
 
     var body: some View {
         NavigationStack {
             Group {
-                if loading && files.isEmpty && folders.isEmpty {
-                    VStack(spacing: 10) {
-                        ProgressView()
-                        Text("正在加载群文件…").font(.footnote).foregroundStyle(.secondary)
-                    }
+                if loading && !hasSnapshot {
+                    LoadingIndicator()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if let e = errorText, files.isEmpty && folders.isEmpty {
                     VStack(spacing: 12) {
                         Image(systemName: "exclamationmark.triangle.fill")
@@ -2746,8 +2893,7 @@ struct GroupFilesSheet: View {
                     }
                     .padding(.horizontal, 24)
                 } else if files.isEmpty && folders.isEmpty {
-                    ContentUnavailableView("暂无群文件", systemImage: "folder",
-                                           description: Text("这个群还没有上传文件"))
+                    Color(.systemGroupedBackground).ignoresSafeArea()
                 } else {
                     List {
                         if !folders.isEmpty {
@@ -2771,10 +2917,8 @@ struct GroupFilesSheet: View {
                                 }
                             }
                         }
-                        Section("文件") {
-                            if files.isEmpty {
-                                Text("根目录暂无文件").foregroundStyle(.secondary)
-                            } else {
+                        if !files.isEmpty {
+                            Section("文件") {
                                 ForEach(files) { file in
                                     fileRow(file)
                                 }
@@ -2836,15 +2980,19 @@ struct GroupFilesSheet: View {
     }
 
     private func load() async {
-        if files.isEmpty && folders.isEmpty { loading = true }
+        if !hasSnapshot { loading = true }
         errorText = nil
         defer { loading = false }
         do {
             let data = try await app.fetchGroupRootFiles(groupId: groupId)
-            files = data.files
-            folders = data.folders
+            if files != data.files { files = data.files }
+            if folders != data.folders { folders = data.folders }
+            hasSnapshot = true
+            ClientCacheStore.write(GroupFilesCachePayload(files: data.files, folders: data.folders),
+                                   "group_files_root_\(groupId).json")
         } catch {
-            if error.isOfflineError { errorText = error.localizedDescription }
+            if !hasSnapshot && error.isOfflineError { errorText = error.localizedDescription }
+
         }
     }
 
@@ -2877,21 +3025,33 @@ struct GroupFolderFilesPage: View {
     let groupId: Int64
     let folder: GroupFolderItem
     @EnvironmentObject private var app: AppState
-    @State private var files: [GroupFileItem] = []
-    @State private var folders: [GroupFolderItem] = []
-    @State private var loading = true
-    @State private var errorText: String?
-    @State private var downloadError: String?
-    @State private var downloadingId: String?
-    @State private var downloaded: DownloadedGroupFile?
+    @State private var files: [GroupFileItem]
+    @State private var folders: [GroupFolderItem]
+    @State private var loading: Bool
+    @State private var hasSnapshot: Bool
+    @State private var errorText: String? = nil
+    @State private var downloadError: String? = nil
+    @State private var downloadingId: String? = nil
+    @State private var downloaded: DownloadedGroupFile? = nil
+
+    init(groupId: Int64, folder: GroupFolderItem) {
+        self.groupId = groupId
+        self.folder = folder
+        let key = "group_files_folder_\(ClientCacheStore.safeKey("\(groupId)-\(folder.folderId)")).json"
+        let cached = ClientCacheStore.read(GroupFilesCachePayload.self, key)
+        _files = State(initialValue: cached?.files ?? [])
+        _folders = State(initialValue: cached?.folders ?? [])
+        _loading = State(initialValue: cached == nil)
+        _hasSnapshot = State(initialValue: cached != nil)
+    }
 
     var body: some View {
         List {
-            if loading && files.isEmpty && folders.isEmpty {
-                HStack(spacing: 8) {
-                    ProgressView()
-                    Text("正在加载…").foregroundStyle(.secondary)
-                }
+            if loading && !hasSnapshot {
+                LoadingIndicator()
+                    .frame(height: 220)
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
             } else if let e = errorText, files.isEmpty && folders.isEmpty {
                 Section {
                     Button {
@@ -2902,9 +3062,7 @@ struct GroupFolderFilesPage: View {
                     Text(e).font(.footnote).foregroundStyle(.secondary)
                 }
             } else if files.isEmpty && folders.isEmpty {
-                ContentUnavailableView("文件夹为空", systemImage: "folder",
-                                       description: Text("这个文件夹里还没有文件"))
-                    .listRowBackground(Color.clear)
+                EmptyView()
             } else {
                 if !folders.isEmpty {
                     Section("文件夹") {
@@ -2978,15 +3136,19 @@ struct GroupFolderFilesPage: View {
     }
 
     private func load() async {
-        if files.isEmpty && folders.isEmpty { loading = true }
+        if !hasSnapshot { loading = true }
         errorText = nil
         defer { loading = false }
         do {
             let data = try await app.fetchGroupFolderFiles(groupId: groupId, folderId: folder.folderId)
-            files = data.files
-            folders = data.folders
+            if files != data.files { files = data.files }
+            if folders != data.folders { folders = data.folders }
+            hasSnapshot = true
+            let key = "group_files_folder_\(ClientCacheStore.safeKey("\(groupId)-\(folder.folderId)")).json"
+            ClientCacheStore.write(GroupFilesCachePayload(files: data.files, folders: data.folders), key)
         } catch {
-            if error.isOfflineError { errorText = error.localizedDescription }
+            if !hasSnapshot && error.isOfflineError { errorText = error.localizedDescription }
+
         }
     }
 
@@ -3065,22 +3227,6 @@ struct ChatHistorySearchPage: View {
         .navigationBarTitleDisplayMode(.inline)
         .chevronBackButton()
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索聊天记录")
-        .overlay {
-            if trimmedQuery.isEmpty {
-                VStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 34, weight: .medium))
-                        .foregroundStyle(.secondary)
-                    Text("搜索聊天记录")
-                        .font(.headline)
-                    Text("输入关键词后才会显示匹配的消息")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-            } else if results.isEmpty {
-                ContentUnavailableView.search(text: query)
-            }
-        }
     }
 }
 
@@ -3108,7 +3254,7 @@ struct GroupAlbumSheet: View {
         NavigationStack {
             Group {
                 if photos.isEmpty {
-                    ContentUnavailableView("暂无图片", systemImage: "photo.on.rectangle", description: Text("当前会话里还没有图片消息"))
+                    Color(.systemGroupedBackground).ignoresSafeArea()
                 } else {
                     ScrollView {
                         LazyVGrid(columns: cols, spacing: 3) {
@@ -3159,12 +3305,21 @@ struct GroupNoticePage: View {
     let canPublish: Bool
     @Binding var notices: [GroupNoticeItem]
     @EnvironmentObject private var app: AppState
-    @State private var loading = false
-    @State private var loadError: String?
+    @State private var loading = true
+    @State private var loadError: String? = nil
     @State private var composing = false
     @State private var draft = ""
     @State private var sending = false
-    @State private var composeError: String?
+    @State private var composeError: String? = nil
+
+    init(groupId: Int64, groupName: String, canPublish: Bool, notices: Binding<[GroupNoticeItem]>) {
+        self.groupId = groupId
+        self.groupName = groupName
+        self.canPublish = canPublish
+        self._notices = notices
+        let cached = ClientCacheStore.read([GroupNoticeItem].self, "group_notices_\(groupId).json")
+        _loading = State(initialValue: notices.wrappedValue.isEmpty && cached == nil)
+    }
 
     var body: some View {
         List {
@@ -3177,20 +3332,13 @@ struct GroupNoticePage: View {
             }
             if loading && notices.isEmpty {
                 Section {
-                    HStack(spacing: 8) {
-                        ProgressView()
-                        Text("正在加载群公告…").foregroundStyle(.secondary)
-                    }
-                }
-            } else if notices.isEmpty {
-                Section {
-                    ContentUnavailableView("暂无群公告", systemImage: "megaphone",
-                                           description: Text(canPublish ? "点击右上角「发布」写第一条群公告" : "群主或管理员发布后会显示在这里"))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 30)
+                    LoadingIndicator()
+                        .frame(height: 180)
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
                 }
+            } else if notices.isEmpty {
+                EmptyView()
             } else {
                 Section {
                     ForEach(notices) { notice in
@@ -3227,8 +3375,6 @@ struct GroupNoticePage: View {
                             .frame(minHeight: 170)
                     } header: {
                         Text("公告内容")
-                    } footer: {
-                        Text("发布后群成员可在群公告中看到这条内容。")
                     }
                     if sending {
                         Section {
@@ -3307,13 +3453,20 @@ struct GroupNoticePage: View {
     }
 
     private func load() async {
+        if notices.isEmpty, let cached = ClientCacheStore.read([GroupNoticeItem].self, "group_notices_\(groupId).json") {
+            notices = cached
+            loading = false
+        }
         if notices.isEmpty { loading = true }
         loadError = nil
         defer { loading = false }
         do {
-            notices = try await app.fetchGroupNotices(groupId: groupId)
+            let fresh = try await app.fetchGroupNotices(groupId: groupId)
+            if notices != fresh { notices = fresh }
+            ClientCacheStore.write(fresh, "group_notices_\(groupId).json")
         } catch {
-            if error.isOfflineError { loadError = "加载群公告失败：\(error.localizedDescription)" }
+            if notices.isEmpty && error.isOfflineError { loadError = "加载群公告失败：\(error.localizedDescription)" }
+
         }
     }
 
@@ -3343,30 +3496,37 @@ struct GroupEssenceSheet: View {
     let canManage: Bool
     let myId: Int64?
     @EnvironmentObject private var app: AppState
-    @State private var items: [EssenceMessageItem] = []
-    @State private var loading = false
-    @State private var errorText: String?
-    @State private var busyId: Int64?
+    @State private var items: [EssenceMessageItem]
+    @State private var loading: Bool
+    @State private var hasSnapshot: Bool
+    @State private var errorText: String? = nil
+    @State private var busyId: Int64? = nil
+
+    private var cacheKey: String { "group_essence_\(groupId).json" }
+
+    init(groupId: Int64, groupName: String, canManage: Bool, myId: Int64?) {
+        self.groupId = groupId
+        self.groupName = groupName
+        self.canManage = canManage
+        self.myId = myId
+        let cached = ClientCacheStore.read([EssenceMessageItem].self, "group_essence_\(groupId).json")
+        _items = State(initialValue: cached ?? [])
+        _loading = State(initialValue: cached == nil)
+        _hasSnapshot = State(initialValue: cached != nil)
+    }
 
     var body: some View {
         NavigationStack {
             List {
-                if loading && items.isEmpty {
+                if loading && !hasSnapshot {
                     Section {
-                        HStack(spacing: 8) {
-                            ProgressView()
-                            Text("正在加载精华消息…").foregroundStyle(.secondary)
-                        }
-                    }
-                } else if items.isEmpty {
-                    Section {
-                        ContentUnavailableView("暂无精华消息", systemImage: "star.bubble",
-                                               description: Text("群主或管理员可在群聊中长按消息，选择「设为精华」"))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 36)
+                        LoadingIndicator()
+                            .frame(height: 180)
                             .listRowBackground(Color.clear)
                             .listRowSeparator(.hidden)
                     }
+                } else if items.isEmpty {
+                    EmptyView()
                 } else {
                     Section {
                         ForEach(items) { item in
@@ -3419,8 +3579,6 @@ struct GroupEssenceSheet: View {
                         }
                     } header: {
                         Text(verbatim: "\(groupName) · 共 \(items.count) 条")
-                    } footer: {
-                        Text("在群聊中长按消息，选择「设为精华」即可加入这里；左滑可移出精华。")
                     }
                 }
             }
@@ -3441,12 +3599,16 @@ struct GroupEssenceSheet: View {
     }
 
     private func load() async {
-        if items.isEmpty { loading = true }
+        if !hasSnapshot { loading = true }
         defer { loading = false }
         do {
-            items = try await app.fetchEssenceMessages(groupId: groupId)
+            let fresh = try await app.fetchEssenceMessages(groupId: groupId)
+            if items != fresh { items = fresh }
+            hasSnapshot = true
+            ClientCacheStore.write(fresh, cacheKey)
         } catch {
-            if error.isOfflineError { errorText = "加载精华消息失败：\(error.localizedDescription)" }
+            if !hasSnapshot && error.isOfflineError { errorText = "加载精华消息失败：\(error.localizedDescription)" }
+
         }
     }
 
@@ -3457,6 +3619,7 @@ struct GroupEssenceSheet: View {
             do {
                 try await app.removeEssenceMessage(messageId: item.id)
                 items.removeAll { $0.id == item.id }
+                ClientCacheStore.write(items, cacheKey)
             } catch {
                 if error.isOfflineError { errorText = "移出精华失败：\(error.localizedDescription)" }
             }
@@ -3479,8 +3642,8 @@ struct SendToConversationSheet: View {
     @EnvironmentObject private var app: AppState
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
-    @State private var sendingKey: ConversationKey?
-    @State private var alertInfo: SendPickerAlertInfo?
+    @State private var sendingKey: ConversationKey? = nil
+    @State private var alertInfo: SendPickerAlertInfo? = nil
 
     private var filteredGroups: [GroupItem] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -3559,14 +3722,7 @@ struct SendToConversationSheet: View {
                     }
                 }
 
-                if filteredGroups.isEmpty && filteredFriends.isEmpty {
-                    ContentUnavailableView(
-                        "没有匹配的会话",
-                        systemImage: "magnifyingglass",
-                        description: Text(query.isEmpty ? "暂无可发送的群聊或好友" : "换个关键词试试")
-                    )
-                    .listRowBackground(Color.clear)
-                }
+
             }
             .listStyle(.insetGrouped)
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索群聊或好友")
@@ -3654,8 +3810,8 @@ struct ForwardMessageSheet: View {
     @EnvironmentObject private var app: AppState
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
-    @State private var sendingKey: ConversationKey?
-    @State private var offlineError: String?
+    @State private var sendingKey: ConversationKey? = nil
+    @State private var offlineError: String? = nil
 
     private var filteredGroups: [GroupItem] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -3741,14 +3897,7 @@ struct ForwardMessageSheet: View {
                     }
                 }
 
-                if filteredGroups.isEmpty && filteredFriends.isEmpty {
-                    ContentUnavailableView(
-                        "没有匹配的会话",
-                        systemImage: "magnifyingglass",
-                        description: Text(query.isEmpty ? "暂无可转发的群聊或好友" : "换个关键词试试")
-                    )
-                    .listRowBackground(Color.clear)
-                }
+
             }
             .listStyle(.insetGrouped)
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索群聊或好友")

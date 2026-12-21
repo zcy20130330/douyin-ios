@@ -75,11 +75,11 @@ struct RootView: View {
 struct PreviewRootView: View {
     @EnvironmentObject var app: AppState
     let page: String
-    @State private var chatTarget: ChatTarget?
-    @State private var previewInitialMessageId: Int?
+    @State private var chatTarget: ChatTarget? = nil
+    @State private var previewInitialMessageId: Int? = nil
     @State private var previewMembers: [MemberItem] = ConversationInfoSheet.demoMembers
     @State private var previewNotices: [GroupNoticeItem] = []
-    @State private var previewSearchThread: SearchMessageThread?
+    @State private var previewSearchThread: SearchMessageThread? = nil
 
     var body: some View {
         Group {
@@ -98,7 +98,7 @@ struct PreviewRootView: View {
                 if let thread = previewSearchThread {
                     RootView(initialTab: .search, initialThreadTarget: thread.target)
                 } else {
-                    ProgressView("加载聊天记录…")
+                    LoadingIndicator()
                 }
             case "settings", "profile":
                 ProfileView()
@@ -112,7 +112,7 @@ struct PreviewRootView: View {
                 if let target = chatTarget {
                     ConversationInfoSheet(target: target)
                 } else {
-                    ProgressView("加载会话…")
+                    LoadingIndicator()
                 }
             case "group-notice":
                 if let g = app.groups.first {
@@ -122,14 +122,14 @@ struct PreviewRootView: View {
                     }
                     .sheetDismissScope()
                 } else {
-                    ProgressView("加载群公告…")
+                    LoadingIndicator()
                 }
             case "group-essence":
                 if let g = app.groups.first {
                     GroupEssenceSheet(groupId: g.groupId, groupName: app.groupTitle(g),
                                       canManage: true, myId: app.me?.userId)
                 } else {
-                    ProgressView("加载精华消息…")
+                    LoadingIndicator()
                 }
             case "group-admin":
                 if let g = app.groups.first {
@@ -139,7 +139,7 @@ struct PreviewRootView: View {
                     }
                     .sheetDismissScope()
                 } else {
-                    ProgressView("加载群管理…")
+                    LoadingIndicator()
                 }
             case "group-join-requests":
                 NavigationStack {
@@ -212,10 +212,7 @@ struct PreviewRootView: View {
         if let target = chatTarget {
             ChatView(target: target, initialMessageId: previewInitialMessageId)
         } else {
-            VStack(spacing: 10) {
-                ProgressView()
-                Text("加载会话…").font(.footnote).foregroundStyle(.secondary)
-            }
+            LoadingIndicator()
             .navigationTitle(page == "chat-group" ? "群聊" : "私聊")
             .navigationBarTitleDisplayMode(.inline)
         }

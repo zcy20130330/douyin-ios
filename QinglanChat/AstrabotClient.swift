@@ -1,6 +1,6 @@
 import Foundation
 
-struct AstrabotPlugin: Identifiable, Hashable {
+struct AstrabotPlugin: Identifiable, Hashable, Codable {
     let id: String
     var name: String
     var version: String
@@ -11,7 +11,7 @@ struct AstrabotPlugin: Identifiable, Hashable {
     var error: String?
 }
 
-struct AstrabotOption: Identifiable, Hashable {
+struct AstrabotOption: Identifiable, Hashable, Codable {
     let id: String
     let name: String
     let detail: String

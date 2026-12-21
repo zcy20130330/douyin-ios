@@ -7,18 +7,19 @@ struct ContactsView: View {
     var body: some View {
         NavigationStack {
             List {
-                if app.friends.isEmpty {
-                    ContentUnavailableView("暂无好友", systemImage: "person.2", description: Text("下拉刷新或检查服务器连接"))
-                        .listRowSeparator(.hidden)
-                } else {
-                    ForEach(app.friends) { f in
-                        NavigationLink(value: ChatTarget(key: .friend(f.userId), title: f.displayName, avatar: f.avatar, isGroup: false)) {
-                            FriendRow(friend: f)
-                        }
-                        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
-                        .listRowBackground(Color.clear)
-                        .listRowSeparatorTint(Color.primary.opacity(0.08))
+                ForEach(app.friends) { f in
+                    NavigationLink(value: ChatTarget(key: .friend(f.userId), title: f.displayName, avatar: f.avatar, isGroup: false)) {
+                        FriendRow(friend: f)
                     }
+                    .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+                    .listRowBackground(Color.clear)
+                    .listRowSeparatorTint(Color.primary.opacity(0.08))
+                }
+            }
+            .overlay {
+                if app.loading && app.friends.isEmpty {
+                    LoadingIndicator()
+                        .background(Color(.systemBackground))
                 }
             }
             .listStyle(.plain)

@@ -192,8 +192,8 @@ struct ChatOpenRoute: Hashable {
 struct SearchView: View {
     @EnvironmentObject var app: AppState
     @State private var query = UserDefaults.standard.string(forKey: "QLPreviewQuery") ?? ""
-    @State private var moreCategory: SearchCategory?
-    @State private var threadTarget: ChatTarget?
+    @State private var moreCategory: SearchCategory? = nil
+    @State private var threadTarget: ChatTarget? = nil
     @State private var keyboardHeight: CGFloat = 0
 
     init(initialMoreCategory: SearchCategory? = nil, initialThreadTarget: ChatTarget? = nil) {
@@ -256,13 +256,7 @@ struct SearchView: View {
                 ChatView(target: route.target, initialMessageId: route.initialMessageId)
             }
             .task { await app.refreshSearchIndex(showError: false) }
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    if app.isLoadingSearch {
-                        ProgressView()
-                    }
-                }
-            }
+
         }
         .background(Theme.bg.ignoresSafeArea(.all))
         .ignoresSafeArea(.keyboard, edges: .bottom)
@@ -291,18 +285,18 @@ struct SearchView: View {
 
     @ViewBuilder
     private func mainResults(_ results: SearchResults) -> some View {
-        if results.query.isEmpty {
-            ContentUnavailableView("搜索", systemImage: "magnifyingglass", description: Text("搜索聊天记录、联系人和群聊"))
+        if app.isLoadingSearch && app.searchMessages.isEmpty {
+            LoadingIndicator()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Theme.bg)
-                .offset(y: keyboardHeight > 0 ? -56 : 0)
-                .animation(.easeOut(duration: 0.22), value: keyboardHeight > 0)
+        } else if results.query.isEmpty {
+            Color.clear
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Theme.bg)
         } else if results.friends.isEmpty && results.groups.isEmpty && results.threads.isEmpty {
-            ContentUnavailableView("没有找到结果", systemImage: "magnifyingglass", description: Text("换个关键词试试"))
+            Color.clear
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Theme.bg)
-                .offset(y: keyboardHeight > 0 ? -56 : 0)
-                .animation(.easeOut(duration: 0.22), value: keyboardHeight > 0)
         } else {
             List {
                 if !results.friends.isEmpty {
@@ -511,17 +505,7 @@ struct SearchCategoryResultsList: View {
             }
         }
         .listStyle(.insetGrouped)
-        .overlay {
-            if results.query.isEmpty {
-                ContentUnavailableView("搜索", systemImage: "magnifyingglass", description: Text("输入关键词开始搜索"))
-                    .offset(y: keyboardHeight > 0 ? -56 : 0)
-                    .animation(.easeOut(duration: 0.22), value: keyboardHeight > 0)
-            } else if isEmpty(results) {
-                ContentUnavailableView("没有找到结果", systemImage: "magnifyingglass", description: Text("换个关键词试试"))
-                    .offset(y: keyboardHeight > 0 ? -56 : 0)
-                    .animation(.easeOut(duration: 0.22), value: keyboardHeight > 0)
-            }
-        }
+
         .refreshable { await app.refreshSearchIndex(showError: true) }
     }
 
@@ -574,13 +558,7 @@ struct SearchThreadDetailList: View {
             }
         }
         .listStyle(.insetGrouped)
-        .overlay {
-            if (thread?.messages.isEmpty ?? true) {
-                ContentUnavailableView("没有找到相关聊天记录", systemImage: "magnifyingglass", description: Text("换个关键词试试"))
-                    .offset(y: keyboardHeight > 0 ? -56 : 0)
-                    .animation(.easeOut(duration: 0.22), value: keyboardHeight > 0)
-            }
-        }
+
         .refreshable { await app.refreshSearchIndex(showError: true) }
     }
 }

@@ -14,24 +14,24 @@ struct ChatView: View {
     @State private var loadingOlder = false
     @State private var olderArmed = false
     @State private var pendingInitialLocate: Bool
-    @State private var highlightedMessageId: Int?
-    @State private var photoItem: PhotosPickerItem?
+    @State private var highlightedMessageId: Int? = nil
+    @State private var photoItem: PhotosPickerItem? = nil
     @State private var showPhotoPicker = false
     @State private var showCamera = false
     @State private var showFileImporter = false
-    @State private var errorText: String?
+    @State private var errorText: String? = nil
     @State private var showInfo = false
-    @State private var contactSheetTarget: ChatTarget?
-    @State private var actionMessage: ChatMessage?
+    @State private var contactSheetTarget: ChatTarget? = nil
+    @State private var actionMessage: ChatMessage? = nil
     @State private var menuAnchorFrame: CGRect = .zero
-    @State private var replyTarget: ChatMessage?
-    @State private var forwardMessageTarget: ChatMessage?
-    @State private var previewImage: ImagePreviewItem?
+    @State private var replyTarget: ChatMessage? = nil
+    @State private var forwardMessageTarget: ChatMessage? = nil
+    @State private var previewImage: ImagePreviewItem? = nil
     @State private var entryAnimationEnabled = false
     @State private var rowFrames: [Int: CGRect] = [:]
     @State private var composerTopGlobal: CGFloat = .greatestFiniteMagnitude
     @State private var scrollRootTopGlobal: CGFloat = 0
-    @State private var newMessagesAnchorId: Int?
+    @State private var newMessagesAnchorId: Int? = nil
     @State private var newMessagesWhileAway = 0
     @State private var didFinishInitialScroll = false
     /// 聊天页忽略标签栏后自行补齐的 Home Indicator 底部安全区
@@ -144,7 +144,7 @@ struct ChatView: View {
                 .buttonStyle(.bordered)
                 .tint(Theme.brand)
             } else {
-                ProgressView()
+                LoadingIndicator()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -162,12 +162,6 @@ struct ChatView: View {
                 let scrollGlobalMinY = scrollGeo.frame(in: .global).minY
                 ScrollView {
                     LazyVStack(spacing: 0) {
-                        if messages.isEmpty {
-                            Text("还没有消息，打个招呼吧 👋")
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                                .padding(.top, 60)
-                        }
                         ForEach(Array(messages.enumerated()), id: \.element.id) { idx, msg in
                                 let pos = runPosition(at: idx, in: messages)
                                 let compactTop: Bool = {

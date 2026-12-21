@@ -82,9 +82,9 @@ struct QRScannerView: UIViewControllerRepresentable {
 
 struct QRScannerScreen: View {
     @Environment(\.dismiss) private var dismiss
-    @State private var scanned: String?
+    @State private var scanned: String? = nil
     @State private var camDenied = false
-    @State private var errorText: String?
+    @State private var errorText: String? = nil
     @State private var tip: String = ""
 
     var body: some View {

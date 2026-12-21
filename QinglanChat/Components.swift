@@ -49,6 +49,19 @@ extension View {
     }
 }
 
+/// 全应用统一的首次查询加载动画：居中的系统进度指示器，下方显示「正在载入」
+struct LoadingIndicator: View {
+    var body: some View {
+        VStack(spacing: 10) {
+            ProgressView()
+            Text("正在载入")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+    }
+}
+
 /// 模态 sheet 右上角关闭按钮（替代返回键）
 struct SheetCloseButton: View {
     @Environment(\.dismiss) private var dismiss
@@ -360,7 +373,7 @@ struct AvatarView: View {
     let urlString: String?
     var size: CGFloat = 46
     var isGroup: Bool = false
-    @State private var image: UIImage?
+    @State private var image: UIImage? = nil
 
     init(urlString: String?, size: CGFloat = 46, isGroup: Bool = false) {
         self.urlString = urlString

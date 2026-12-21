@@ -1421,7 +1421,7 @@ struct GroupMembersData: Decodable {
 
 // MARK: - 群详情 / 群公告 / 精华消息
 
-struct GroupExtraInfo {
+struct GroupExtraInfo: Codable {
     let groupName: String?
     let groupRemark: String?
     let memberCount: Int
@@ -1430,7 +1430,7 @@ struct GroupExtraInfo {
     let allShut: Bool
 }
 
-struct GroupFileItem: Identifiable, Hashable {
+struct GroupFileItem: Identifiable, Hashable, Codable {
     let id: String
     let fileId: String
     let busid: Int
@@ -1440,7 +1440,7 @@ struct GroupFileItem: Identifiable, Hashable {
     let uploaderName: String
 }
 
-struct GroupFolderItem: Identifiable, Hashable {
+struct GroupFolderItem: Identifiable, Hashable, Codable {
     let id: String
     let folderId: String
     let name: String
@@ -1449,7 +1449,7 @@ struct GroupFolderItem: Identifiable, Hashable {
     let creatorName: String
 }
 
-struct GroupNoticeItem: Identifiable, Hashable {
+struct GroupNoticeItem: Identifiable, Hashable, Codable {
     let id: String
     let senderId: Int64?
     let publishTime: Int
@@ -1457,7 +1457,7 @@ struct GroupNoticeItem: Identifiable, Hashable {
     let imageURLs: [String]
 }
 
-struct EssenceMessageItem: Identifiable, Hashable {
+struct EssenceMessageItem: Identifiable, Hashable, Codable {
     let id: Int64
     let senderId: Int64?
     let senderNick: String
@@ -1469,7 +1469,7 @@ struct EssenceMessageItem: Identifiable, Hashable {
 
 // MARK: - 控制台概览 / Token / API Key
 
-struct ConsoleOverview: Decodable {
+struct ConsoleOverview: Codable, Equatable {
     let serverTime: Int?
     let bot: ConsoleBotInfo
     let tokens: ConsoleTokens
@@ -1518,7 +1518,7 @@ struct ConsoleOverview: Decodable {
     )
 }
 
-struct ConsoleBotInfo: Decodable {
+struct ConsoleBotInfo: Codable, Equatable {
     let online: Bool?
     let userId: Int64?
     let nickname: String?
@@ -1529,7 +1529,7 @@ struct ConsoleBotInfo: Decodable {
     let gateway: ConsoleGatewayInfo
 }
 
-struct ConsoleAstrbotInfo: Decodable {
+struct ConsoleAstrbotInfo: Codable, Equatable {
     let state: String?
     let subState: String?
     let pid: Int?
@@ -1539,25 +1539,25 @@ struct ConsoleAstrbotInfo: Decodable {
     let snowluma: ConsoleSnowlumaInfo?
 }
 
-struct ConsoleSnowlumaInfo: Decodable {
+struct ConsoleSnowlumaInfo: Codable, Equatable {
     let status: String?
     let startedAt: String?
 }
 
-struct ConsoleGatewayInfo: Decodable {
+struct ConsoleGatewayInfo: Codable, Equatable {
     let uptimeS: Int?
     let wsClients: Int?
     let upstreamConnected: Bool?
     let latestSeq: Int?
 }
 
-struct ConsoleTokens: Decodable {
+struct ConsoleTokens: Codable, Equatable {
     let today: ConsoleTokenUsage?
     let total: ConsoleTokenUsage?
     let last7: [ConsoleTokenDay]?
 }
 
-struct ConsoleTokenUsage: Decodable {
+struct ConsoleTokenUsage: Codable, Equatable {
     let input: Int64?
     let inputUncached: Int64?
     let inputCached: Int64?
@@ -1566,7 +1566,7 @@ struct ConsoleTokenUsage: Decodable {
     let calls: Int?
 }
 
-struct ConsoleTokenDay: Decodable, Identifiable {
+struct ConsoleTokenDay: Codable, Equatable, Identifiable {
     let date: String
     let input: Int64?
     let inputCached: Int64?
@@ -1576,7 +1576,7 @@ struct ConsoleTokenDay: Decodable, Identifiable {
     var id: String { date }
 }
 
-struct ConsoleMessageStats: Decodable {
+struct ConsoleMessageStats: Codable, Equatable {
     let gatewayTotal: Int?
     let gatewayToday: Int?
     let gatewayApiSent: Int?
@@ -1591,7 +1591,7 @@ struct ConsoleMessageStats: Decodable {
     let incomingPlatformToday: Int?
 }
 
-struct ConsoleProvider: Decodable, Identifiable, Hashable {
+struct ConsoleProvider: Codable, Equatable, Identifiable, Hashable {
     let target: String
     let providerId: String?
     let kind: String?
@@ -1641,7 +1641,7 @@ struct GroupJoinRequestsData: Decodable {
     let count: Int?
 }
 
-struct GroupJoinRequestItem: Decodable, Identifiable, Hashable {
+struct GroupJoinRequestItem: Codable, Identifiable, Hashable {
     let flag: String
     let userId: Int64
     let nickname: String?
@@ -1711,7 +1711,7 @@ struct FriendRequestsData: Decodable {
     let count: Int?
 }
 
-struct FriendRequestItem: Decodable, Identifiable, Hashable {
+struct FriendRequestItem: Codable, Identifiable, Hashable {
     let flag: String
     let userId: Int64
     let nickname: String?

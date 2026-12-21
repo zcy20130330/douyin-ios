@@ -3,11 +3,17 @@ import SwiftUI
 // MARK: - Astrabot 插件管理
 
 struct AstrabotPluginsPage: View {
-    @State private var plugins: [AstrabotPlugin] = []
-    @State private var loading = true
-    @State private var errorText: String?
+    @State private var plugins: [AstrabotPlugin]
+    @State private var loading: Bool
+    @State private var errorText: String? = nil
     @State private var busyIds: Set<String> = []
-    @State private var detailPlugin: AstrabotPlugin?
+    @State private var detailPlugin: AstrabotPlugin? = nil
+
+    init() {
+        let cached = ClientCacheStore.read([AstrabotPlugin].self, "astrabot_plugins.json")
+        _plugins = State(initialValue: cached ?? [])
+        _loading = State(initialValue: cached == nil)
+    }
 
     private var isDemoPreview: Bool {
         UserDefaults.standard.bool(forKey: "QLPreviewDemo")
@@ -33,18 +39,10 @@ struct AstrabotPluginsPage: View {
 
             if loading && plugins.isEmpty {
                 Section {
-                    HStack(spacing: 10) {
-                        ProgressView()
-                        Text("正在读取插件列表…").foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .padding(.vertical, 20)
-                }
-            } else if plugins.isEmpty && errorText == nil {
-                Section {
-                    ContentUnavailableView("暂无插件", systemImage: "puzzlepiece.extension",
-                                           description: Text("在 Astrabot 面板安装插件后会显示在这里"))
+                    LoadingIndicator()
+                        .frame(height: 180)
                         .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
                 }
             } else if !plugins.isEmpty {
                 Section {
@@ -68,8 +66,6 @@ struct AstrabotPluginsPage: View {
                     }
                 } header: {
                     Text("已安装 \(plugins.count) 个插件")
-                } footer: {
-                    Text("开关会实时同步到 Astrabot，拉取失败时自动恢复原状态。点按插件可查看详情。")
                 }
             }
         }
@@ -104,18 +100,21 @@ struct AstrabotPluginsPage: View {
 
     @MainActor
     private func load() async {
-        errorText = nil
         if isDemoPreview {
             if plugins.isEmpty { plugins = AstrabotClient.demoPlugins }
+            errorText = nil
             loading = false
             return
         }
-        loading = true
+        if plugins.isEmpty { loading = true }
         defer { loading = false }
         do {
-            plugins = try await AstrabotClient.shared.fetchPlugins()
+            let fresh = try await AstrabotClient.shared.fetchPlugins()
+            if fresh != plugins { plugins = fresh }
+            ClientCacheStore.write(fresh, "astrabot_plugins.json")
+            errorText = nil
         } catch {
-            errorText = error.localizedDescription
+            if plugins.isEmpty { errorText = error.localizedDescription }
         }
     }
 
@@ -258,7 +257,7 @@ private struct AstrabotPluginDetailSheet: View {
     let plugin: AstrabotPlugin
     let onChanged: () -> Void
     @State private var busy = false
-    @State private var message: String?
+    @State private var message: String? = nil
 
     var body: some View {
         NavigationStack {
@@ -322,13 +321,24 @@ private struct AstrabotPluginDetailSheet: View {
 
 // MARK: - Astrabot 配置项
 
+private struct AstrabotOptionsCachePayload: Codable {
+    let profiles: [AstrabotOption]
+    let personas: [AstrabotOption]
+}
+
 struct AstrabotConfigPage: View {
     @EnvironmentObject var app: AppState
     @State private var testing = false
-    @State private var testMessage: String?
-    @State private var profiles: [AstrabotOption] = []
-    @State private var personas: [AstrabotOption] = []
+    @State private var testMessage: String? = nil
+    @State private var profiles: [AstrabotOption]
+    @State private var personas: [AstrabotOption]
     @State private var loadingOptions = false
+
+    init() {
+        let cached = ClientCacheStore.read(AstrabotOptionsCachePayload.self, "astrabot_options.json")
+        _profiles = State(initialValue: cached?.profiles ?? [])
+        _personas = State(initialValue: cached?.personas ?? [])
+    }
 
     private var isDemoPreview: Bool {
         UserDefaults.standard.bool(forKey: "QLPreviewDemo")
@@ -387,8 +397,6 @@ struct AstrabotConfigPage: View {
                 }
             } header: {
                 Text("连接")
-            } footer: {
-                Text("API Key 在 Astrabot 面板「设置 → OpenAPI」中创建，建议同时授予 config 与 plugin 权限。")
             }
 
             Section {
@@ -412,11 +420,9 @@ struct AstrabotConfigPage: View {
                         Text(opt.name).tag(opt.id)
                     }
                 }
-                if loadingOptions {
-                    HStack(spacing: 8) {
-                        ProgressView()
-                        Text("正在读取 Astrabot 配置…").font(.footnote).foregroundStyle(.secondary)
-                    }
+                if loadingOptions && profiles.isEmpty && personas.isEmpty {
+                    LoadingIndicator()
+                        .frame(height: 100)
                 } else if !isDemoPreview && profiles.isEmpty && personas.isEmpty {
                     Button {
                         Task { await loadOptions() }
@@ -427,8 +433,6 @@ struct AstrabotConfigPage: View {
                 }
             } header: {
                 Text("对话配置")
-            } footer: {
-                Text("配置文件与人格列表从 Astrabot 实时读取；未连接时使用默认配置。")
             }
 
             Section("当前状态") {
@@ -482,10 +486,22 @@ struct AstrabotConfigPage: View {
             return
         }
         guard app.settings.astrabotConfigured else { return }
-        loadingOptions = true
+        let hadCache = !profiles.isEmpty || !personas.isEmpty
+        if !hadCache { loadingOptions = true }
         defer { loadingOptions = false }
-        if let p = try? await AstrabotClient.shared.fetchConfigProfiles() { profiles = p }
-        if let h = try? await AstrabotClient.shared.fetchPersonas() { personas = h }
+        var changed = false
+        if let p = try? await AstrabotClient.shared.fetchConfigProfiles(), p != profiles {
+            profiles = p
+            changed = true
+        }
+        if let h = try? await AstrabotClient.shared.fetchPersonas(), h != personas {
+            personas = h
+            changed = true
+        }
+        if changed || !hadCache {
+            ClientCacheStore.write(AstrabotOptionsCachePayload(profiles: profiles, personas: personas),
+                                   "astrabot_options.json")
+        }
     }
 
     @MainActor

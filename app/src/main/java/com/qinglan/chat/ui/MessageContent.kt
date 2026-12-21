@@ -1,0 +1,550 @@
+package com.qinglan.chat.ui
+
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BrokenImage
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import coil.compose.SubcomposeAsyncImage
+import com.qinglan.chat.data.ChatMessage
+import com.qinglan.chat.data.QQCard
+import com.qinglan.chat.data.QQContactCard
+import com.qinglan.chat.data.QQFace
+import com.qinglan.chat.data.QQFaceCatalog
+import com.qinglan.chat.data.QQMarkdownCard
+import com.qinglan.chat.data.UiState
+
+// MARK: - QQ 小黄脸
+
+@Composable
+fun QQFaceImage(name: String, size: Dp, modifier: Modifier = Modifier) {
+    val face = QQFaceCatalog.faceByName(name) ?: return
+    AsyncImage(
+        model = QQFaceCatalog.imageUrl(face.em),
+        contentDescription = "[$name]",
+        contentScale = ContentScale.Fit,
+        modifier = modifier.size(size)
+    )
+}
+
+private data class FaceToken(val start: Int, val end: Int, val face: QQFace)
+
+private fun findFaceTokens(text: String): List<FaceToken> {
+    val out = ArrayList<FaceToken>()
+    val regex = Regex("\\[([^\\[\\]]{1,12})]")
+    regex.findAll(text).forEach { m ->
+        val face = QQFaceCatalog.faceByName(m.groupValues[1])
+        if (face != null) out.add(FaceToken(m.range.first, m.range.last, face))
+    }
+    return out
+}
+
+@Composable
+fun QQFaceText(
+    text: String,
+    modifier: Modifier = Modifier,
+    fontSize: TextUnit = 16.sp,
+    color: Color = Color.Unspecified,
+    maxLines: Int = Int.MAX_VALUE
+) {
+    val tokens = remember(text) { findFaceTokens(text) }
+    if (tokens.isEmpty()) {
+        Text(
+            text = text,
+            modifier = modifier,
+            fontSize = fontSize,
+            color = color,
+            lineHeight = fontSize * 1.38f,
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis
+        )
+        return
+    }
+    val inline = HashMap<String, InlineTextContent>()
+    val annotated = buildAnnotatedString {
+        var cursor = 0
+        tokens.forEachIndexed { idx, token ->
+            if (token.start > cursor) append(text.substring(cursor, token.start))
+            val id = "qqface_${idx}_${token.face.id}"
+            inline[id] = InlineTextContent(
+                Placeholder(
+                    width = 19.sp,
+                    height = 19.sp,
+                    placeholderVerticalAlign = PlaceholderVerticalAlign.Center
+                )
+            ) {
+                AsyncImage(
+                    model = QQFaceCatalog.imageUrl(token.face.em),
+                    contentDescription = "[${token.face.name}]",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            appendInlineContent(id, "[${token.face.name}]")
+            cursor = token.end + 1
+        }
+        if (cursor < text.length) append(text.substring(cursor))
+    }
+    Text(
+        text = annotated,
+        inlineContent = inline,
+        modifier = modifier,
+        fontSize = fontSize,
+        color = color,
+        lineHeight = fontSize * 1.38f,
+        maxLines = maxLines,
+        overflow = TextOverflow.Ellipsis
+    )
+}
+
+// MARK: - 消息气泡
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun MessageRow(
+    msg: ChatMessage,
+    meId: Long,
+    isGroup: Boolean,
+    state: UiState,
+    onLongPress: () -> Unit,
+    onImageClick: (String) -> Unit,
+    onOpenTarget: (com.qinglan.chat.data.ChatTarget) -> Unit
+) {
+    val mine = msg.isSelf(meId)
+    val context = LocalContext.current
+    val avatarSize = 36.dp
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 3.dp),
+        horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
+        verticalAlignment = Alignment.Top
+    ) {
+        if (!mine) {
+            Avatar(msg.senderAvatar, msg.senderName, avatarSize)
+            Spacer(Modifier.width(8.dp))
+        }
+        Column(
+            horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
+            modifier = Modifier.widthIn(max = 300.dp)
+        ) {
+            if (isGroup && !mine) {
+                Text(
+                    text = msg.senderName,
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 4.dp, bottom = 2.dp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            val sticker = msg.isStickerImage
+            val imageUrl = msg.imageUrl
+            val contact = msg.contactCard
+            val card = msg.card
+            val md = msg.markdownCard
+            val videoUrl = msg.videoUrl
+
+            when {
+                sticker && imageUrl != null -> {
+                    SubcomposeAsyncImage(
+                        model = imageUrl,
+                        contentDescription = "表情",
+                        contentScale = ContentScale.Fit,
+                        loading = {
+                            Box(Modifier.size(90.dp), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                            }
+                        },
+                        error = {
+                            Box(Modifier.size(90.dp), contentAlignment = Alignment.Center) {
+                                Text("[表情]", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        },
+                        modifier = Modifier
+                            .widthIn(max = 150.dp)
+                            .heightIn(max = 150.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .combinedClickable(onClick = { onImageClick(imageUrl) }, onLongClick = onLongPress)
+                    )
+                }
+                contact != null -> {
+                    ContactCardBubble(
+                        contact = contact,
+                        state = state,
+                        onLongPress = onLongPress,
+                        onOpen = {
+                            val target = if (contact.isGroup) {
+                                contact.id.toLongOrNull()?.let {
+                                    com.qinglan.chat.data.ChatTarget(com.qinglan.chat.data.TargetKind.GROUP, it)
+                                }
+                            } else {
+                                contact.id.toLongOrNull()?.let {
+                                    com.qinglan.chat.data.ChatTarget(com.qinglan.chat.data.TargetKind.FRIEND, it)
+                                }
+                            }
+                            if (target != null) {
+                                onOpenTarget(target)
+                            } else {
+                                Toast.makeText(context, "名片：${contact.id}", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    )
+                }
+                card != null -> {
+                    CardBubble(card = card, onLongPress = onLongPress)
+                }
+                md != null -> {
+                    MarkdownBubble(md = md, onLongPress = onLongPress)
+                }
+                imageUrl != null -> {
+                    ImageBubble(url = imageUrl, onClick = { onImageClick(imageUrl) }, onLongPress = onLongPress)
+                }
+                videoUrl != null -> {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier.combinedClickable(
+                            onClick = {
+                                try {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(videoUrl)))
+                                } catch (_: Exception) {}
+                            },
+                            onLongClick = onLongPress
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            androidx.compose.material3.Icon(
+                                Icons.Filled.PlayArrow,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("视频", fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
+                }
+                else -> {
+                    val singleFace = msg.singleFaceName
+                    val shape = RoundedCornerShape(
+                        topStart = 18.dp, topEnd = 18.dp,
+                        bottomStart = if (mine) 18.dp else 5.dp,
+                        bottomEnd = if (mine) 5.dp else 18.dp
+                    )
+                    val bg = if (mine) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface
+                    val fg = if (mine) Color.White else MaterialTheme.colorScheme.onSurface
+                    val replyMsg = msg.replyMessageId?.let { rid ->
+                        state.messages.values.flatten().firstOrNull { it.messageId == rid }
+                    }
+                    Surface(
+                        shape = shape,
+                        color = bg,
+                        border = if (mine) null else BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)),
+                        shadowElevation = if (mine) 0.dp else 0.5.dp
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .combinedClickable(onClick = {}, onLongClick = onLongPress)
+                                .padding(
+                                    horizontal = if (singleFace != null) 7.dp else 11.dp,
+                                    vertical = if (singleFace != null) 6.dp else 7.dp
+                                )
+                        ) {
+                            if (replyMsg != null && singleFace == null) {
+                                ReplyQuote(reply = replyMsg, mine = mine)
+                                Spacer(Modifier.height(4.dp))
+                            }
+                            if (singleFace != null) {
+                                val faceDp = with(LocalDensity.current) { 19.sp.toDp() }
+                                QQFaceImage(name = singleFace, size = faceDp)
+                            } else if (msg.systemEventIcon != null) {
+                                Text(
+                                    text = msg.displayText.ifBlank { "[系统消息]" },
+                                    fontSize = 13.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            } else if (msg.displayText.isNotBlank()) {
+                                QQFaceText(
+                                    text = msg.displayText,
+                                    fontSize = 16.sp,
+                                    color = fg,
+                                    modifier = Modifier.widthIn(max = 270.dp)
+                                )
+                            } else {
+                                Text("[暂不支持的消息]", fontSize = 14.sp, color = fg)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (mine) {
+            Spacer(Modifier.width(8.dp))
+            Avatar(state.me?.avatar, "我", avatarSize)
+        }
+    }
+}
+
+@Composable
+private fun ReplyQuote(reply: ChatMessage, mine: Boolean) {
+    val bg = if (mine) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.06f)
+    val fg = if (mine) Color.White.copy(alpha = 0.92f) else MaterialTheme.colorScheme.onSurfaceVariant
+    val barColor = if (mine) Color.White.copy(alpha = 0.75f) else MaterialTheme.colorScheme.primary
+    Surface(color = bg, shape = RoundedCornerShape(8.dp), modifier = Modifier.widthIn(max = 250.dp)) {
+        Row(modifier = Modifier.padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.width(3.dp).height(28.dp).background(barColor, RoundedCornerShape(2.dp)))
+            Spacer(Modifier.width(6.dp))
+            Column {
+                Text("回复 ${reply.senderName}", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(reply.displayText.ifBlank { "[消息]" }, fontSize = 11.5.sp, color = fg.copy(alpha = 0.85f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ImageBubble(url: String, onClick: () -> Unit, onLongPress: () -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
+    Box(
+        modifier = Modifier
+            .widthIn(max = 235.dp)
+            .heightIn(min = 70.dp, max = 300.dp)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .combinedClickable(onClick = onClick, onLongClick = onLongPress)
+    ) {
+        SubcomposeAsyncImage(
+            model = url,
+            contentDescription = "图片",
+            contentScale = ContentScale.Fit,
+            loading = {
+                Box(Modifier.size(170.dp, 120.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                }
+            },
+            error = {
+                Box(Modifier.size(170.dp, 100.dp), contentAlignment = Alignment.Center) {
+                    androidx.compose.material3.Icon(
+                        Icons.Filled.BrokenImage,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            modifier = Modifier.widthIn(max = 235.dp).heightIn(max = 300.dp)
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun CardBubble(card: QQCard, onLongPress: () -> Unit) {
+    val context = LocalContext.current
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+        modifier = Modifier.width(250.dp).combinedClickable(
+            onClick = {
+                val jump = card.jumpUrl
+                if (!jump.isNullOrBlank()) {
+                    try {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(jump)))
+                    } catch (_: Exception) {}
+                }
+            },
+            onLongClick = onLongPress
+        )
+    ) {
+        Column {
+            val preview = card.previewUrl
+            if (!preview.isNullOrBlank()) {
+                AsyncImage(
+                    model = preview,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxWidth().height(128.dp)
+                )
+            }
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                Text(
+                    card.headline,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 15.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (card.desc.isNotBlank() && card.desc != card.headline) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        card.desc,
+                        fontSize = 12.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Surface(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f), modifier = Modifier.fillMaxWidth().height(0.5.dp)) {}
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(6.dp)) {
+                    Text(
+                        card.tag ?: "卡片",
+                        fontSize = 10.5.sp,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                Text("查看 ›", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ContactCardBubble(contact: QQContactCard, state: UiState, onLongPress: () -> Unit, onOpen: () -> Unit) {
+    val name: String
+    val avatar: String?
+    val subtitle: String
+    if (contact.isGroup) {
+        val g = state.groups.firstOrNull { it.groupId.toString() == contact.id }
+        name = g?.displayName ?: "群 $contact.id"
+        avatar = g?.avatar
+        subtitle = "群名片 · ${contact.id}"
+    } else {
+        val f = state.friends.firstOrNull { it.userId.toString() == contact.id }
+        name = f?.displayName ?: "QQ $contact.id"
+        avatar = f?.avatar
+        subtitle = "个人名片 · ${contact.id}"
+    }
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+        modifier = Modifier.width(242.dp).combinedClickable(onClick = onOpen, onLongClick = onLongPress)
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Avatar(avatar, name, 44.dp)
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(name, fontWeight = FontWeight.SemiBold, fontSize = 15.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.height(2.dp))
+                    Text(subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text("点击查看名片", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.primary)
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun MarkdownBubble(md: QQMarkdownCard, onLongPress: () -> Unit) {
+    val context = LocalContext.current
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+        modifier = Modifier.width(260.dp).combinedClickable(onClick = {}, onLongClick = onLongPress)
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            if (md.content.isNotBlank()) {
+                QQFaceText(text = md.content, fontSize = 14.5.sp, color = MaterialTheme.colorScheme.onSurface)
+            }
+            val img = md.imageUrl
+            if (!img.isNullOrBlank()) {
+                Spacer(Modifier.height(8.dp))
+                AsyncImage(
+                    model = img,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp).clip(RoundedCornerShape(10.dp))
+                )
+            }
+            if (md.rows.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    md.rows.forEach { row ->
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            row.forEach { btn ->
+                                OutlinedButton(
+                                    onClick = {
+                                        val data = btn.data
+                                        if (!data.isNullOrBlank()) {
+                                            Toast.makeText(context, "按钮：${btn.label}", Toast.LENGTH_SHORT).show()
+                                        }
+                                    },
+                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                ) { Text(btn.label, fontSize = 12.5.sp, maxLines = 1) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

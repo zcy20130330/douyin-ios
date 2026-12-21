@@ -1,0 +1,1 @@
+# QinglanChat Android ProGuard rules

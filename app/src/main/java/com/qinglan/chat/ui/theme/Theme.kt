@@ -1,11 +1,15 @@
 package com.qinglan.chat.ui.theme
 
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 
 private val Purple = Color(0xFF6D4AFF)
 private val PurpleDark = Color(0xFFB9A8FF)
@@ -36,10 +40,25 @@ private val DarkColors = darkColorScheme(
     outline = Color(0xFF46434F)
 )
 
+/**
+ * Material 3 主题：Android 12+ 默认跟随系统动态取色（Material You），
+ * 低版本或关闭动态取色时回退到青岚紫色品牌色。
+ */
 @Composable
-fun QinglanTheme(content: @Composable () -> Unit) {
+fun QinglanTheme(
+    dynamicColor: Boolean = true,
+    content: @Composable () -> Unit
+) {
+    val dark = isSystemInDarkTheme()
+    val context = LocalContext.current
+    val colorScheme = when {
+        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
+            if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        dark -> DarkColors
+        else -> LightColors
+    }
     MaterialTheme(
-        colorScheme = if (isSystemInDarkTheme()) DarkColors else LightColors,
+        colorScheme = colorScheme,
         content = content
     )
 }

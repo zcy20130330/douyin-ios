@@ -24,8 +24,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -51,6 +56,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -266,6 +272,8 @@ private fun ColumnScope.GroupInfoMain(
     var notices by remember(groupId) { mutableStateOf<List<GroupNoticeItem>>(emptyList()) }
     var editKind by remember { mutableStateOf<String?>(null) }
     var confirmLeave by remember { mutableStateOf(false) }
+    var showInvite by remember { mutableStateOf(false) }
+    var showRemove by remember { mutableStateOf(false) }
 
     LaunchedEffect(groupId) {
         vm.loadGroupMembers(groupId)
@@ -324,10 +332,6 @@ private fun ColumnScope.GroupInfoMain(
             item {
                 if (state.memberLoading.contains(groupId) && members.isEmpty()) {
                     Row(Modifier.fillMaxWidth().padding(20.dp), horizontalArrangement = Arrangement.Center) { LoadingCenter() }
-                } else if (members.isEmpty()) {
-                    Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.Center) {
-                        Text("点击查看全部成员", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
                 } else {
                     Row(
                         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
@@ -370,6 +374,10 @@ private fun ColumnScope.GroupInfoMain(
                                 Text(m.displayName, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
+                        MemberActionTile(label = "邀请", icon = Icons.Filled.Add) { showInvite = true }
+                        if (canManage) {
+                            MemberActionTile(label = "移除", icon = Icons.Filled.Remove) { showRemove = true }
+                        }
                     }
                 }
             }
@@ -378,9 +386,9 @@ private fun ColumnScope.GroupInfoMain(
                     Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    GroupAppTile("文件", "📁", Modifier.weight(1f)) { onPage(InfoPage.FILES) }
-                    GroupAppTile("相册", "🖼", Modifier.weight(1f)) { onPage(InfoPage.ALBUM) }
-                    GroupAppTile("精华消息", "⭐", Modifier.weight(1f)) { onPage(InfoPage.ESSENCE) }
+                    GroupAppTile("文件", Icons.Filled.Folder, Modifier.weight(1f)) { onPage(InfoPage.FILES) }
+                    GroupAppTile("相册", Icons.Filled.PhotoLibrary, Modifier.weight(1f)) { onPage(InfoPage.ALBUM) }
+                    GroupAppTile("精华消息", Icons.Filled.Star, Modifier.weight(1f)) { onPage(InfoPage.ESSENCE) }
                 }
             }
             item { SectionTitle("群聊设置") }
@@ -480,10 +488,44 @@ private fun ColumnScope.GroupInfoMain(
             dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text("取消") } }
         )
     }
+
+    if (showInvite) {
+        GroupInviteSheet(
+            groupId = groupId,
+            groupName = group?.displayName ?: "群聊",
+            avatar = group?.avatar,
+            onDismiss = { showInvite = false }
+        )
+    }
+    if (showRemove) {
+        GroupMemberRemoveSheet(
+            groupId = groupId,
+            state = state,
+            vm = vm,
+            onDismiss = { showRemove = false }
+        )
+    }
 }
 
 @Composable
-private fun GroupAppTile(label: String, emoji: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun MemberActionTile(label: String, icon: ImageVector, onClick: () -> Unit) {
+    Column(
+        Modifier.width(58.dp).clickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, contentDescription = label, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(Modifier.height(3.dp))
+        Text(label, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+    }
+}
+
+@Composable
+private fun GroupAppTile(label: String, icon: ImageVector, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
@@ -493,7 +535,7 @@ private fun GroupAppTile(label: String, emoji: String, modifier: Modifier = Modi
             Modifier.fillMaxWidth().padding(vertical = 13.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(emoji, fontSize = 21.sp)
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
             Spacer(Modifier.height(4.dp))
             Text(label, fontSize = 13.sp)
         }

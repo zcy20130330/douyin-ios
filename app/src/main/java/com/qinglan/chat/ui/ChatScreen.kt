@@ -1,5 +1,6 @@
 package com.qinglan.chat.ui
 
+import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.widget.Toast
@@ -46,6 +47,7 @@ import androidx.compose.material.icons.filled.EmojiEmotions
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Reply
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Share
@@ -87,6 +89,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -152,11 +155,21 @@ fun ChatScreen(
     // 新消息仅在原本靠近底部时才自动贴底（reverseLayout 下 index 0 即最底部）
     val nearBottom by remember { derivedStateOf { listState.firstVisibleItemIndex <= 2 } }
     var prevCount by remember(key) { mutableIntStateOf(messages.size) }
+    var newAnchorKey by remember(key) { mutableStateOf<String?>(null) }
     LaunchedEffect(messages.size) {
-        if (messages.size > prevCount && (prevCount == 0 || nearBottom)) {
-            listState.scrollToItem(0)
+        if (messages.size > prevCount) {
+            if (prevCount == 0 || nearBottom) {
+                listState.scrollToItem(0)
+                newAnchorKey = null
+            } else if (newAnchorKey == null) {
+                // 原本停在上面看旧消息时来了新消息：记录第一条新消息，在它上方显示「以下为新消息」分隔
+                newAnchorKey = messages.getOrNull(prevCount)?.key
+            }
         }
         prevCount = messages.size
+    }
+    LaunchedEffect(nearBottom) {
+        if (nearBottom) newAnchorKey = null
     }
 
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -303,6 +316,22 @@ fun ChatScreen(
                     )
                 }
             }
+            if (state.bootstrapped && !state.connected && state.offlineError == null) {
+                Surface(color = MaterialTheme.colorScheme.tertiaryContainer) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(13.dp),
+                            strokeWidth = 1.6.dp,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("正在重新连接…", color = MaterialTheme.colorScheme.onTertiaryContainer, fontSize = 12.5.sp)
+                    }
+                }
+            }
 
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 when {
@@ -320,15 +349,27 @@ fun ChatScreen(
                             contentPadding = PaddingValues(vertical = 6.dp)
                         ) {
                             items(messages.asReversed(), key = { it.key }) { msg ->
-                                MessageRow(
-                                    msg = msg,
-                                    meId = meId,
-                                    isGroup = target.kind == TargetKind.GROUP,
-                                    state = state,
-                                    onLongPress = { menuMsg = msg },
-                                    onImageClick = { url -> previewUrl = url },
-                                    onOpenTarget = { t -> vm.openConversation(t) }
-                                )
+                                Column {
+                                    if (msg.key == newAnchorKey) {
+                                        Text(
+                                            "以下为新消息",
+                                            modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
+                                            textAlign = TextAlign.Center,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    MessageRow(
+                                        msg = msg,
+                                        meId = meId,
+                                        isGroup = target.kind == TargetKind.GROUP,
+                                        state = state,
+                                        onLongPress = { menuMsg = msg },
+                                        onImageClick = { url -> previewUrl = url },
+                                        onOpenTarget = { t -> vm.openConversation(t) }
+                                    )
+                                }
                             }
                             if (state.hasMore[key] == true) {
                                 item(key = "load-older") {
@@ -455,6 +496,20 @@ fun ChatScreen(
                     clipboard.setText(AnnotatedString(msg.displayText.ifBlank { "[消息]" }))
                     Toast.makeText(context, "已复制", Toast.LENGTH_SHORT).show()
                     menuMsg = null
+                }
+                val messageLink = remember(msg) {
+                    Regex("https?://[^\\s\\u4e00-\\u9fff]+").find(msg.displayText)?.value
+                        ?.trimEnd('.', ',', '!', '?', ')', ']', ';', ':', '，', '。', '！', '？')
+                }
+                if (!messageLink.isNullOrBlank()) {
+                    ActionRow(Icons.Filled.OpenInBrowser, "在浏览器中打开链接") {
+                        menuMsg = null
+                        try {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(messageLink)))
+                        } catch (_: Exception) {
+                            Toast.makeText(context, "没有可用的浏览器", Toast.LENGTH_SHORT).show()
+                        }
+                    }
                 }
                 val saveUrl = msg.videoUrl ?: msg.imageUrl
                 if (!saveUrl.isNullOrBlank() && !savingMedia) {

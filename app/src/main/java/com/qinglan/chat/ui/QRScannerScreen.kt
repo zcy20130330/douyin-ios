@@ -138,6 +138,19 @@ fun QRScannerScreen(onClose: () -> Unit) {
                     }
                     Spacer(Modifier.height(10.dp))
                 }
+                if (result.startsWith("http://", ignoreCase = true) || result.startsWith("https://", ignoreCase = true)) {
+                    Button(
+                        onClick = {
+                            try {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(result)))
+                            } catch (_: Exception) {
+                                Toast.makeText(context, "没有可用的浏览器", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("在浏览器中打开链接") }
+                    Spacer(Modifier.height(10.dp))
+                }
                 OutlinedButton(
                     onClick = {
                         clipboard.setText(AnnotatedString(result))

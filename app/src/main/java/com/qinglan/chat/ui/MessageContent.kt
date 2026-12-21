@@ -29,14 +29,20 @@ import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BrokenImage
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,10 +51,15 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -90,6 +101,36 @@ private fun findFaceTokens(text: String): List<FaceToken> {
     return out
 }
 
+private val URL_REGEX = Regex("https?://[^\\s\\u4e00-\\u9fff<>\"']+")
+private const val URL_TRAILING = ".,!?)];:'\"，。！？）】；：、"
+
+/** 把纯文本里的 http(s) 链接做成 Material 3 可点击链接（点击由系统浏览器打开）。 */
+private fun AnnotatedString.Builder.appendTextWithLinks(text: String, linkColor: Color) {
+    if (text.isEmpty()) return
+    var cursor = 0
+    URL_REGEX.findAll(text).forEach { m ->
+        if (m.range.first > cursor) append(text.substring(cursor, m.range.first))
+        val raw = m.value
+        val trimmed = raw.trimEnd(*URL_TRAILING.toCharArray())
+        if (trimmed.isNotEmpty()) {
+            withLink(
+                LinkAnnotation.Url(
+                    url = trimmed,
+                    styles = TextLinkStyles(
+                        style = SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)
+                    )
+                )
+            ) { append(trimmed) }
+            val trailing = raw.substring(trimmed.length)
+            if (trailing.isNotEmpty()) append(trailing)
+        } else {
+            append(raw)
+        }
+        cursor = m.range.last + 1
+    }
+    if (cursor < text.length) append(text.substring(cursor))
+}
+
 @Composable
 fun QQFaceText(
     text: String,
@@ -99,23 +140,12 @@ fun QQFaceText(
     maxLines: Int = Int.MAX_VALUE
 ) {
     val tokens = remember(text) { findFaceTokens(text) }
-    if (tokens.isEmpty()) {
-        Text(
-            text = text,
-            modifier = modifier,
-            fontSize = fontSize,
-            color = color,
-            lineHeight = fontSize * 1.38f,
-            maxLines = maxLines,
-            overflow = TextOverflow.Ellipsis
-        )
-        return
-    }
+    val linkColor = MaterialTheme.colorScheme.primary
     val inline = HashMap<String, InlineTextContent>()
     val annotated = buildAnnotatedString {
         var cursor = 0
         tokens.forEachIndexed { idx, token ->
-            if (token.start > cursor) append(text.substring(cursor, token.start))
+            if (token.start > cursor) appendTextWithLinks(text.substring(cursor, token.start), linkColor)
             val id = "qqface_${idx}_${token.face.id}"
             inline[id] = InlineTextContent(
                 Placeholder(
@@ -134,7 +164,7 @@ fun QQFaceText(
             appendInlineContent(id, "[${token.face.name}]")
             cursor = token.end + 1
         }
-        if (cursor < text.length) append(text.substring(cursor))
+        if (cursor < text.length) appendTextWithLinks(text.substring(cursor), linkColor)
     }
     Text(
         text = annotated,
@@ -307,7 +337,7 @@ fun MessageRow(
                             Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("📄", fontSize = 24.sp)
+                            Icon(Icons.Filled.Description, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(24.dp))
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(fileName, fontWeight = FontWeight.Medium, fontSize = 14.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -561,6 +591,8 @@ private fun ContactCardBubble(contact: QQContactCard, state: UiState, onLongPres
 @Composable
 private fun MarkdownBubble(md: QQMarkdownCard, onLongPress: () -> Unit) {
     val context = LocalContext.current
+    var expanded by remember(md) { mutableStateOf(false) }
+    val longContent = md.content.length > 80 || md.content.count { it == '\n' } >= 4
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surface,
@@ -569,7 +601,20 @@ private fun MarkdownBubble(md: QQMarkdownCard, onLongPress: () -> Unit) {
     ) {
         Column(Modifier.padding(12.dp)) {
             if (md.content.isNotBlank()) {
-                QQFaceText(text = md.content, fontSize = 14.5.sp, color = MaterialTheme.colorScheme.onSurface)
+                QQFaceText(
+                    text = md.content,
+                    fontSize = 14.5.sp,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = if (expanded || !longContent) Int.MAX_VALUE else 6
+                )
+                if (longContent) {
+                    TextButton(
+                        onClick = { expanded = !expanded },
+                        modifier = Modifier.padding(top = 2.dp)
+                    ) {
+                        Text(if (expanded) "收起" else "展开全部", fontSize = 13.sp)
+                    }
+                }
             }
             val img = md.imageUrl
             if (!img.isNullOrBlank()) {

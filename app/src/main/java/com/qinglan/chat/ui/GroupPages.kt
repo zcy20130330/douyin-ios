@@ -21,11 +21,17 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -80,15 +86,52 @@ fun ColumnScope.GroupMembersPage(
     val meId = state.me?.userId ?: 0
     val myRole = members.firstOrNull { it.userId == meId }?.role ?: "member"
     val canManage = myRole == "owner" || myRole == "admin"
+    var showInvite by remember { mutableStateOf(false) }
+    var showRemove by remember { mutableStateOf(false) }
     LaunchedEffect(groupId) { vm.loadGroupMembers(groupId, force = true) }
+    if (showInvite) {
+        GroupInviteSheet(
+            groupId = groupId,
+            groupName = state.groups.firstOrNull { it.groupId == groupId }?.displayName ?: "群聊",
+            avatar = state.groups.firstOrNull { it.groupId == groupId }?.avatar,
+            onDismiss = { showInvite = false }
+        )
+    }
+    if (showRemove) {
+        GroupMemberRemoveSheet(
+            groupId = groupId,
+            state = state,
+            vm = vm,
+            onDismiss = { showRemove = false }
+        )
+    }
     if (state.memberLoading.contains(groupId) && members.isEmpty()) {
         Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { LoadingCenter() }
         return
     }
     LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
+        item {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                FilledTonalButton(onClick = { showInvite = true }, modifier = Modifier.weight(1f)) {
+                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("邀请好友")
+                }
+                if (canManage) {
+                    OutlinedButton(onClick = { showRemove = true }, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Filled.Remove, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("移除成员")
+                    }
+                }
+            }
+        }
         if (canManage) {
             item {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 2.dp)) {
                     OutlinedButton(onClick = onManageGroup, modifier = Modifier.fillMaxWidth()) {
                         Text("进入群管理")
                     }
@@ -603,7 +646,7 @@ fun ColumnScope.GroupFilesContent(groupId: Long, vm: ChatViewModel) {
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("📁", fontSize = 20.sp)
+                    Icon(Icons.Filled.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(f.name, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -638,7 +681,7 @@ fun ColumnScope.GroupFilesContent(groupId: Long, vm: ChatViewModel) {
                     }.padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("📄", fontSize = 20.sp)
+                    Icon(Icons.Filled.Description, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(f.name, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)

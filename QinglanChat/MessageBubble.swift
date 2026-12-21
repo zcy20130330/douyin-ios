@@ -832,7 +832,7 @@ final class RetryableImageLoader: ObservableObject {
         retryTask?.cancel()
         retryTask = Task { @MainActor [weak self] in
             // 持续静默重试：间隔逐步拉长但不超过约 12 秒，直到加载成功或 URL 变化
-            let seconds = min(round, 8) * 1.5
+            let seconds = Double(min(round, 8)) * 1.5
             try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
             guard !Task.isCancelled, let self, gen == self.generation, self.currentURL == url else { return }
             do {

@@ -339,4 +339,10 @@ object ApiClient {
         val data = executeJson("GET", "/console/overview", timeoutSeconds = 40)
         ExtraParser.parseConsole(data)
     }
+
+    suspend fun setConsoleProviderKey(target: String, key: String): ProviderKeyResult = withRetry {
+        val body = JSONObject().put("target", target).put("key", key).toString()
+        val data = executeJson("POST", "/console/provider_key", body = body, timeoutSeconds = 110)
+        ExtraParser.parseProviderKeyResult(data)
+    }
 }

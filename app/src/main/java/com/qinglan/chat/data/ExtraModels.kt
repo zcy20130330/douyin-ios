@@ -141,6 +141,43 @@ data class GroupExtraInfo(
     val allShut: Boolean
 )
 
+data class ConsoleProviderLite(
+    val target: String,
+    val providerId: String?,
+    val kind: String?,
+    val label: String?,
+    val type: String?,
+    val apiBase: String?,
+    val model: String?,
+    val field: String?,
+    val keyMasked: String?,
+    val keySet: Boolean?,
+    val enable: Boolean?
+) {
+    val displayLabel: String = label?.trim()?.takeIf { it.isNotEmpty() } ?: providerId ?: target
+    val fieldLabel: String = when (field) {
+        "api_key" -> "API Key"
+        "embedding_api_key" -> "Embedding Key"
+        "rerank_api_key" -> "Rerank Key"
+        "key" -> "Key"
+        else -> field ?: "Key"
+    }
+    val meta: String = listOfNotNull(
+        type?.takeIf { it.isNotBlank() },
+        model?.takeIf { it.isNotBlank() },
+        apiBase?.takeIf { it.isNotBlank() },
+        kind?.takeIf { it.isNotBlank() && it != "provider_inline" && it != "provider_source" }
+    ).joinToString(" · ")
+}
+
+data class ProviderKeyResult(
+    val target: String?,
+    val description: String?,
+    val keyMasked: String?,
+    val restarted: Boolean?,
+    val restartMessage: String?
+)
+
 data class ConsoleOverviewLite(
     val botOnline: Boolean,
     val botUserId: Long,
@@ -167,7 +204,8 @@ data class ConsoleOverviewLite(
     val tokenTodayTotal: Long?,
     val tokenTodayCalls: Long?,
     val tokenTotalTotal: Long?,
-    val tokenTotalCalls: Long?
+    val tokenTotalCalls: Long?,
+    val providers: List<ConsoleProviderLite> = emptyList()
 )
 
 object ExtraParser {
@@ -376,9 +414,44 @@ object ExtraParser {
             tokenTodayTotal = today?.optLongFlex("total"),
             tokenTodayCalls = today?.optLongFlex("calls"),
             tokenTotalTotal = total?.optLongFlex("total"),
-            tokenTotalCalls = total?.optLongFlex("calls")
+            tokenTotalCalls = total?.optLongFlex("calls"),
+            providers = parseProviders(o.optJSONArray("providers"))
         )
     }
+
+    fun parseProviders(arr: JSONArray?): List<ConsoleProviderLite> {
+        val out = ArrayList<ConsoleProviderLite>()
+        if (arr != null) {
+            for (i in 0 until arr.length()) {
+                val p = arr.optJSONObject(i) ?: continue
+                val target = objStr(p, "target") ?: continue
+                out.add(
+                    ConsoleProviderLite(
+                        target = target,
+                        providerId = objStr(p, "id") ?: objStr(p, "provider_id"),
+                        kind = objStr(p, "kind"),
+                        label = objStr(p, "label"),
+                        type = objStr(p, "type"),
+                        apiBase = objStr(p, "apiBase") ?: objStr(p, "api_base"),
+                        model = objStr(p, "model"),
+                        field = objStr(p, "field"),
+                        keyMasked = objStr(p, "keyMasked") ?: objStr(p, "key_masked"),
+                        keySet = p.optBoolFlex("keySet") ?: p.optBoolFlex("key_set"),
+                        enable = p.optBoolFlex("enable") ?: p.optBoolFlex("enabled")
+                    )
+                )
+            }
+        }
+        return out
+    }
+
+    fun parseProviderKeyResult(o: JSONObject): ProviderKeyResult = ProviderKeyResult(
+        target = objStr(o, "target"),
+        description = objStr(o, "description"),
+        keyMasked = objStr(o, "keyMasked") ?: objStr(o, "key_masked"),
+        restarted = o.optBoolFlex("restarted"),
+        restartMessage = objStr(o, "restartMessage") ?: objStr(o, "restart_message")
+    )
 }
 
 private fun JSONObject.optDoubleFlex(key: String): Double? {

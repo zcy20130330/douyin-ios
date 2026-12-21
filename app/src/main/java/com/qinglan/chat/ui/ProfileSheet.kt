@@ -16,14 +16,17 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -39,14 +42,20 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.qinglan.chat.data.AppConfig
+import com.qinglan.chat.data.AstrabotSettings
 import com.qinglan.chat.data.ChatViewModel
 import com.qinglan.chat.data.ConsoleOverviewLite
+import com.qinglan.chat.data.ConsoleProviderLite
 import com.qinglan.chat.data.UiState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -58,6 +67,13 @@ fun ProfileSheet(state: UiState, vm: ChatViewModel, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     var overview by remember { mutableStateOf<ConsoleOverviewLite?>(null) }
     var refreshing by remember { mutableStateOf(false) }
+    var page by remember { mutableStateOf(0) } // 0 主页，1 Astrabot 配置项，2 插件管理
+    var editingProvider by remember { mutableStateOf<ConsoleProviderLite?>(null) }
+    var providerKey by remember { mutableStateOf("") }
+    var savingProvider by remember { mutableStateOf(false) }
+    var providerMessage by remember { mutableStateOf<String?>(null) }
+    var astraBase by remember { mutableStateOf(AstrabotSettings.baseUrl(context)) }
+    var astraKey by remember { mutableStateOf(AstrabotSettings.apiKey(context)) }
 
     LaunchedEffect(Unit) {
         overview = vm.loadConsoleOverview()
@@ -67,6 +83,19 @@ fun ProfileSheet(state: UiState, vm: ChatViewModel, onDismiss: () -> Unit) {
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ) {
+        if (page == 1) {
+            AstrabotConfigContent(
+                context = context,
+                onBack = { page = 0 },
+                onOpenPlugins = { page = 2 }
+            )
+        } else if (page == 2) {
+            AstrabotPluginsContent(
+                context = context,
+                onBack = { page = 1 },
+                onOpenConfig = { page = 1 }
+            )
+        } else {
         LazyColumn(
             modifier = Modifier.fillMaxWidth().heightIn(max = 740.dp).padding(bottom = 26.dp),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp)
@@ -203,6 +232,92 @@ fun ProfileSheet(state: UiState, vm: ChatViewModel, onDismiss: () -> Unit) {
                         }
                     }
                 }
+                if (c.providers.isNotEmpty()) {
+                    item { SectionTitle("API Key 配置") }
+                    item {
+                        Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f), modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp)) {
+                                c.providers.forEach { p ->
+                                    Row(
+                                        Modifier.fillMaxWidth().clickable {
+                                            editingProvider = p
+                                            providerKey = ""
+                                            providerMessage = null
+                                        }.padding(vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(Modifier.weight(1f)) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Text(p.displayLabel, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                                                if (p.enable == false) {
+                                                    Spacer(Modifier.width(6.dp))
+                                                    Text("已禁用", fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                }
+                                            }
+                                            if (p.meta.isNotBlank()) {
+                                                Text(p.meta, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            }
+                                            Text("当前 ${p.fieldLabel}：${p.keyMasked ?: "（未设置）"}", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                        Spacer(Modifier.width(8.dp))
+                                        Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.background) {
+                                            Text("修改", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            item { SectionTitle("Astrabot 面板") }
+            item {
+                Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
+                        OutlinedTextField(
+                            value = astraKey,
+                            onValueChange = {
+                                astraKey = it
+                                AstrabotSettings.setApiKey(context, it)
+                            },
+                            label = { Text("API Key") },
+                            placeholder = { Text("abk_...", fontSize = 13.sp) },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = astraBase,
+                            onValueChange = {
+                                astraBase = it
+                                AstrabotSettings.setBaseUrl(context, it)
+                            },
+                            label = { Text("服务地址") },
+                            placeholder = { Text("http://127.0.0.1:6185", fontSize = 13.sp) },
+                            singleLine = true,
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Uri),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            Modifier.fillMaxWidth().clickable { page = 1 }.padding(vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("配置项", fontSize = 15.sp, modifier = Modifier.weight(1f))
+                            Text("›", fontSize = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        ChatRowDivider(startPadding = 0.dp)
+                        Row(
+                            Modifier.fillMaxWidth().clickable { page = 2 }.padding(vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("插件管理", fontSize = 15.sp, modifier = Modifier.weight(1f))
+                            Text("›", fontSize = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
             }
 
             item { SectionTitle("连接与设置") }
@@ -218,6 +333,66 @@ fun ProfileSheet(state: UiState, vm: ChatViewModel, onDismiss: () -> Unit) {
             }
             item { Spacer(Modifier.height(8.dp)) }
         }
+        }
+    }
+
+    val ep = editingProvider
+    if (ep != null) {
+        AlertDialog(
+            onDismissRequest = { if (!savingProvider) editingProvider = null },
+            title = { Text("修改 ${ep.displayLabel}") },
+            text = {
+                Column {
+                    Text("配置项：${ep.displayLabel}", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (!ep.type.isNullOrBlank()) Text("类型：${ep.type}", fontSize = 13.sp)
+                    if (!ep.model.isNullOrBlank()) Text("模型：${ep.model}", fontSize = 13.sp)
+                    if (!ep.apiBase.isNullOrBlank()) Text("API 地址：${ep.apiBase}", fontSize = 12.5.sp)
+                    Text("字段：${ep.field ?: "key"}", fontSize = 13.sp)
+                    Text("当前 Key：${ep.keyMasked ?: "（未设置）"}", fontSize = 13.sp)
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = providerKey,
+                        onValueChange = { providerKey = it },
+                        label = { Text("新的 ${ep.fieldLabel}") },
+                        placeholder = { Text(ep.keyMasked ?: "输入新的 Key", fontSize = 12.sp) },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    providerMessage?.let {
+                        Spacer(Modifier.height(8.dp))
+                        Text(it, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !savingProvider && providerKey.isNotBlank(),
+                    onClick = {
+                        val k = providerKey.trim()
+                        savingProvider = true
+                        providerMessage = null
+                        scope.launch {
+                            val res = vm.updateProviderKey(ep.target, k)
+                            savingProvider = false
+                            if (res != null) {
+                                val msg = buildString {
+                                    append("已更新 ${res.keyMasked ?: ep.displayLabel}")
+                                    if (res.restarted == true) append("，并重启 AstrBot")
+                                    if (!res.restartMessage.isNullOrBlank()) append("：${res.restartMessage}")
+                                }
+                                providerMessage = msg
+                                providerKey = ""
+                                overview = vm.loadConsoleOverview()
+                            } else {
+                                providerMessage = "更新失败，请检查 Key 或稍后重试"
+                            }
+                        }
+                    }
+                ) { Text(if (savingProvider) "保存中…" else "保存") }
+            },
+            dismissButton = { TextButton(enabled = !savingProvider, onClick = { editingProvider = null }) { Text(if (providerMessage != null) "完成" else "取消") } }
+        )
     }
 }
 

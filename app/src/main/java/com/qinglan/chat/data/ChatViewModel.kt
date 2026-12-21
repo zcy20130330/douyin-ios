@@ -810,6 +810,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         withContext(Dispatchers.IO) { ApiClient.consoleOverview() }
     } catch (_: Exception) { null }
 
+    suspend fun updateProviderKey(target: String, key: String): ProviderKeyResult? = try {
+        withContext(Dispatchers.IO) { ApiClient.setConsoleProviderKey(target, key) }
+    } catch (_: Exception) { null }
+
     private fun removeMessage(key: String, msg: ChatMessage) {
         _state.update { s ->
             val list = (s.messages[key] ?: emptyList()).filterNot {

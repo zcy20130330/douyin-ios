@@ -1,6 +1,7 @@
 package com.qinglan.chat.ui
 
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -12,14 +13,28 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -68,6 +83,7 @@ fun ProfileSheet(state: UiState, vm: ChatViewModel, onDismiss: () -> Unit) {
     var overview by remember { mutableStateOf<ConsoleOverviewLite?>(null) }
     var refreshing by remember { mutableStateOf(false) }
     var page by remember { mutableStateOf(0) } // 0 主页，1 Astrabot 配置项，2 插件管理
+    var subReturnPage by remember { mutableStateOf(0) }
     var editingProvider by remember { mutableStateOf<ConsoleProviderLite?>(null) }
     var providerKey by remember { mutableStateOf("") }
     var savingProvider by remember { mutableStateOf(false) }
@@ -79,6 +95,10 @@ fun ProfileSheet(state: UiState, vm: ChatViewModel, onDismiss: () -> Unit) {
         overview = vm.loadConsoleOverview()
     }
 
+    BackHandler(enabled = page != 0) {
+        page = if (page == 2) subReturnPage else 0
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -87,13 +107,13 @@ fun ProfileSheet(state: UiState, vm: ChatViewModel, onDismiss: () -> Unit) {
             AstrabotConfigContent(
                 context = context,
                 onBack = { page = 0 },
-                onOpenPlugins = { page = 2 }
+                onOpenPlugins = { subReturnPage = 1; page = 2 }
             )
         } else if (page == 2) {
             AstrabotPluginsContent(
                 context = context,
-                onBack = { page = 1 },
-                onOpenConfig = { page = 1 }
+                onBack = { page = subReturnPage },
+                onOpenConfig = { subReturnPage = 0; page = 1 }
             )
         } else {
         LazyColumn(
@@ -235,35 +255,72 @@ fun ProfileSheet(state: UiState, vm: ChatViewModel, onDismiss: () -> Unit) {
                 if (c.providers.isNotEmpty()) {
                     item { SectionTitle("API Key 配置") }
                     item {
-                        Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f), modifier = Modifier.fillMaxWidth()) {
-                            Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp)) {
-                                c.providers.forEach { p ->
-                                    Row(
-                                        Modifier.fillMaxWidth().clickable {
-                                            editingProvider = p
-                                            providerKey = ""
-                                            providerMessage = null
-                                        }.padding(vertical = 9.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column(Modifier.weight(1f)) {
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Text(p.displayLabel, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                                                if (p.enable == false) {
-                                                    Spacer(Modifier.width(6.dp))
-                                                    Text("已禁用", fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Card(
+                            shape = MaterialTheme.shapes.large,
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            c.providers.forEachIndexed { index, p ->
+                                ListItem(
+                                    leadingContent = { Icon(Icons.Filled.VpnKey, contentDescription = null) },
+                                    headlineContent = {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                p.displayLabel,
+                                                style = MaterialTheme.typography.titleMedium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false)
+                                            )
+                                            if (p.enable == false) {
+                                                Spacer(Modifier.width(8.dp))
+                                                Surface(
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    color = MaterialTheme.colorScheme.surfaceVariant
+                                                ) {
+                                                    Text(
+                                                        "已禁用",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                    )
                                                 }
                                             }
+                                        }
+                                    },
+                                    supportingContent = {
+                                        Column {
                                             if (p.meta.isNotBlank()) {
-                                                Text(p.meta, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text(
+                                                    p.meta,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
                                             }
-                                            Text("当前 ${p.fieldLabel}：${p.keyMasked ?: "（未设置）"}", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(
+                                                "当前 ${p.fieldLabel}：${p.keyMasked ?: "（未设置）"}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
                                         }
-                                        Spacer(Modifier.width(8.dp))
-                                        Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.background) {
-                                            Text("修改", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
-                                        }
-                                    }
+                                    },
+                                    trailingContent = {
+                                        FilledTonalButton(
+                                            onClick = {
+                                                editingProvider = p
+                                                providerKey = ""
+                                                providerMessage = null
+                                            }
+                                        ) { Text("修改") }
+                                    },
+                                    colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent)
+                                )
+                                if (index < c.providers.lastIndex) {
+                                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                                 }
                             }
                         }
@@ -273,8 +330,12 @@ fun ProfileSheet(state: UiState, vm: ChatViewModel, onDismiss: () -> Unit) {
 
             item { SectionTitle("Astrabot 面板") }
             item {
-                Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f), modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
+                Card(
+                    shape = MaterialTheme.shapes.large,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
                         OutlinedTextField(
                             value = astraKey,
                             onValueChange = {
@@ -282,12 +343,12 @@ fun ProfileSheet(state: UiState, vm: ChatViewModel, onDismiss: () -> Unit) {
                                 AstrabotSettings.setApiKey(context, it)
                             },
                             label = { Text("API Key") },
-                            placeholder = { Text("abk_...", fontSize = 13.sp) },
+                            placeholder = { Text("abk_...") },
                             singleLine = true,
                             visualTransformation = PasswordVisualTransformation(),
                             modifier = Modifier.fillMaxWidth()
                         )
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(12.dp))
                         OutlinedTextField(
                             value = astraBase,
                             onValueChange = {
@@ -295,28 +356,27 @@ fun ProfileSheet(state: UiState, vm: ChatViewModel, onDismiss: () -> Unit) {
                                 AstrabotSettings.setBaseUrl(context, it)
                             },
                             label = { Text("服务地址") },
-                            placeholder = { Text("http://127.0.0.1:6185", fontSize = 13.sp) },
+                            placeholder = { Text("http://127.0.0.1:6185") },
                             singleLine = true,
                             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Uri),
                             modifier = Modifier.fillMaxWidth()
                         )
-                        Spacer(Modifier.height(6.dp))
-                        Row(
-                            Modifier.fillMaxWidth().clickable { page = 1 }.padding(vertical = 11.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("配置项", fontSize = 15.sp, modifier = Modifier.weight(1f))
-                            Text("›", fontSize = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        ChatRowDivider(startPadding = 0.dp)
-                        Row(
-                            Modifier.fillMaxWidth().clickable { page = 2 }.padding(vertical = 11.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("插件管理", fontSize = 15.sp, modifier = Modifier.weight(1f))
-                            Text("›", fontSize = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
                     }
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                    ListItem(
+                        headlineContent = { Text("配置项", style = MaterialTheme.typography.bodyLarge) },
+                        leadingContent = { Icon(Icons.Filled.Tune, contentDescription = null) },
+                        trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
+                        colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+                        modifier = Modifier.clickable { page = 1 }
+                    )
+                    ListItem(
+                        headlineContent = { Text("插件管理", style = MaterialTheme.typography.bodyLarge) },
+                        leadingContent = { Icon(Icons.Filled.Extension, contentDescription = null) },
+                        trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
+                        colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+                        modifier = Modifier.clickable { subReturnPage = 0; page = 2 }
+                    )
                 }
             }
 
@@ -340,28 +400,47 @@ fun ProfileSheet(state: UiState, vm: ChatViewModel, onDismiss: () -> Unit) {
     if (ep != null) {
         AlertDialog(
             onDismissRequest = { if (!savingProvider) editingProvider = null },
-            title = { Text("修改 ${ep.displayLabel}") },
+            title = { Text("修改 ${ep.displayLabel}", style = MaterialTheme.typography.headlineSmall) },
             text = {
-                Column {
-                    Text("配置项：${ep.displayLabel}", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (!ep.type.isNullOrBlank()) Text("类型：${ep.type}", fontSize = 13.sp)
-                    if (!ep.model.isNullOrBlank()) Text("模型：${ep.model}", fontSize = 13.sp)
-                    if (!ep.apiBase.isNullOrBlank()) Text("API 地址：${ep.apiBase}", fontSize = 12.5.sp)
-                    Text("字段：${ep.field ?: "key"}", fontSize = 13.sp)
-                    Text("当前 Key：${ep.keyMasked ?: "（未设置）"}", fontSize = 13.sp)
-                    Spacer(Modifier.height(10.dp))
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.verticalScroll(rememberScrollState())
+                ) {
+                    DialogField("配置项", ep.displayLabel)
+                    if (!ep.type.isNullOrBlank()) DialogField("类型", ep.type)
+                    if (!ep.model.isNullOrBlank()) DialogField("模型", ep.model)
+                    if (!ep.apiBase.isNullOrBlank()) DialogField("API 地址", ep.apiBase)
+                    DialogField("字段", ep.field ?: "key")
+                    DialogField("当前 Key", ep.keyMasked ?: "（未设置）")
+                    Spacer(Modifier.height(6.dp))
                     OutlinedTextField(
                         value = providerKey,
                         onValueChange = { providerKey = it },
                         label = { Text("新的 ${ep.fieldLabel}") },
-                        placeholder = { Text(ep.keyMasked ?: "输入新的 Key", fontSize = 12.sp) },
+                        placeholder = { Text(ep.keyMasked ?: "输入新的 Key") },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth()
                     )
                     providerMessage?.let {
-                        Spacer(Modifier.height(8.dp))
-                        Text(it, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(4.dp))
+                        val ok = it.startsWith("已更新")
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (ok) Icons.Filled.CheckCircle else Icons.Filled.ErrorOutline,
+                                contentDescription = null,
+                                tint = if (ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                                modifier = Modifier.width(18.dp).height(18.dp)
+                            )
+                            Text(
+                                it,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                            )
+                        }
                     }
                 }
             },
@@ -393,6 +472,14 @@ fun ProfileSheet(state: UiState, vm: ChatViewModel, onDismiss: () -> Unit) {
             },
             dismissButton = { TextButton(enabled = !savingProvider, onClick = { editingProvider = null }) { Text(if (providerMessage != null) "完成" else "取消") } }
         )
+    }
+}
+
+@Composable
+private fun DialogField(label: String, value: String) {
+    Column {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.bodyMedium)
     }
 }
 

@@ -1,33 +1,46 @@
 package com.qinglan.chat.ui
 
 import android.content.Context
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -44,13 +57,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.qinglan.chat.data.AstrabotClient
 import com.qinglan.chat.data.AstrabotException
 import com.qinglan.chat.data.AstrabotOption
@@ -62,25 +74,67 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-private fun SubHeader(title: String, onBack: () -> Unit, action: (@Composable () -> Unit)? = null) {
+private fun SheetPageHeader(
+    title: String,
+    onBack: () -> Unit,
+    actions: @Composable RowScope.() -> Unit = {}
+) {
     Row(
-        Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp),
+        modifier = Modifier.fillMaxWidth().height(56.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        IconButton(onClick = onBack, modifier = Modifier.size(40.dp)) {
-            Icon(Icons.Filled.ArrowBack, contentDescription = "返回")
+        IconButton(onClick = onBack) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
         }
-        Spacer(Modifier.width(4.dp))
-        Text(title, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-        action?.invoke()
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleLarge,
+            modifier = Modifier.weight(1f)
+        )
+        actions()
     }
 }
 
-private fun errText(e: Exception): String? = when (e) {
-    is AstrabotException -> e.message
+@Composable
+private fun SectionCard(content: @Composable ColumnScope.() -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            content = content
+        )
+    }
+}
+
+@Composable
+private fun StatusRow(ok: Boolean, message: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Icon(
+            imageVector = if (ok) Icons.Filled.CheckCircle else Icons.Filled.ErrorOutline,
+            contentDescription = null,
+            tint = if (ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+            modifier = Modifier.size(18.dp)
+        )
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+        )
+    }
+}
+
+private fun errText(e: Exception): String = when (e) {
+    is AstrabotException -> e.message ?: "操作失败"
     else -> e.message ?: "操作失败"
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AstrabotConfigContent(
     context: Context,
@@ -99,8 +153,8 @@ fun AstrabotConfigContent(
     var loadingOptions by remember { mutableStateOf(false) }
     var resultText by remember { mutableStateOf<String?>(null) }
     var resultOk by remember { mutableStateOf(true) }
-    var profileMenu by remember { mutableStateOf(false) }
-    var personaMenu by remember { mutableStateOf(false) }
+    var profileExpanded by remember { mutableStateOf(false) }
+    var personaExpanded by remember { mutableStateOf(false) }
 
     fun loadOptions(showResult: Boolean) {
         if (!AstrabotSettings.isConfigured(context)) {
@@ -127,7 +181,7 @@ fun AstrabotConfigContent(
             } catch (e: Exception) {
                 if (showResult) {
                     resultOk = false
-                    resultText = errText(e) ?: "读取失败"
+                    resultText = errText(e)
                 }
             } finally {
                 loadingOptions = false
@@ -136,44 +190,53 @@ fun AstrabotConfigContent(
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxWidth().heightIn(max = 740.dp).padding(bottom = 26.dp),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp)
+        modifier = Modifier.fillMaxWidth().heightIn(max = 740.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)
     ) {
-        item { SubHeader("Astrabot 配置项", onBack) }
-
-        item { SectionTitle("连接") }
         item {
-            Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f), modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)) {
+            SheetPageHeader("Astrabot 配置项", onBack)
+        }
+
+        item {
+            Text(
+                "连接",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp)
+            )
+        }
+        item {
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                SectionCard {
                     OutlinedTextField(
                         value = base,
                         onValueChange = { base = it; AstrabotSettings.setBaseUrl(context, it) },
                         label = { Text("服务地址") },
-                        placeholder = { Text("http://127.0.0.1:6185", fontSize = 13.sp) },
+                        placeholder = { Text("http://127.0.0.1:6185") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(12.dp))
                     OutlinedTextField(
                         value = key,
                         onValueChange = { key = it; AstrabotSettings.setApiKey(context, it) },
                         label = { Text("API Key") },
-                        placeholder = { Text("abk_...", fontSize = 13.sp) },
+                        placeholder = { Text("abk_...") },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(12.dp))
                     OutlinedTextField(
                         value = username,
                         onValueChange = { username = it; AstrabotSettings.setUsername(context, it) },
                         label = { Text("默认用户名") },
-                        placeholder = { Text("qinglan", fontSize = 13.sp) },
+                        placeholder = { Text("qinglan") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(16.dp))
                     Button(
                         enabled = !testing,
                         onClick = {
@@ -188,132 +251,222 @@ fun AstrabotConfigContent(
                                     loadOptions(false)
                                 } catch (e: Exception) {
                                     resultOk = false
-                                    resultText = errText(e) ?: "连接失败"
+                                    resultText = errText(e)
                                     testing = false
                                 }
                             }
                         },
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text(if (testing) "测试中…" else "测试连接") }
+                    ) {
+                        if (testing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                            Spacer(Modifier.size(8.dp))
+                        }
+                        Text(if (testing) "测试中…" else "测试连接")
+                    }
                     resultText?.let {
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            it,
-                            fontSize = 13.sp,
-                            color = if (resultOk) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
-                        )
+                        Spacer(Modifier.height(12.dp))
+                        StatusRow(ok = resultOk, message = it)
                     }
                 }
             }
         }
 
-        item { SectionTitle("对话配置") }
         item {
-            Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f), modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
-                    // 配置文件
-                    Box(Modifier.fillMaxWidth()) {
-                        Row(
-                            Modifier.fillMaxWidth().clickable { profileMenu = true }.padding(vertical = 11.dp),
-                            verticalAlignment = Alignment.CenterVertically
+            Text(
+                "对话配置",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp)
+            )
+        }
+        item {
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                SectionCard {
+                    // 配置文件下拉
+                    ExposedDropdownMenuBox(
+                        expanded = profileExpanded,
+                        onExpandedChange = { profileExpanded = it }
+                    ) {
+                        OutlinedTextField(
+                            value = profiles.firstOrNull { it.id == configId }?.name
+                                ?: if (configId.isBlank()) "默认配置" else configId,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("配置文件") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = profileExpanded) },
+                            modifier = Modifier.fillMaxWidth()
+                                .menuAnchor()
+                        )
+                        ExposedDropdownMenu(
+                            expanded = profileExpanded,
+                            onDismissRequest = { profileExpanded = false }
                         ) {
-                            Text("配置文件", fontSize = 14.5.sp)
-                            Spacer(Modifier.weight(1f))
-                            val cur = profiles.firstOrNull { it.id == configId }
-                            Text(
-                                cur?.name ?: if (configId.isBlank()) "默认配置" else configId,
-                                fontSize = 13.5.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(start = 12.dp)
+                            DropdownMenuItem(
+                                text = { Text("默认配置") },
+                                onClick = {
+                                    configId = ""
+                                    AstrabotSettings.setConfigId(context, "")
+                                    profileExpanded = false
+                                }
                             )
-                            Text("  ›", fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        DropdownMenu(expanded = profileMenu, onDismissRequest = { profileMenu = false }) {
-                            DropdownMenuItem(text = { Text("默认配置") }, onClick = {
-                                configId = ""; AstrabotSettings.setConfigId(context, ""); profileMenu = false
-                            })
                             profiles.forEach { o ->
-                                DropdownMenuItem(
-                                    text = { Column { Text(o.name); if (o.detail.isNotBlank()) Text(o.detail, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) } },
-                                    onClick = { configId = o.id; AstrabotSettings.setConfigId(context, o.id); profileMenu = false }
-                                )
+                                OptionMenuItem(o) {
+                                    configId = o.id
+                                    AstrabotSettings.setConfigId(context, o.id)
+                                    profileExpanded = false
+                                }
                             }
                         }
                     }
-                    ChatRowDivider(startPadding = 0.dp)
-                    Box(Modifier.fillMaxWidth()) {
-                        Row(
-                            Modifier.fillMaxWidth().clickable { personaMenu = true }.padding(vertical = 11.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                    Spacer(Modifier.height(12.dp))
+                    // 人格下拉
+                    ExposedDropdownMenuBox(
+                        expanded = personaExpanded,
+                        onExpandedChange = { personaExpanded = it }
+                    ) {
+                        OutlinedTextField(
+                            value = personas.firstOrNull { it.id == personaId }?.name
+                                ?: if (personaId.isBlank()) "默认人格" else personaId,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("人格") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = personaExpanded) },
+                            modifier = Modifier.fillMaxWidth()
+                                .menuAnchor()
+                        )
+                        ExposedDropdownMenu(
+                            expanded = personaExpanded,
+                            onDismissRequest = { personaExpanded = false }
                         ) {
-                            Text("人格", fontSize = 14.5.sp)
-                            Spacer(Modifier.weight(1f))
-                            val cur = personas.firstOrNull { it.id == personaId }
-                            Text(
-                                cur?.name ?: if (personaId.isBlank()) "默认人格" else personaId,
-                                fontSize = 13.5.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(start = 12.dp)
+                            DropdownMenuItem(
+                                text = { Text("默认人格") },
+                                onClick = {
+                                    personaId = ""
+                                    AstrabotSettings.setPersonaId(context, "")
+                                    personaExpanded = false
+                                }
                             )
-                            Text("  ›", fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        DropdownMenu(expanded = personaMenu, onDismissRequest = { personaMenu = false }) {
-                            DropdownMenuItem(text = { Text("默认人格") }, onClick = {
-                                personaId = ""; AstrabotSettings.setPersonaId(context, ""); personaMenu = false
-                            })
                             personas.forEach { o ->
-                                DropdownMenuItem(
-                                    text = { Column { Text(o.name); if (o.detail.isNotBlank()) Text(o.detail, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) } },
-                                    onClick = { personaId = o.id; AstrabotSettings.setPersonaId(context, o.id); personaMenu = false }
-                                )
+                                OptionMenuItem(o) {
+                                    personaId = o.id
+                                    AstrabotSettings.setPersonaId(context, o.id)
+                                    personaExpanded = false
+                                }
                             }
                         }
                     }
                     if (loadingOptions) {
-                        Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp)
-                            Spacer(Modifier.width(8.dp))
-                            Text("正在读取配置文件与人格…", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(12.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Text(
+                                "正在读取配置文件与人格…",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     } else if (!AstrabotSettings.isConfigured(context)) {
-                        Text("请先在上方填写服务地址与 API Key", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 6.dp))
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "请先在上方填写服务地址与 API Key",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(16.dp))
                     OutlinedButton(
                         enabled = !loadingOptions,
                         onClick = { loadOptions(true) },
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("从 Astrabot 读取配置文件与人格") }
-                    Spacer(Modifier.height(4.dp))
-                }
-            }
-        }
-
-        item { SectionTitle("当前状态") }
-        item {
-            Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f), modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
-                    SettingsValueRow("连接参数", if (AstrabotSettings.isConfigured(context)) "已配置" else "未配置")
-                    SettingsValueRow("默认用户名", AstrabotSettings.username(context))
-                    SettingsValueRow("配置文件", profiles.firstOrNull { it.id == configId }?.name ?: "默认配置")
-                    SettingsValueRow("人格", personas.firstOrNull { it.id == personaId }?.name ?: "默认人格")
-                    ChatRowDivider(startPadding = 0.dp)
-                    Row(
-                        Modifier.fillMaxWidth().clickable(onClick = onOpenPlugins).padding(vertical = 11.dp),
-                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("插件管理", fontSize = 15.sp, modifier = Modifier.weight(1f))
-                        Text("›", fontSize = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.size(8.dp))
+                        Text("从 Astrabot 读取配置文件与人格")
                     }
                 }
             }
         }
-        item { Spacer(Modifier.height(8.dp)) }
+
+        item {
+            Text(
+                "当前状态",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp)
+            )
+        }
+        item {
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.large,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+                ) {
+                    StateRow("连接参数", if (AstrabotSettings.isConfigured(context)) "已配置" else "未配置")
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                    StateRow("默认用户名", AstrabotSettings.username(context))
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                    StateRow("配置文件", profiles.firstOrNull { it.id == configId }?.name ?: "默认配置")
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                    StateRow("人格", personas.firstOrNull { it.id == personaId }?.name ?: "默认人格")
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                    ListItem(
+                        headlineContent = { Text("插件管理", style = MaterialTheme.typography.bodyLarge) },
+                        leadingContent = { Icon(Icons.Filled.Extension, contentDescription = null) },
+                        trailingContent = { Icon(Icons.Filled.Tune, contentDescription = null) },
+                        colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+                        modifier = Modifier.clickable(onClick = onOpenPlugins)
+                    )
+                }
+            }
+        }
     }
+}
+
+@Composable
+private fun OptionMenuItem(option: AstrabotOption, onClick: () -> Unit) {
+    DropdownMenuItem(
+        text = {
+            Column {
+                Text(option.name, style = MaterialTheme.typography.bodyLarge)
+                if (option.detail.isNotBlank()) {
+                    Text(
+                        option.detail,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        },
+        onClick = onClick
+    )
+}
+
+@Composable
+private fun StateRow(label: String, value: String) {
+    ListItem(
+        headlineContent = { Text(label, style = MaterialTheme.typography.bodyLarge) },
+        trailingContent = {
+            Text(
+                value,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
+        colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent)
+    )
 }
 
 @Composable
@@ -329,7 +482,6 @@ fun AstrabotPluginsContent(
     var offline by remember { mutableStateOf(false) }
     var busyIds by remember { mutableStateOf(setOf<String>()) }
     var detail by remember { mutableStateOf<AstrabotPlugin?>(null) }
-    var retryTick by remember { mutableStateOf(0) }
 
     fun load() {
         if (!AstrabotSettings.isConfigured(context)) {
@@ -368,7 +520,6 @@ fun AstrabotPluginsContent(
             var delayMs = 2000L
             while (offline && plugins.isEmpty()) {
                 delay(delayMs)
-                retryTick += 1
                 load()
                 delayMs = (delayMs + 2000L).coerceAtMost(10000L)
             }
@@ -376,138 +527,195 @@ fun AstrabotPluginsContent(
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxWidth().heightIn(max = 740.dp).padding(bottom = 26.dp),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp)
+        modifier = Modifier.fillMaxWidth().heightIn(max = 740.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)
     ) {
         item {
-            SubHeader("插件管理", onBack) {
+            SheetPageHeader("插件管理", onBack) {
                 IconButton(onClick = { load() }, enabled = !loading) {
-                    if (loading) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                    else Icon(Icons.Filled.Refresh, contentDescription = "刷新")
+                    if (loading) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(Icons.Filled.Refresh, contentDescription = "刷新")
+                    }
                 }
             }
         }
         item {
             Text(
                 "已安装 ${plugins.size} 个插件",
-                fontSize = 12.5.sp,
+                style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(bottom = 8.dp)
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp)
             )
         }
         if (errorMsg != null && plugins.isEmpty()) {
             item {
                 Column(
-                    Modifier.fillMaxWidth().padding(vertical = 26.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 40.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text(errorMsg ?: "连接失败", fontSize = 13.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedButton(onClick = { retryTick += 1; load() }) { Text("重试") }
+                    Icon(
+                        Icons.Filled.CloudOff,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(40.dp)
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        errorMsg ?: "连接失败",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    FilledTonalButton(onClick = { load() }) {
+                        Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.size(8.dp))
+                        Text("重试")
+                    }
                 }
             }
         }
         items(plugins, key = { it.id }) { p ->
             val busy = p.id in busyIds
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
-                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+            ElevatedCard(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
             ) {
-                Row(
-                    Modifier.fillMaxWidth().clickable { detail = p }.padding(horizontal = 12.dp, vertical = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
+                ListItem(
+                    headlineContent = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(p.name, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                            Text(
+                                p.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
                             if (p.version.isNotBlank()) {
-                                Spacer(Modifier.width(6.dp))
-                                Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)) {
-                                    Text(p.version, fontSize = 10.5.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp))
+                                Spacer(Modifier.size(8.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = MaterialTheme.colorScheme.secondaryContainer
+                                ) {
+                                    Text(
+                                        p.version,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
                                 }
                             }
                         }
-                        if (p.desc.isNotBlank()) {
-                            Spacer(Modifier.height(3.dp))
-                            Text(p.desc, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        }
-                        Spacer(Modifier.height(4.dp))
-                        if (p.failed) {
-                            Text(p.error ?: "加载失败", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        } else {
-                            Text(
-                                if (p.author.isNotBlank()) p.author else "—",
-                                fontSize = 11.5.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Row(Modifier.padding(top = 4.dp)) {
-                            Text(
-                                "重载",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.clickable(enabled = !busy) {
-                                    busyIds = busyIds + p.id
-                                    scope.launch {
-                                        try {
-                                            withContext(Dispatchers.IO) { AstrabotClient.reloadPlugin(context, p.id) }
-                                        } catch (_: Exception) {}
-                                        busyIds = busyIds - p.id
-                                        load()
-                                    }
-                                }.padding(vertical = 2.dp, horizontal = 2.dp)
-                            )
-                        }
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    if (busy) {
-                        CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
-                    } else {
-                        Switch(
-                            checked = p.enabled,
-                            enabled = !p.failed,
-                            onCheckedChange = { want ->
-                                busyIds = busyIds + p.id
-                                scope.launch {
-                                    try {
-                                        withContext(Dispatchers.IO) { AstrabotClient.setPluginEnabled(context, p.id, want) }
-                                        plugins = plugins.map { if (it.id == p.id) it.copy(enabled = want) else it }
-                                        AstrabotSettings.savePlugins(context, plugins)
-                                    } catch (_: Exception) {
-                                    } finally {
-                                        busyIds = busyIds - p.id
-                                    }
-                                    load()
-                                }
+                    },
+                    supportingContent = {
+                        Column {
+                            if (p.desc.isNotBlank()) {
+                                Text(
+                                    p.desc,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
+                            if (p.failed) {
+                                Text(
+                                    p.error ?: "加载失败",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            } else if (p.author.isNotBlank()) {
+                                Text(
+                                    p.author,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    },
+                    leadingContent = {
+                        Icon(
+                            imageVector = if (p.failed) Icons.Filled.ErrorOutline else Icons.Filled.Extension,
+                            contentDescription = null,
+                            tint = if (p.failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
                         )
-                    }
-                }
+                    },
+                    trailingContent = {
+                        if (busy) {
+                            CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+                        } else {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    onClick = {
+                                        busyIds = busyIds + p.id
+                                        scope.launch {
+                                            try {
+                                                withContext(Dispatchers.IO) { AstrabotClient.reloadPlugin(context, p.id) }
+                                            } catch (_: Exception) {
+                                            } finally {
+                                                busyIds = busyIds - p.id
+                                            }
+                                            load()
+                                        }
+                                    }
+                                ) {
+                                    Icon(Icons.Filled.Refresh, contentDescription = "重载插件")
+                                }
+                                Switch(
+                                    checked = p.enabled,
+                                    enabled = !p.failed,
+                                    onCheckedChange = { want ->
+                                        busyIds = busyIds + p.id
+                                        scope.launch {
+                                            try {
+                                                withContext(Dispatchers.IO) { AstrabotClient.setPluginEnabled(context, p.id, want) }
+                                                plugins = plugins.map { if (it.id == p.id) it.copy(enabled = want) else it }
+                                                AstrabotSettings.savePlugins(context, plugins)
+                                            } catch (_: Exception) {
+                                            } finally {
+                                                busyIds = busyIds - p.id
+                                            }
+                                            load()
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    },
+                    colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+                    modifier = Modifier.clickable { detail = p }
+                )
             }
         }
-        item { Spacer(Modifier.height(8.dp)) }
     }
 
     val d = detail
     if (d != null) {
         AlertDialog(
             onDismissRequest = { detail = null },
-            title = { Text(d.name) },
+            title = { Text(d.name, style = MaterialTheme.typography.headlineSmall) },
             text = {
-                Column {
-                    Text("插件 ID：${d.id}", fontSize = 13.sp)
-                    Text("版本：${d.version.ifBlank { "—" }}", fontSize = 13.sp)
-                    Text("作者：${d.author.ifBlank { "—" }}", fontSize = 13.sp)
-                    Text("状态：${if (d.failed) "加载失败" else if (d.enabled) "已启用" else "已禁用"}", fontSize = 13.sp)
-                    if (d.desc.isNotBlank()) {
-                        Spacer(Modifier.height(6.dp))
-                        Text("简介：${d.desc}", fontSize = 13.sp)
-                    }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    DialogProperty("插件 ID", d.id)
+                    DialogProperty("版本", d.version.ifBlank { "—" })
+                    DialogProperty("作者", d.author.ifBlank { "—" })
+                    DialogProperty(
+                        "状态",
+                        when {
+                            d.failed -> "加载失败"
+                            d.enabled -> "已启用"
+                            else -> "已禁用"
+                        }
+                    )
+                    if (d.desc.isNotBlank()) DialogProperty("简介", d.desc)
                     if (d.failed && !d.error.isNullOrBlank()) {
-                        Spacer(Modifier.height(6.dp))
-                        Text("错误信息：${d.error}", fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
+                        Text("错误信息", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
+                        Text(d.error, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
                     }
                 }
             },
@@ -522,12 +730,22 @@ fun AstrabotPluginsContent(
                     scope.launch {
                         try {
                             withContext(Dispatchers.IO) { AstrabotClient.reloadPlugin(context, id) }
-                        } catch (_: Exception) {}
-                        busyIds = busyIds - id
+                        } catch (_: Exception) {
+                        } finally {
+                            busyIds = busyIds - id
+                        }
                         load()
                     }
                 }) { Text("重载插件") }
             }
         )
+    }
+}
+
+@Composable
+private fun DialogProperty(label: String, value: String) {
+    Column {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.bodyMedium)
     }
 }

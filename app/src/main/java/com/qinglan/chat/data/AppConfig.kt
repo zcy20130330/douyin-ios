@@ -10,9 +10,27 @@ object AppConfig {
 
     fun apiUrl(path: String): String = BASE_URL + API_PREFIX + path
     fun mediaUrl(id: String): String = BASE_URL + API_PREFIX + "/media/" + id + "?key=" + EDGE_KEY
-    fun wsUrl(sinceSeq: Int?): String {
+    fun wsUrl(
+        sinceSeq: Int?,
+        clientId: String? = null,
+        platform: String? = null,
+        device: String? = null,
+        version: String? = null
+    ): String {
         val base = BASE_URL.replaceFirst("https://", "wss://").replaceFirst("http://", "ws://")
-        val suffix = if (sinceSeq != null) "&since_seq=$sinceSeq" else ""
-        return base + API_PREFIX + "/ws?key=" + EDGE_KEY + suffix
+        val sb = StringBuilder(base + API_PREFIX + "/ws?key=" + EDGE_KEY)
+        if (sinceSeq != null) sb.append("&since_seq=").append(sinceSeq)
+        fun appendEncoded(name: String, value: String?) {
+            val v = value?.trim().orEmpty()
+            if (v.isNotEmpty()) {
+                sb.append("&").append(name).append("=")
+                    .append(java.net.URLEncoder.encode(v, "UTF-8"))
+            }
+        }
+        appendEncoded("client_id", clientId)
+        appendEncoded("platform", platform)
+        appendEncoded("device", device)
+        appendEncoded("version", version)
+        return sb.toString()
     }
 }

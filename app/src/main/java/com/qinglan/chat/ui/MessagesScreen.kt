@@ -102,7 +102,11 @@ fun MessagesScreen(
                                 Text(
                                     text = when {
                                         state.offlineError != null -> "网络不可用"
-                                        state.connected -> if (me?.online == true) "在线" else "已连接"
+                                        state.connected -> when {
+                                            state.onlineClients > 1 -> "在线 · ${state.onlineClients} 台设备"
+                                            me?.online == true -> "在线"
+                                            else -> "已连接"
+                                        }
                                         else -> "正在连接…"
                                     },
                                     fontSize = 11.sp,
@@ -195,6 +199,26 @@ fun MessagesScreen(
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (state.connected) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "同时在线 ${state.onlineClients.coerceAtLeast(1)} 台设备",
+                        fontSize = 12.5.sp,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    if (state.onlineClientList.isNotEmpty()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            state.onlineClientList.joinToString("  ·  ") { onlineClientLabel(it) },
+                            fontSize = 11.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 8.dp)
+                        )
+                    }
+                }
                 Spacer(Modifier.height(18.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedButton(onClick = {

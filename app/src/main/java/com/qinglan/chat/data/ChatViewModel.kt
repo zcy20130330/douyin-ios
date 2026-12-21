@@ -2,8 +2,10 @@ package com.qinglan.chat.data
 
 import android.app.Application
 import android.content.Context
+import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.qinglan.chat.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -32,6 +34,15 @@ data class ConversationItem(
     val memberCount: Int? = null
 )
 
+data class OnlineClient(
+    val connId: String,
+    val clientId: String,
+    val platform: String,
+    val device: String,
+    val version: String,
+    val connectedAt: Int
+)
+
 data class UiState(
     val bootstrapped: Boolean = false,
     val me: Me? = null,
@@ -42,6 +53,8 @@ data class UiState(
     val hasMore: Map<String, Boolean> = emptyMap(),
     val latestSeq: Int = 0,
     val connected: Boolean = false,
+    val onlineClients: Int = 0,
+    val onlineClientList: List<OnlineClient> = emptyList(),
     val offlineError: String? = null,
     val loadingOlder: Boolean = false,
     val sending: Boolean = false,
@@ -51,6 +64,12 @@ data class UiState(
 
 class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("qinglan_android_cache", Context.MODE_PRIVATE)
+    private val clientId: String = prefs.getString("client_id", null)
+        ?: UUID.randomUUID().toString().also { prefs.edit().putString("client_id", it).apply() }
+    private val deviceName: String = listOf(Build.MANUFACTURER, Build.MODEL)
+        .filter { !it.isNullOrBlank() }
+        .joinToString(" ")
+        .ifBlank { "Android" }
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
 
@@ -486,19 +505,27 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     // MARK: - WebSocket
 
+    private fun buildSocketUrl(): String {
+        return AppConfig.wsUrl(
+            sinceSeq = _state.value.latestSeq.takeIf { it > 0 },
+            clientId = clientId,
+            platform = "android",
+            device = deviceName,
+            version = BuildConfig.VERSION_NAME
+        )
+    }
+
     private fun startSocket() {
         if (socketWanted) return
         socketWanted = true
-        openSocket(AppConfig.wsUrl(_state.value.latestSeq.takeIf { it > 0 }))
+        openSocket()
     }
 
-    private fun openSocket(url: String) {
+    private fun openSocket() {
         reconnectJob?.cancel()
         pingJob?.cancel()
         socket?.cancel()
-        val since = _state.value.latestSeq.takeIf { it > 0 }
-        val targetUrl = AppConfig.wsUrl(since)
-        val request = Request.Builder().url(targetUrl).build()
+        val request = Request.Builder().url(buildSocketUrl()).build()
         socket = HttpClient.client.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 pingJob?.cancel()
@@ -528,14 +555,34 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun onSocketDropped() {
         if (!socketWanted) return
-        _state.update { it.copy(connected = false) }
+        _state.update { it.copy(connected = false, onlineClients = 0, onlineClientList = emptyList()) }
         reconnectJob?.cancel()
         val wait = reconnectDelay
         reconnectDelay = (reconnectDelay * 1.6).toLong().coerceAtMost(10_000L)
         reconnectJob = viewModelScope.launch {
             delay(wait)
-            if (socketWanted) openSocket(AppConfig.wsUrl(_state.value.latestSeq.takeIf { it > 0 }))
+            if (socketWanted) openSocket()
         }
+    }
+
+    private fun parseOnlineClients(arr: JSONArray?): List<OnlineClient> {
+        val out = ArrayList<OnlineClient>()
+        if (arr != null) {
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                out.add(
+                    OnlineClient(
+                        connId = o.optStringOrNull("conn_id").orEmpty(),
+                        clientId = o.optStringOrNull("client_id").orEmpty(),
+                        platform = o.optStringOrNull("platform").orEmpty(),
+                        device = o.optStringOrNull("device").orEmpty(),
+                        version = o.optStringOrNull("version").orEmpty(),
+                        connectedAt = o.optIntFlex("connected_at") ?: 0
+                    )
+                )
+            }
+        }
+        return out
     }
 
     private suspend fun handleSocketText(text: String) {
@@ -545,8 +592,23 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 reconnectDelay = 1500L
                 val data = root.optJSONObject("data")
                 val latest = data?.optIntFlex("latest_seq")
+                val clients = parseOnlineClients(data?.optJSONArray("clients"))
+                val count = data?.optIntFlex("online_clients") ?: clients.size.coerceAtLeast(1)
                 _state.update { s ->
-                    s.copy(connected = true, latestSeq = maxOf(s.latestSeq, latest ?: 0))
+                    s.copy(
+                        connected = true,
+                        latestSeq = maxOf(s.latestSeq, latest ?: 0),
+                        onlineClients = count,
+                        onlineClientList = clients
+                    )
+                }
+            }
+            "presence" -> {
+                val data = root.optJSONObject("data") ?: return
+                val clients = parseOnlineClients(data.optJSONArray("clients"))
+                val count = data.optIntFlex("online_clients") ?: clients.size.coerceAtLeast(1)
+                _state.update { s ->
+                    s.copy(connected = true, onlineClients = count, onlineClientList = clients)
                 }
             }
             "message" -> {

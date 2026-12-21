@@ -247,6 +247,13 @@ fun ContactsScreen(
                 Spacer(Modifier.height(18.dp))
                 SettingsLine("服务器", AppConfig.API_HOST + ":38443")
                 SettingsLine("连接状态", if (state.connected) "WebSocket 已连接" else "正在连接 / 重连中")
+                SettingsLine("同时在线", if (state.connected) "${state.onlineClients.coerceAtLeast(1)} 台设备" else "—")
+                if (state.connected && state.onlineClientList.isNotEmpty()) {
+                    SettingsLine(
+                        "在线设备",
+                        state.onlineClientList.joinToString("、") { onlineClientLabel(it) }
+                    )
+                }
                 SettingsLine("实时序列", state.latestSeq.toString())
                 SettingsLine("版本", "青岚 QQ Android 1.0（原生 Compose）")
                 Spacer(Modifier.height(18.dp))

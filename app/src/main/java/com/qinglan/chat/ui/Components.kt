@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.qinglan.chat.data.HttpClient
+import com.qinglan.chat.data.OnlineClient
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -133,6 +134,17 @@ fun OnlineDot(online: Boolean, modifier: Modifier = Modifier) {
 @Composable
 fun VerticalSpace(height: Dp) {
     Spacer(Modifier.height(height))
+}
+
+fun onlineClientLabel(c: OnlineClient): String {
+    val dev = c.device.trim()
+    if (dev.isNotEmpty()) return dev
+    return when (c.platform.lowercase()) {
+        "ios" -> "iPhone / iPad"
+        "android" -> "Android 设备"
+        "web" -> "网页端"
+        else -> "客户端"
+    }
 }
 
 @Composable

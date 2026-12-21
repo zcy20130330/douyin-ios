@@ -105,7 +105,8 @@ fun ProfileSheet(state: UiState, vm: ChatViewModel, onDismiss: () -> Unit) {
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        dragHandle = null
     ) {
         if (page == 1) {
             AstrabotConfigContent(

@@ -135,7 +135,8 @@ fun FileTransferSheet(state: UiState, vm: ChatViewModel, onDismiss: () -> Unit) 
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        dragHandle = null
     ) {
         Column(
             Modifier.fillMaxWidth().fillMaxHeight().padding(bottom = 20.dp)

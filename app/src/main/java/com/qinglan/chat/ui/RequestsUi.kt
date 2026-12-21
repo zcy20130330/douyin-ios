@@ -75,7 +75,8 @@ fun FriendRequestsSheet(vm: ChatViewModel, onDismiss: () -> Unit) {
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        dragHandle = null
     ) {
         Column(
             Modifier.fillMaxWidth().fillMaxHeight().padding(bottom = 18.dp)
@@ -224,7 +225,8 @@ fun GroupJoinRequestsSheet(groupId: Long, groupName: String, vm: ChatViewModel, 
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        dragHandle = null
     ) {
         Column(Modifier.fillMaxWidth().fillMaxHeight().padding(bottom = 18.dp)) {
             val d = detail

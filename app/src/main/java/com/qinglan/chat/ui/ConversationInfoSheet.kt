@@ -87,7 +87,8 @@ fun ConversationInfoSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        dragHandle = null
     ) {
         Column(
             Modifier.fillMaxWidth().fillMaxHeight().padding(bottom = 14.dp)

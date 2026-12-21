@@ -251,6 +251,8 @@ struct ChatView: View {
                 .coordinateSpace(name: "chatScroll")
                 .coordinateSpace(name: "chatRoot")
                 .background(Theme.bg)
+                // 向系统声明：聊天页首次布局时默认停在最底部（不闪到顶部）
+                .modifier(ChatInitialBottomAnchor())
                 .scrollDismissesKeyboard(.interactively)
                 .refreshable {
                     await app.reloadConversation(target.key)
@@ -885,6 +887,21 @@ private struct ChatComposerTopKey: PreferenceKey {
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
         let next = nextValue()
         if next.isFinite { value = next }
+    }
+}
+
+/// 向系统声明：聊天滚动视图首次打开时默认滚到最底部
+private struct ChatInitialBottomAnchor: ViewModifier {
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            // 只声明「首次偏移」角色：后续追加消息、加载更早消息、搜索定位仍由现有逻辑控制
+            content.defaultScrollAnchor(.bottom, for: .initialOffset)
+        } else {
+            // iOS 17 的通用 defaultScrollAnchor(.bottom) 会在内容变高时持续钉底，导致加载更早消息被拉回底部；
+            // 这里保持原样，由 .task 里的 scrollTo 完成首次定位
+            content
+        }
     }
 }
 

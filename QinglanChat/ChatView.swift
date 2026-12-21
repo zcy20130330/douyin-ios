@@ -188,27 +188,7 @@ struct ChatView: View {
                                             .padding(.top, showTime ? 0 : 10)
                                             .padding(.bottom, 4)
                                     }
-                                    let menuActions = MessageContextMenuActions(
-                                        onReply: {
-                                            replyTarget = msg
-                                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                                                inputFocused = true
-                                            }
-                                        },
-                                        onForward: {
-                                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                                                forwardMessageTarget = msg
-                                            }
-                                        },
-                                        onCopy: {
-                                            UIPasteboard.general.string = forwardText(msg)
-                                        },
-                                        onRecall: recallAction(for: msg),
-                                        onEssence: essenceAction(for: msg),
-                                        onDelete: {
-                                            app.deleteMessage(msg, in: target.key)
-                                        }
-                                    )
+                                    let menuActions = menuActions(for: msg)
                                     MessageBubble(message: msg, isGroup: target.isGroup, conversationKey: target.key,
                                                   runPosition: pos, hideAvatar: false,
                                                   contextActions: menuActions,
@@ -648,6 +628,30 @@ struct ChatView: View {
             }
             sending = false
         }
+    }
+
+    private func menuActions(for msg: ChatMessage) -> MessageContextMenuActions {
+        MessageContextMenuActions(
+            onReply: {
+                replyTarget = msg
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                    inputFocused = true
+                }
+            },
+            onForward: {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                    forwardMessageTarget = msg
+                }
+            },
+            onCopy: {
+                UIPasteboard.general.string = forwardText(msg)
+            },
+            onRecall: recallAction(for: msg),
+            onEssence: essenceAction(for: msg),
+            onDelete: {
+                app.deleteMessage(msg, in: target.key)
+            }
+        )
     }
 
     /// 撤回权限：

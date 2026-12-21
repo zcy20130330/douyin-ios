@@ -5,7 +5,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -167,7 +169,9 @@ fun SearchScreen(
     }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
+            Column(Modifier.fillMaxWidth().statusBarsPadding()) {
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
@@ -183,6 +187,7 @@ fun SearchScreen(
                 placeholder = { Text("搜索联系人、群聊、聊天记录", fontSize = 15.sp) },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)
             )
+            }
         }
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {

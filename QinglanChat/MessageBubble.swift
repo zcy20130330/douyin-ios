@@ -5,6 +5,16 @@ enum BubbleRunPosition {
     case single, first, middle, last
 }
 
+/// 官方 contextMenu 使用的消息操作集合
+struct MessageContextMenuActions {
+    let onReply: () -> Void
+    let onForward: () -> Void
+    let onCopy: () -> Void
+    let onRecall: (() -> Void)?
+    let onEssence: (() -> Void)?
+    let onDelete: () -> Void
+}
+
 /// 与群事件同款的 10 分钟时间分隔胶囊
 struct TimeSeparatorRow: View {
     let ts: Int
@@ -33,7 +43,8 @@ struct MessageBubble: View {
     var onTapQuote: ((ChatMessage) -> Void)? = nil
     /// 点击图片/表情后打开全屏预览
     var onTapImage: ((UIImage) -> Void)? = nil
-    let onLongPress: (ChatMessage) -> Void
+    /// 官方长按菜单操作（由 ChatView 注入）
+    var contextActions: MessageContextMenuActions? = nil
     @EnvironmentObject var app: AppState
     @StateObject private var imageLoader = RetryableImageLoader()
     @StateObject private var cardImageLoader = RetryableImageLoader()
@@ -114,15 +125,49 @@ struct MessageBubble: View {
                         .lineLimit(1)
                 }
                 bubbleContent
+                    .contentShape(Rectangle())
+                    .contextMenu {
+                        if let actions = contextActions {
+                            Button {
+                                actions.onReply()
+                            } label: {
+                                Label("回复", systemImage: "arrowshape.turn.up.left")
+                            }
+                            Button {
+                                actions.onForward()
+                            } label: {
+                                Label("转发", systemImage: "arrowshape.turn.up.right")
+                            }
+                            Button {
+                                actions.onCopy()
+                            } label: {
+                                Label("复制", systemImage: "doc.on.doc")
+                            }
+                            if let recall = actions.onRecall {
+                                Button {
+                                    recall()
+                                } label: {
+                                    Label("撤回", systemImage: "arrow.uturn.backward")
+                                }
+                            }
+                            if let essence = actions.onEssence {
+                                Button {
+                                    essence()
+                                } label: {
+                                    Label("设为精华", systemImage: "star.bubble")
+                                }
+                            }
+                            Button(role: .destructive) {
+                                actions.onDelete()
+                            } label: {
+                                Label("删除", systemImage: "trash")
+                            }
+                        }
+                    }
             }
             if !message.isMine { Spacer(minLength: hasAvatarSlot ? 40 : 46) }
         }
         .padding(.bottom, reaction == nil ? 0 : 10)
-        .contentShape(Rectangle())
-        .onLongPressGesture(minimumDuration: 0.32) {
-            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-            onLongPress(message)
-        }
         .task(id: imageLoadKey) {
             guard let url = primaryImageURL else { return }
             await imageLoader.load(url)
@@ -280,7 +325,6 @@ struct MessageBubble: View {
                 .shadow(color: Color.black.opacity(0.10), radius: 2, x: 0, y: 1)
                 .offset(x: message.isMine ? -4 : 4, y: 8)
                 .onTapGesture { app.toggleReaction(message, emoji: r) }
-                .qlTapOnly()
         }
     }
 
@@ -348,7 +392,6 @@ struct MessageBubble: View {
                 .frame(width: isSticker ? 120 : 160, height: isSticker ? 120 : 120)
             }
             .buttonStyle(.plain)
-            .qlTapOnly()
             .accessibilityLabel(isSticker ? "表情" : "图片")
         }
     }
@@ -405,7 +448,6 @@ struct MessageBubble: View {
             }
         }
         .buttonStyle(.plain)
-        .qlTapOnly()
         .frame(maxWidth: 288, alignment: mine ? .trailing : .leading)
     }
 
@@ -636,7 +678,6 @@ struct MessageBubble: View {
             }
         }
         .buttonStyle(.plain)
-        .qlTapOnly()
         .frame(maxWidth: 288, alignment: message.isMine ? .trailing : .leading)
     }
 
@@ -672,7 +713,6 @@ struct MessageBubble: View {
             }
         }
         .buttonStyle(.plain)
-        .qlTapOnly()
     }
 
     // MARK: - 气泡外观

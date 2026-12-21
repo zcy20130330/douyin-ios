@@ -22,8 +22,6 @@ struct ChatView: View {
     @State private var errorText: String? = nil
     @State private var showInfo = false
     @State private var contactSheetTarget: ChatTarget? = nil
-    @State private var actionMessage: ChatMessage? = nil
-    @State private var menuAnchorFrame: CGRect = .zero
     @State private var replyTarget: ChatMessage? = nil
     @State private var forwardMessageTarget: ChatMessage? = nil
     @State private var previewImage: ImagePreviewItem? = nil
@@ -190,8 +188,30 @@ struct ChatView: View {
                                             .padding(.top, showTime ? 0 : 10)
                                             .padding(.bottom, 4)
                                     }
+                                    let menuActions = MessageContextMenuActions(
+                                        onReply: {
+                                            replyTarget = msg
+                                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                                                inputFocused = true
+                                            }
+                                        },
+                                        onForward: {
+                                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                                                forwardMessageTarget = msg
+                                            }
+                                        },
+                                        onCopy: {
+                                            UIPasteboard.general.string = forwardText(msg)
+                                        },
+                                        onRecall: recallAction(for: msg),
+                                        onEssence: essenceAction(for: msg),
+                                        onDelete: {
+                                            app.deleteMessage(msg, in: target.key)
+                                        }
+                                    )
                                     MessageBubble(message: msg, isGroup: target.isGroup, conversationKey: target.key,
                                                   runPosition: pos, hideAvatar: false,
+                                                  contextActions: menuActions,
                                                   onTapContact: { card in
                                                       let name = app.contactName(for: card, contextGroupId: groupIdValue)
                                                       let avatar = app.contactAvatar(for: card)
@@ -216,9 +236,7 @@ struct ChatView: View {
                                                   },
                                                   onTapImage: { img in
                                                       previewImage = ImagePreviewItem(image: img)
-                                                  }) { tapped in
-                                        presentMenu(for: tapped)
-                                    }
+                                                  })
                                     .background(
                                         GeometryReader { rowGeo in
                                             Color.clear.preference(
@@ -331,22 +349,6 @@ struct ChatView: View {
                         try? await Task.sleep(nanoseconds: 250_000_000)
                         proxy.scrollTo(anchor.id, anchor: .top)
                     }
-                    if ["chat-menu", "chat-menu-group", "chat-menu-member", "chat-menu-admin"].contains(previewPage) {
-                        try? await Task.sleep(nanoseconds: 500_000_000)
-                        if actionMessage == nil {
-                            let list = app.messages(for: target.key)
-                            var pick: ChatMessage?
-                            switch previewPage {
-                            case "chat-menu-member":
-                                pick = list.last(where: { !$0.isMine && app.groupMemberRole(groupId: groupIdValue ?? 0, userId: $0.sender?.userId ?? $0.userId) == "member" })
-                            case "chat-menu-admin":
-                                pick = list.last(where: { !$0.isMine && app.groupMemberRole(groupId: groupIdValue ?? 0, userId: $0.sender?.userId ?? $0.userId) == "admin" })
-                            default:
-                                pick = list.last(where: { $0.isMine }) ?? list.last
-                            }
-                            if let m = pick { presentMenu(for: m) }
-                        }
-                    }
                     entryAnimationEnabled = true
                 }
                 .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -453,41 +455,6 @@ struct ChatView: View {
                     .padding(18)
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
-            }
-        }
-        .overlay {
-            if let msg = actionMessage {
-                MessageActionOverlay(
-                    message: msg,
-                    isGroup: target.isGroup,
-                    anchorFrame: menuAnchorFrame,
-                    onClose: { closeMenu() },
-                    onReply: {
-                        replyTarget = msg
-                        closeMenu()
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                            inputFocused = true
-                        }
-                    },
-                    onForward: {
-                        closeMenu()
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
-                            forwardMessageTarget = msg
-                        }
-                    },
-                    onCopy: {
-                        UIPasteboard.general.string = forwardText(msg)
-                        closeMenu()
-                        showToast("已复制")
-                    },
-                    onRecall: recallAction(for: msg),
-                    onEssence: essenceAction(for: msg),
-                    onDelete: {
-                        app.deleteMessage(msg, in: target.key)
-                        closeMenu()
-                    }
-                )
-                .zIndex(60)
             }
         }
         .onChange(of: photoItem) { _, newItem in
@@ -683,24 +650,6 @@ struct ChatView: View {
         }
     }
 
-    private func presentMenu(for msg: ChatMessage) {
-        if let rf = rowFrames[msg.id], scrollRootTopGlobal.isFinite, scrollRootTopGlobal > 0 {
-            menuAnchorFrame = CGRect(x: rf.minX, y: rf.minY + scrollRootTopGlobal,
-                                     width: rf.width, height: rf.height)
-        } else {
-            menuAnchorFrame = .zero
-        }
-        withAnimation(.easeOut(duration: 0.15)) {
-            actionMessage = msg
-        }
-    }
-
-    private func closeMenu() {
-        withAnimation(.easeOut(duration: 0.14)) {
-            actionMessage = nil
-        }
-    }
-
     /// 撤回权限：
     /// - 群主：可撤回群内所有人的消息
     /// - 管理员：无时间限制撤回自己的消息和普通成员的消息，不能撤回群主或其他管理员的消息
@@ -728,7 +677,6 @@ struct ChatView: View {
     private func recallAction(for msg: ChatMessage) -> (() -> Void)? {
         guard canRecall(msg) else { return nil }
         return {
-            closeMenu()
             Task { @MainActor in
                 do {
                     try await app.recallMessage(msg, in: target.key)
@@ -744,7 +692,6 @@ struct ChatView: View {
         guard target.isGroup, let gid = groupIdValue, let mid = msg.messageId,
               app.isGroupAdmin(groupId: gid) else { return nil }
         return {
-            closeMenu()
             Task { @MainActor in
                 do {
                     try await app.addEssenceMessage(messageId: mid)

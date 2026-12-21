@@ -128,8 +128,8 @@ fun ProfileSheet(state: UiState, vm: ChatViewModel, onDismiss: () -> Unit) {
                 ) {
                     Avatar(me?.avatar, me?.displayName ?: "QQ", 84.dp)
                     Spacer(Modifier.height(10.dp))
-                    Text(me?.displayName ?: "QQ", fontWeight = FontWeight.SemiBold, fontSize = 20.sp)
-                    Spacer(Modifier.height(5.dp))
+                    Text(me?.displayName ?: "QQ", fontWeight = FontWeight.SemiBold, fontSize = 20.sp, lineHeight = 23.sp)
+                    Spacer(Modifier.height(3.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         OnlineDot(online = state.connected)
                         Spacer(Modifier.width(6.dp))
@@ -140,6 +140,7 @@ fun ProfileSheet(state: UiState, vm: ChatViewModel, onDismiss: () -> Unit) {
                                 else -> "离线"
                             },
                             fontSize = 13.sp,
+                            lineHeight = 15.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }

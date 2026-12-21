@@ -92,16 +92,17 @@ fun MessagesScreen(
                         val me = state.me
                         Avatar(me?.avatar, me?.displayName ?: "QQ", 34.dp)
                         Spacer(Modifier.width(10.dp))
-                        Column {
+                        Column(verticalArrangement = Arrangement.Center) {
                             Text(
                                 text = me?.displayName ?: "QQ",
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 17.sp,
+                                lineHeight = 19.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                OnlineDot(online = state.connected)
+                                OnlineDot(online = state.connected, modifier = Modifier.height(8.dp).width(8.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text(
                                     text = when {
@@ -114,6 +115,7 @@ fun MessagesScreen(
                                         else -> "正在连接…"
                                     },
                                     fontSize = 11.sp,
+                                    lineHeight = 12.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }

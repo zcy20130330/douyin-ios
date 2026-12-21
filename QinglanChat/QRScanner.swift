@@ -108,46 +108,78 @@ struct QRScannerScreen: View {
                 }
                 .padding(24)
             } else {
-                QRScannerView(onCode: { code in
-                    if scanned == nil {
-                        scanned = code
-                        tip = ""
-                    }
-                }, onError: { msg in
-                    errorText = msg
-                })
-                .ignoresSafeArea()
-                VStack {
-                    HStack {
-                        Button { dismiss() } label: {
-                            Image(systemName: "chevron.left")
-                                .font(.title3.weight(.semibold))
-                                .foregroundStyle(.white)
-                                .frame(width: 42, height: 42)
-                                .background(Color.black.opacity(0.45), in: Circle())
+                ZStack {
+                    QRScannerView(onCode: { code in
+                        if scanned == nil {
+                            scanned = code
+                            tip = ""
                         }
-                        .accessibilityLabel("返回")
+                    }, onError: { msg in
+                        errorText = msg
+                    })
+                    .ignoresSafeArea()
+
+                    // 扫描框与提示：以整屏（含安全区）的几何中心定位，扫描框严格居中
+                    GeometryReader { geo in
+                        let side: CGFloat = 230
+                        let center = CGPoint(x: geo.size.width / 2, y: geo.size.height / 2)
+                        if let err = errorText {
+                            Text(err)
+                                .foregroundStyle(.white)
+                                .padding(12)
+                                .qlGlass(in: RoundedRectangle(cornerRadius: 12, style: .continuous), interactive: false)
+                                .position(center)
+                        } else {
+                            scanFrame(side: side)
+                                .position(center)
+                            Text("对准二维码即可自动识别")
+                                .font(.footnote)
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 7)
+                                .qlGlass(in: Capsule(), interactive: false)
+                                .position(x: center.x, y: center.y + side / 2 + 34)
+                        }
+                    }
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+
+                    VStack {
+                        HStack {
+                            Button { dismiss() } label: {
+                                Image(systemName: "chevron.left")
+                                    .font(.title3.weight(.semibold))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 42, height: 42)
+                                    .contentShape(Circle())
+                                    .qlGlass(in: Circle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("返回")
+                            Spacer()
+                        }
+                        .padding(.horizontal, 20)
+                        .padding(.top, 8)
                         Spacer()
                     }
-                    .padding(.horizontal, 20)
-                    .padding(.top, 8)
-                    Spacer()
-                    if let err = errorText {
-                        Text(err).foregroundStyle(.white).padding(12).background(Color.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 10))
-                    } else {
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .stroke(Theme.brandLight, lineWidth: 3)
-                            .frame(width: 240, height: 240)
-                        Text("对准二维码即可自动识别")
-                            .font(.footnote)
-                            .foregroundStyle(.white)
-                            .padding(.top, 16)
-                    }
-                    Spacer().frame(height: 90)
                 }
             }
         }
         .onAppear { checkCamera() }
+    }
+
+    /// 二维码扫描框：iOS 26 原生液态玻璃面板 + 品牌色描边，旧系统回退为半透明材质
+    private func scanFrame(side: CGFloat) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        return ZStack {
+            Color.clear
+                .frame(width: side, height: side)
+                .qlGlass(in: shape, interactive: false)
+            shape
+                .stroke(Theme.brandLight, lineWidth: 3)
+                .frame(width: side, height: side)
+        }
+        .frame(width: side, height: side)
     }
 
     @ViewBuilder

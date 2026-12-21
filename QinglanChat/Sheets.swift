@@ -540,7 +540,7 @@ struct ConversationInfoSheet: View {
     ]
 }
 
-/// 好友信息页：资料缓存优先展示，昵称/备注点击可修改并自动保存
+/// 好友信息页：资料缓存优先展示，昵称/备注点击可修改
 struct FriendInfoSheet: View {
     let target: ChatTarget
     @EnvironmentObject private var app: AppState
@@ -670,10 +670,17 @@ struct FriendInfoSheet: View {
             .sheetCloseButton()
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("发送") { showSendPicker = true }
-                        .font(.system(size: 15, weight: .semibold))
-                        .disabled(sendContactCard == nil)
-                        .accessibilityLabel("发送个人名片")
+                    Button { showSendPicker = true } label: {
+                        Image(systemName: "square.and.arrow.up")
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(Color.primary)
+                            .frame(width: 32, height: 32)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .tint(Color.primary)
+                    .disabled(sendContactCard == nil)
+                    .accessibilityLabel("发送个人名片")
                 }
             }
             .task(id: friendIdValue) {
@@ -740,7 +747,7 @@ struct FriendInfoSheet: View {
     }
 }
 
-/// 修改好友备注：使用统一的单字段自动保存弹窗
+/// 修改好友备注：使用统一的单字段编辑弹窗
 struct FriendRemarkEditorSheet: View {
     let userId: Int64
     let initialRemark: String
@@ -753,15 +760,15 @@ struct FriendRemarkEditorSheet: View {
             placeholder: "输入备注（留空则清除）",
             headerText: "昵称：\(nickname)",
             initialText: initialRemark,
-            allowEmpty: true,
-            idleFooter: "修改后会自动保存，留空则清除备注并显示昵称"
+            allowEmpty: true
         ) { value in
             try await app.setFriendRemark(userId: userId, remark: value)
         }
     }
 }
 
-/// 统一风格的单字段编辑弹窗：好友备注、群备注、群名称、群昵称共用同一套布局与自动保存交互
+/// 统一风格的单字段编辑弹窗：好友备注、群备注、群名称、群昵称共用同一套布局与交互。
+/// 左上角「取消」放弃修改直接关闭，右上角「保存」显式提交；不做自动保存，也不堆叠多余提示文案。
 struct QLTextEditSheet: View {
     let title: String
     let placeholder: String
@@ -770,22 +777,28 @@ struct QLTextEditSheet: View {
     var canEdit: Bool = true
     var allowEmpty: Bool = true
     var emptyErrorText: String = "内容不能为空"
-    let idleFooter: String
     let onSave: (String) async throws -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var text: String = ""
-    @State private var savedText: String = ""
-    @State private var saveState: SaveState = .idle
-    @State private var saveTask: Task<Void, Never>?
+    @State private var saving = false
+    @State private var errorText: String?
     @FocusState private var focused: Bool
-
-    enum SaveState: Equatable {
-        case idle, saving, saved, failed(String)
-    }
 
     private var trimmedText: String {
         text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var initialTrimmed: String {
+        initialText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var hasChanges: Bool {
+        trimmedText != initialTrimmed
+    }
+
+    private var canTapSave: Bool {
+        canEdit && !saving && hasChanges
     }
 
     var body: some View {
@@ -798,7 +811,8 @@ struct QLTextEditSheet: View {
                             .autocorrectionDisabled()
                             .submitLabel(.done)
                             .focused($focused)
-                            .onSubmit { finish() }
+                            .disabled(saving)
+                            .onSubmit { save() }
                     } else {
                         Text(initialText)
                             .font(.system(size: 17))
@@ -812,119 +826,69 @@ struct QLTextEditSheet: View {
                         Text(headerText)
                     }
                 } footer: {
-                    saveFooter
+                    if let errorText {
+                        Text(errorText).foregroundStyle(.red)
+                    }
                 }
             }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("完成") { finish() }
-                        .fontWeight(.semibold)
-                        .tint(Color.primary)
+                if canEdit {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("取消") { dismiss() }
+                            .tint(Color.primary)
+                            .disabled(saving)
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        if saving {
+                            ProgressView()
+                        } else {
+                            Button("保存") { save() }
+                                .fontWeight(.semibold)
+                                .tint(Color.primary)
+                                .disabled(!canTapSave)
+                        }
+                    }
                 }
             }
         }
-        .presentationDetents([.height(230)])
+        .presentationDetents([.height(210)])
         .presentationDragIndicator(.visible)
         .onAppear {
             text = initialText
-            savedText = initialText
             if canEdit {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { focused = true }
             }
         }
-        .onChange(of: text) { _, newValue in
-            guard canEdit else { return }
-            scheduleAutoSave(newValue)
-        }
-        .onDisappear {
-            saveTask?.cancel()
-            guard canEdit else { return }
-            let value = trimmedText
-            guard (allowEmpty || !value.isEmpty), value != savedText else { return }
-            let saveAction = onSave
-            Task { @MainActor in
-                try? await saveAction(value)
-            }
+        .onChange(of: text) { _, _ in
+            if errorText != nil { errorText = nil }
         }
     }
 
-    @ViewBuilder
-    private var saveFooter: some View {
-        if !canEdit {
-            Text(idleFooter)
-        } else if !allowEmpty && trimmedText.isEmpty {
-            Text(emptyErrorText).foregroundStyle(.red)
-        } else {
-            switch saveState {
-            case .saving:
-                Text("正在自动保存…")
-            case .saved:
-                Text("已自动保存")
-            case .failed(let message):
-                Text("保存失败：\(message)").foregroundStyle(.red)
-            case .idle:
-                Text(idleFooter)
-            }
-        }
-    }
-
-    @MainActor
-    private func scheduleAutoSave(_ value: String) {
-        saveTask?.cancel()
-        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !allowEmpty && trimmed.isEmpty {
-            saveState = .idle
-            return
-        }
-        if trimmed == savedText {
-            if saveState != .idle { saveState = .idle }
-            return
-        }
-        let saveAction = onSave
-        saveTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 550_000_000)
-            guard !Task.isCancelled else { return }
-            await performSave(trimmed, action: saveAction)
-        }
-    }
-
-    @MainActor
-    private func performSave(_ value: String, action: (String) async throws -> Void) async -> Bool {
-        guard value != savedText else {
-            saveState = .idle
-            return true
-        }
-        saveState = .saving
-        do {
-            try await action(value)
-            savedText = value
-            saveState = .saved
-            return true
-        } catch {
-            saveState = .failed(error.localizedDescription)
-            return false
-        }
-    }
-
-    @MainActor
-    private func finish() {
-        guard canEdit else { dismiss(); return }
-        saveTask?.cancel()
+    private func save() {
+        guard canEdit, !saving else { return }
         let value = trimmedText
         if !allowEmpty && value.isEmpty {
+            errorText = emptyErrorText
+            return
+        }
+        guard value != initialTrimmed else {
             dismiss()
             return
         }
-        if value == savedText {
-            dismiss()
-            return
-        }
+        saving = true
+        errorText = nil
         let saveAction = onSave
         Task { @MainActor in
-            let ok = await performSave(value, action: saveAction)
-            if ok { dismiss() }
+            do {
+                try await saveAction(value)
+                saving = false
+                dismiss()
+            } catch {
+                saving = false
+                errorText = "保存失败：\(error.localizedDescription)"
+            }
         }
     }
 }
@@ -1365,10 +1329,17 @@ struct GroupChatInfoView: View {
             .sheetCloseButton()
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("发送") { showSendPicker = true }
-                        .font(.system(size: 15, weight: .semibold))
-                        .disabled(sendContactCard == nil)
-                        .accessibilityLabel("发送群名片")
+                    Button { showSendPicker = true } label: {
+                        Image(systemName: "square.and.arrow.up")
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(Color.primary)
+                            .frame(width: 32, height: 32)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .tint(Color.primary)
+                    .disabled(sendContactCard == nil)
+                    .accessibilityLabel("发送群名片")
                 }
             }
             .task {
@@ -1446,8 +1417,7 @@ struct GroupChatInfoView: View {
                     initialText: groupName,
                     canEdit: isAdmin,
                     allowEmpty: false,
-                    emptyErrorText: "群名称不能为空",
-                    idleFooter: isAdmin ? "修改后会自动保存" : "仅群主和管理员可以修改群名称，当前仅可查看完整名称。"
+                    emptyErrorText: "群名称不能为空"
                 ) { value in
                     try await app.renameGroup(groupId: gid, newName: value)
                 }
@@ -1456,8 +1426,7 @@ struct GroupChatInfoView: View {
                     title: "群备注",
                     placeholder: "输入群备注",
                     initialText: app.groupRemarkValue(groupId: gid),
-                    allowEmpty: true,
-                    idleFooter: "修改后会自动保存，留空恢复为群名称"
+                    allowEmpty: true
                 ) { value in
                     app.setGroupRemark(groupId: gid, remark: value)
                 }
@@ -1467,8 +1436,7 @@ struct GroupChatInfoView: View {
                         title: "我在本群的昵称",
                         placeholder: "输入群昵称",
                         initialText: myMember?.card ?? "",
-                        allowEmpty: true,
-                        idleFooter: "修改后会自动保存，留空恢复为你的 QQ 昵称"
+                        allowEmpty: true
                     ) { value in
                         try await app.setGroupCard(groupId: gid, userId: uid, card: value)
                         if let idx = members.firstIndex(where: { $0.userId == uid }) {
@@ -1557,12 +1525,13 @@ struct GroupChatInfoView: View {
                         }
                     }
                 }
+                .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 2, trailing: 16))
             }
             if let err = memberError {
                 Text(err).font(.footnote).foregroundStyle(.secondary)
             } else {
-                VStack(alignment: .leading, spacing: 14) {
-                    LazyVGrid(columns: gridCols, spacing: 10) {
+                VStack(alignment: .leading, spacing: 10) {
+                    LazyVGrid(columns: gridCols, spacing: 8) {
                         ForEach(visibleMembers) { member in
                             VStack(spacing: 5) {
                                 AvatarView(urlString: member.avatar, size: 48)
@@ -1618,7 +1587,8 @@ struct GroupChatInfoView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
-                .padding(.vertical, 6)
+                .padding(.vertical, 0)
+                .listRowInsets(EdgeInsets(top: 2, leading: 16, bottom: 12, trailing: 16))
                 .listRowSeparator(.hidden)
             }
         }
@@ -2723,8 +2693,12 @@ struct GroupInviteSheet: View {
                         Label(copied ? "已复制群号" : "复制群号", systemImage: copied ? "checkmark.circle.fill" : "doc.on.doc")
                     }
                     ShareLink(item: shareText) {
-                        Label("分享群名片", systemImage: "square.and.arrow.up")
+                        Image(systemName: "square.and.arrow.up")
+                            .font(.system(size: 19, weight: .semibold))
+                            .frame(maxWidth: .infinity)
+                            .contentShape(Rectangle())
                     }
+                    .accessibilityLabel("分享群名片")
                 } footer: {
                     Text("QQ 机器人接口不支持直接拉人入群，可复制群号或分享群名片给好友，让对方在 QQ 中搜索加入。")
                 }

@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 import PhotosUI
 import UniformTypeIdentifiers
 
@@ -31,6 +32,9 @@ struct ChatView: View {
     @State private var newMessagesAnchorId: Int?
     @State private var newMessagesWhileAway = 0
     @State private var didFinishInitialScroll = false
+    /// 聊天页忽略标签栏后自行补齐的 Home Indicator 底部安全区
+    @State private var homeIndicatorInset: CGFloat = 0
+    @State private var keyboardVisible = false
     @FocusState private var inputFocused: Bool
 
     init(target: ChatTarget, initialMessageId: Int? = nil) {
@@ -375,7 +379,12 @@ struct ChatView: View {
             didFinishInitialScroll = false
         }
         .toolbar(.visible, for: .navigationBar)
-        .toolbar(.hidden, for: .tabBar)
+        // 标签栏不再用系统隐藏：由 TabBarFadeHost 随转场渐隐/渐显
+        .background(
+            TabBarFadeHost()
+                .frame(width: 0, height: 0)
+                .allowsHitTesting(false)
+        )
         .navigationTitle(displayTitle)
         .navigationBarTitleDisplayMode(.inline)
         .chevronBackButton()
@@ -480,6 +489,19 @@ struct ChatView: View {
         } message: {
             Text(errorText ?? "")
         }
+        // 标签栏只是透明度为 0 留在原位，聊天页需忽略它的底部安全区，改由输入栏自己补 Home Indicator 间距
+        .ignoresSafeArea(.container, edges: .bottom)
+        .onAppear {
+            if homeIndicatorInset == 0 {
+                homeIndicatorInset = QLSafeArea.homeIndicatorBottom
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            keyboardVisible = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            keyboardVisible = false
+        }
     }
 
     private var replyBar: some View {
@@ -552,6 +574,7 @@ struct ChatView: View {
             legacyComposerRow
 #endif
         }
+        .padding(.bottom, keyboardVisible ? 0 : homeIndicatorInset)
     }
 
     private var legacyComposerRow: some View {

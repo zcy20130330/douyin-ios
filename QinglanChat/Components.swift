@@ -211,11 +211,16 @@ extension View {
 
 extension View {
     /// iOS 26 原生液态玻璃；旧系统回退到半透明材质
+    /// - Parameter interactive: 可点击控件传 true（带按压反馈）；纯展示表面传 false
     @ViewBuilder
-    func qlGlass<S: Shape>(in shape: S) -> some View {
+    func qlGlass<S: Shape>(in shape: S, interactive: Bool = true) -> some View {
 #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
-            self.glassEffect(.regular.interactive(), in: shape)
+            if interactive {
+                self.glassEffect(.regular.interactive(), in: shape)
+            } else {
+                self.glassEffect(.regular, in: shape)
+            }
         } else {
             legacyGlass(shape)
         }
@@ -230,6 +235,124 @@ extension View {
             .background(.ultraThinMaterial, in: shape)
             .overlay(shape.stroke(Color.white.opacity(0.55), lineWidth: 0.8))
             .shadow(color: Color.black.opacity(0.08), radius: 10, x: 0, y: 4)
+    }
+}
+
+/// 仅设备自身底部安全区高度（Home Indicator，不含标签栏）
+enum QLSafeArea {
+    @MainActor
+    static var homeIndicatorBottom: CGFloat {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let windows = scenes.flatMap { $0.windows }
+        let window = windows.first(where: { $0.isKeyWindow }) ?? windows.first
+        return window?.safeAreaInsets.bottom ?? 0
+    }
+}
+
+/// 聊天页专用的底部标签栏渐隐/渐显控制：
+/// - 推入聊天页时，标签栏随转场一起渐隐（alpha 1 → 0）；
+/// - 返回（含左滑返回手势）时，标签栏随转场进度渐显，完全返回后完全显现；
+/// - 不使用系统 `.toolbar(.hidden, for: .tabBar)`，这样标签栏始终留在层级里才能做透明度过渡。
+struct TabBarFadeHost: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> Controller { Controller() }
+
+    func updateUIViewController(_ uiViewController: Controller, context: Context) {}
+
+    final class Controller: UIViewController {
+        override func loadView() {
+            let v = UIView()
+            v.backgroundColor = .clear
+            v.isUserInteractionEnabled = false
+            view = v
+        }
+
+        // MARK: 查找所属的 UITabBarController
+
+        private var hostController: UIViewController? { parent }
+
+        private var resolvedTabBarController: UITabBarController? {
+            if let tbc = findInParentChain() { return tbc }
+            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            let windows = scenes.flatMap { $0.windows }
+            let keyWindow = windows.first(where: { $0.isKeyWindow }) ?? windows.first
+            if let root = keyWindow?.rootViewController, let tbc = findInSubtree(root) { return tbc }
+            return nil
+        }
+
+        private func findInParentChain() -> UITabBarController? {
+            var cur: UIViewController? = self
+            while let c = cur {
+                if let tbc = c as? UITabBarController { return tbc }
+                if let tbc = c.tabBarController { return tbc }
+                cur = c.parent
+            }
+            return nil
+        }
+
+        private func findInSubtree(_ vc: UIViewController) -> UITabBarController? {
+            if let tbc = vc as? UITabBarController { return tbc }
+            if let presented = vc.presentedViewController, let tbc = findInSubtree(presented) { return tbc }
+            for child in vc.children {
+                if let tbc = findInSubtree(child) { return tbc }
+            }
+            return nil
+        }
+
+        /// 当前页面是否正被导航栈移除（返回 / 弹出），用于排除相机全屏页等普通模态覆盖的情况
+        private var isLeavingNavigationStack: Bool {
+            if let host = hostController {
+                if host.isMovingFromParent { return true }
+                if let nav = host.navigationController ?? navigationController {
+                    return !nav.viewControllers.contains(where: { $0 === host })
+                }
+            }
+            return isMovingFromParent
+        }
+
+        // MARK: 转场联动
+
+        override func viewWillAppear(_ animated: Bool) {
+            super.viewWillAppear(animated)
+            guard let tabBar = resolvedTabBarController?.tabBar else { return }
+            tabBar.isUserInteractionEnabled = false
+            if let coordinator = transitionCoordinator {
+                _ = coordinator.animate(alongsideTransition: { _ in
+                    tabBar.alpha = 0
+                }, completion: { _ in
+                    tabBar.alpha = 0
+                    tabBar.isUserInteractionEnabled = false
+                })
+            } else {
+                UIView.animate(withDuration: 0.25, delay: 0, options: [.beginFromCurrentState, .curveEaseInOut]) {
+                    tabBar.alpha = 0
+                }
+            }
+        }
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            guard isLeavingNavigationStack, let tabBar = resolvedTabBarController?.tabBar else { return }
+            if let coordinator = transitionCoordinator {
+                _ = coordinator.animate(alongsideTransition: { _ in
+                    tabBar.alpha = 1
+                }, completion: { context in
+                    if context.isCancelled {
+                        // 左滑返回取消：退回聊天页，标签栏重新隐去
+                        tabBar.alpha = 0
+                        tabBar.isUserInteractionEnabled = false
+                    } else {
+                        tabBar.alpha = 1
+                        tabBar.isUserInteractionEnabled = true
+                    }
+                })
+            } else {
+                UIView.animate(withDuration: 0.25, delay: 0, options: [.beginFromCurrentState, .curveEaseInOut]) {
+                    tabBar.alpha = 1
+                } completion: { _ in
+                    tabBar.isUserInteractionEnabled = true
+                }
+            }
+        }
     }
 }
 

@@ -194,6 +194,7 @@ fun MessageRow(
             val card = msg.card
             val md = msg.markdownCard
             val videoUrl = msg.videoUrl
+            val fileSeg = msg.fileSegment
 
             when {
                 sticker && imageUrl != null -> {
@@ -274,6 +275,64 @@ fun MessageRow(
                             )
                             Spacer(Modifier.width(6.dp))
                             Text("视频", fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
+                }
+                fileSeg != null -> {
+                    val fileName = fileSeg.str("name") ?: fileSeg.str("file")?.substringAfterLast('/') ?: "文件"
+                    val fileUrl = com.qinglan.chat.data.HttpClient.normalizeUrl(
+                        fileSeg.str("url") ?: fileSeg.str("file")
+                    )
+                    val fileSize = fileSeg.str("size")?.toLongOrNull()
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+                        modifier = Modifier.widthIn(max = 240.dp).combinedClickable(
+                            onClick = {
+                                if (!fileUrl.isNullOrBlank()) {
+                                    try {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(fileUrl)))
+                                    } catch (_: Exception) {
+                                        Toast.makeText(context, "无法打开文件", Toast.LENGTH_SHORT).show()
+                                    }
+                                } else {
+                                    Toast.makeText(context, "文件地址不可用", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            onLongClick = onLongPress
+                        )
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("📄", fontSize = 24.sp)
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(fileName, fontWeight = FontWeight.Medium, fontSize = 14.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    buildString {
+                                        append("文件")
+                                        if (fileSize != null && fileSize > 0) {
+                                            val kb = fileSize / 1024.0
+                                            append(" · ")
+                                            append(
+                                                when {
+                                                    kb < 1024 -> "%.1f KB".format(kb)
+                                                    kb < 1024 * 1024 -> "%.1f MB".format(kb / 1024.0)
+                                                    else -> "%.2f GB".format(kb / 1024.0 / 1024.0)
+                                                }
+                                            )
+                                        }
+                                    },
+                                    fontSize = 11.5.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            Text("打开 ›", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }
@@ -535,7 +594,26 @@ private fun MarkdownBubble(md: QQMarkdownCard, onLongPress: () -> Unit) {
                                     onClick = {
                                         val data = btn.data
                                         if (!data.isNullOrBlank()) {
-                                            Toast.makeText(context, "按钮：${btn.label}", Toast.LENGTH_SHORT).show()
+                                            val isLink = data.startsWith("http://", true) || data.startsWith("https://", true) || data.contains("://")
+                                            if (isLink) {
+                                                try {
+                                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(data)))
+                                                } catch (_: Exception) {
+                                                    Toast.makeText(context, "无法打开链接", Toast.LENGTH_SHORT).show()
+                                                }
+                                            } else if (data.length <= 64 && (data.startsWith("mqq", true) || data.startsWith("qq", true))) {
+                                                try {
+                                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(data)))
+                                                } catch (_: Exception) {
+                                                    Toast.makeText(context, btn.label, Toast.LENGTH_SHORT).show()
+                                                }
+                                            } else {
+                                                val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                                cm.setPrimaryClip(android.content.ClipData.newPlainText("卡片按钮", data))
+                                                Toast.makeText(context, "已复制：${btn.label}", Toast.LENGTH_SHORT).show()
+                                            }
+                                        } else {
+                                            Toast.makeText(context, btn.label, Toast.LENGTH_SHORT).show()
                                         }
                                     },
                                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp)

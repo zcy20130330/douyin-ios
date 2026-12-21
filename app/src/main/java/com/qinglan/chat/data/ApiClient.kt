@@ -177,6 +177,17 @@ object ApiClient {
         return sendSegments(target, listOf(seg))
     }
 
+    suspend fun sendFile(target: ChatTarget, uploaded: UploadResult, filename: String): SendResult {
+        val seg = JSONObject().apply {
+            put("type", "file")
+            put("data", JSONObject().apply {
+                put("file", "cpmedia:${uploaded.id}")
+                put("name", filename)
+            })
+        }
+        return sendSegments(target, listOf(seg))
+    }
+
     suspend fun sendContact(target: ChatTarget, type: String, id: String): SendResult {
         val seg = JSONObject().apply {
             put("type", "contact")
@@ -237,5 +248,95 @@ object ApiClient {
             val msg = json.optJSONObject("error")?.optStringOrNull("message")
             throw ApiException(msg ?: "上传失败（HTTP ${resp.code}）", offline = resp.code >= 500)
         }
+    }
+
+    fun downloadBytes(url: String): ByteArray? {
+        return try {
+            val req = Request.Builder().url(url).get().build()
+            HttpClient.client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) null else resp.body?.bytes()
+            }
+        } catch (_: Exception) { null }
+    }
+
+    // MARK: - 212 Relay（群管理 / 群详情 / 公告 / 文件 / 精华）
+
+    private fun relayOnce(action: String, params: JSONObject): Any? {
+        val request = Request.Builder()
+            .url(AppConfig.apiUrl("/relay/$action"))
+            .post(params.toString().toRequestBody("application/json".toMediaType()))
+            .build()
+        val response = try {
+            HttpClient.client.newCall(request).execute()
+        } catch (e: IOException) {
+            throw ApiException("网络错误：${e.message ?: "连接失败"}", e, offline = true)
+        }
+        response.use { resp ->
+            val text = resp.body?.string().orEmpty()
+            val obj = try { JSONObject(text) } catch (_: Exception) {
+                throw ApiException("服务器返回非 JSON 响应（HTTP ${resp.code}）", offline = resp.code >= 500)
+            }
+            val status = obj.optStringOrNull("status")
+            val retcode = obj.optIntFlex("retcode") ?: -1
+            if (status == "ok" && retcode == 0) return obj.opt("data")
+            val msg = obj.optStringOrNull("wording") ?: obj.optStringOrNull("message")
+                ?: obj.optStringOrNull("error") ?: "操作失败"
+            throw ApiException(msg, offline = false)
+        }
+    }
+
+    suspend fun relayRequest(action: String, params: JSONObject = JSONObject()): JSONObject? = withRetry {
+        val raw = relayOnce(action, params)
+        raw as? JSONObject
+    }
+
+    suspend fun relayArray(action: String, params: JSONObject = JSONObject()): JSONArray? = withRetry {
+        val raw = relayOnce(action, params)
+        raw as? JSONArray
+    }
+
+    suspend fun relayAction(action: String, params: JSONObject = JSONObject()) {
+        withRetry { relayOnce(action, params); true }
+    }
+
+    suspend fun groupMembers(groupId: Long): List<MemberItem> = withRetry {
+        val data = executeJson("GET", "/groups/$groupId/members", timeoutSeconds = 40)
+        jsonArrayItems(data.optJSONArray("members")).map { ExtraParser.parseMember(it) }
+    }
+
+    suspend fun friendProfile(userId: Long): FriendProfile = withRetry {
+        val data = executeJson("GET", "/friends/$userId/profile", timeoutSeconds = 40)
+        ExtraParser.parseFriendProfile(data, userId)
+    }
+
+    suspend fun setFriendRemark(userId: Long, remark: String): FriendProfile? = withRetry {
+        val body = JSONObject().put("remark", remark).toString()
+        val data = executeJson("POST", "/friends/$userId/remark", body = body, timeoutSeconds = 40)
+        ExtraParser.parseFriendProfile(data, userId)
+    }
+
+    suspend fun friendRequests(): List<FriendRequestItem> = withRetry {
+        val data = executeJson("GET", "/friend-requests", timeoutSeconds = 40)
+        jsonArrayItems(data.optJSONArray("requests")).map { ExtraParser.parseFriendRequest(it) }
+    }
+
+    suspend fun decideFriendRequest(flag: String, approve: Boolean) {
+        val body = JSONObject().put("flag", flag).put("approve", approve).toString()
+        executeJson("POST", "/friend-requests/decision", body = body, timeoutSeconds = 40)
+    }
+
+    suspend fun groupJoinRequests(groupId: Long): List<GroupJoinRequestItem> = withRetry {
+        val data = executeJson("GET", "/groups/$groupId/join-requests", timeoutSeconds = 40)
+        jsonArrayItems(data.optJSONArray("requests")).map { ExtraParser.parseGroupJoinRequest(it) }
+    }
+
+    suspend fun decideGroupJoinRequest(groupId: Long, flag: String, approve: Boolean) {
+        val body = JSONObject().put("flag", flag).put("approve", approve).toString()
+        executeJson("POST", "/groups/$groupId/join-requests/decision", body = body, timeoutSeconds = 40)
+    }
+
+    suspend fun consoleOverview(): ConsoleOverviewLite = withRetry {
+        val data = executeJson("GET", "/console/overview", timeoutSeconds = 40)
+        ExtraParser.parseConsole(data)
     }
 }

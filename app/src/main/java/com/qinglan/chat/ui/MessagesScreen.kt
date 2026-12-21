@@ -65,17 +65,21 @@ import kotlinx.coroutines.launch
 @Composable
 fun MessagesScreen(
     state: UiState,
+    vm: com.qinglan.chat.data.ChatViewModel,
     onOpen: (ChatTarget) -> Unit,
     onRefresh: suspend () -> Unit
 ) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var refreshing by remember { mutableStateOf(false) }
     var showPlusMenu by remember { mutableStateOf(false) }
-    var dialog by remember { mutableStateOf<String?>(null) }
-    var friendQq by remember { mutableStateOf("") }
     var showProfile by remember { mutableStateOf(false) }
-    val clipboard = LocalClipboardManager.current
+    var showFileTransfer by remember { mutableStateOf(false) }
+    var showScanner by remember { mutableStateOf(false) }
+
+    if (showScanner) {
+        QRScannerScreen(onClose = { showScanner = false })
+        return
+    }
 
     Scaffold(
         topBar = {
@@ -121,21 +125,13 @@ fun MessagesScreen(
                         Icon(Icons.Filled.Add, contentDescription = "更多")
                     }
                     DropdownMenu(expanded = showPlusMenu, onDismissRequest = { showPlusMenu = false }) {
-                        DropdownMenuItem(text = { Text("发起群聊") }, onClick = {
+                        DropdownMenuItem(text = { Text("传文件") }, onClick = {
                             showPlusMenu = false
-                            dialog = "群聊功能请在已加入的群里发起，新群请联系管理员创建。"
+                            showFileTransfer = true
                         })
-                        DropdownMenuItem(text = { Text("加好友") }, onClick = {
+                        DropdownMenuItem(text = { Text("扫一扫") }, onClick = {
                             showPlusMenu = false
-                            dialog = "add_friend"
-                        })
-                        DropdownMenuItem(text = { Text("刷新数据") }, onClick = {
-                            showPlusMenu = false
-                            scope.launch {
-                                refreshing = true
-                                onRefresh()
-                                refreshing = false
-                            }
+                            showScanner = true
                         })
                     }
                 }
@@ -181,103 +177,10 @@ fun MessagesScreen(
     }
 
     if (showProfile) {
-        val me = state.me
-        ModalBottomSheet(
-            onDismissRequest = { showProfile = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 30.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Avatar(me?.avatar, me?.displayName ?: "QQ", 68.dp)
-                Spacer(Modifier.height(10.dp))
-                Text(me?.displayName ?: "QQ", fontWeight = FontWeight.SemiBold, fontSize = 19.sp)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    if ((me?.userId ?: 0) > 0) "QQ ${me?.userId}" else "未获取到账号",
-                    fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (state.connected) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        "同时在线 ${state.onlineClients.coerceAtLeast(1)} 台设备",
-                        fontSize = 12.5.sp,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    if (state.onlineClientList.isNotEmpty()) {
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            state.onlineClientList.joinToString("  ·  ") { onlineClientLabel(it) },
-                            fontSize = 11.5.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 8.dp)
-                        )
-                    }
-                }
-                Spacer(Modifier.height(18.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedButton(onClick = {
-                        me?.let {
-                            if (it.userId > 0) {
-                                clipboard.setText(androidx.compose.ui.text.AnnotatedString(it.userId.toString()))
-                                Toast.makeText(context, "已复制 QQ 号", Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                    }) { Text("复制 QQ 号") }
-                    Button(onClick = {
-                        showProfile = false
-                        scope.launch {
-                            refreshing = true
-                            onRefresh()
-                            refreshing = false
-                        }
-                    }) { Text("刷新数据") }
-                }
-            }
-        }
+        ProfileSheet(state = state, vm = vm, onDismiss = { showProfile = false })
     }
-
-    when (dialog) {
-        "add_friend" -> AlertDialog(
-            onDismissRequest = { dialog = null },
-            title = { Text("加好友") },
-            text = {
-                Column {
-                    Text("输入对方的 QQ 号，复制验证消息后发送给对方。", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.height(10.dp))
-                    OutlinedTextField(
-                        value = friendQq,
-                        onValueChange = { friendQq = it.filter { c -> c.isDigit() }.take(14) },
-                        label = { Text("对方 QQ 号") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    val qq = friendQq.trim()
-                    if (qq.isNotEmpty()) {
-                        clipboard.setText(androidx.compose.ui.text.AnnotatedString("你好，我想加你为 QQ 好友，我的 QQ 是 ${state.me?.userId ?: ""}"))
-                        Toast.makeText(context, "已复制验证消息", Toast.LENGTH_SHORT).show()
-                    }
-                    dialog = null
-                }) { Text("复制验证消息") }
-            },
-            dismissButton = { TextButton(onClick = { dialog = null }) { Text("关闭") } }
-        )
-        null -> Unit
-        else -> AlertDialog(
-            onDismissRequest = { dialog = null },
-            title = { Text("提示") },
-            text = { Text(dialog ?: "") },
-            confirmButton = { TextButton(onClick = { dialog = null }) { Text("知道了") } }
-        )
+    if (showFileTransfer) {
+        FileTransferSheet(state = state, vm = vm, onDismiss = { showFileTransfer = false })
     }
 }
 

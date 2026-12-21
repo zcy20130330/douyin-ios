@@ -1,0 +1,656 @@
+package com.qinglan.chat.ui
+
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.qinglan.chat.data.ChatTarget
+import com.qinglan.chat.data.ChatViewModel
+import com.qinglan.chat.data.FriendProfile
+import com.qinglan.chat.data.GroupItem
+import com.qinglan.chat.data.GroupNoticeItem
+import com.qinglan.chat.data.MemberItem
+import com.qinglan.chat.data.TargetKind
+import com.qinglan.chat.data.UiState
+import kotlinx.coroutines.launch
+
+enum class InfoPage {
+    MAIN, MEMBERS, NOTICES, FILES, ALBUM, ESSENCE, SEARCH, JOIN_REQUESTS, GROUP_ADMIN
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ConversationInfoSheet(
+    target: ChatTarget,
+    state: UiState,
+    vm: ChatViewModel,
+    onDismiss: () -> Unit,
+    onOpenTarget: (ChatTarget) -> Unit,
+    onPreviewImage: (String) -> Unit
+) {
+    var page by remember(target) { mutableStateOf(InfoPage.MAIN) }
+    var manageMember by remember { mutableStateOf<MemberItem?>(null) }
+    var cardPicker by remember { mutableStateOf<Pair<String, String>?>(null) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ) {
+        Column(
+            Modifier.fillMaxWidth().heightIn(min = 480.dp, max = 760.dp).padding(bottom = 14.dp)
+        ) {
+            val picker = cardPicker
+            val managing = manageMember
+            if (picker != null) {
+                SendCardPage(
+                    cardType = picker.first,
+                    cardId = picker.second,
+                    state = state,
+                    vm = vm,
+                    onBack = { cardPicker = null },
+                    onSent = { onCloseOrDismiss(onDismiss) }
+                )
+            } else if (managing != null && target.kind == TargetKind.GROUP) {
+                MemberManagePage(
+                    groupId = target.id,
+                    member = managing,
+                    state = state,
+                    vm = vm,
+                    onBack = { manageMember = null }
+                )
+            } else if (page == InfoPage.MAIN) {
+                if (target.kind == TargetKind.GROUP) {
+                    GroupInfoMain(
+                        groupId = target.id,
+                        state = state,
+                        vm = vm,
+                        onClose = onDismiss,
+                        onOpenTarget = onOpenTarget,
+                        onSendCard = { cardPicker = "group" to target.id.toString() },
+                        onPage = { page = it },
+                        onMemberManage = { manageMember = it }
+                    )
+                } else {
+                    FriendInfoMain(
+                        userId = target.id,
+                        state = state,
+                        vm = vm,
+                        onClose = onDismiss,
+                        onOpenTarget = onOpenTarget,
+                        onSendCard = { cardPicker = "person" to target.id.toString() }
+                    )
+                }
+            } else {
+                val title = when (page) {
+                    InfoPage.MEMBERS -> "群成员"
+                    InfoPage.NOTICES -> "群公告"
+                    InfoPage.FILES -> "群文件"
+                    InfoPage.ALBUM -> "相册"
+                    InfoPage.ESSENCE -> "精华消息"
+                    InfoPage.SEARCH -> "查找聊天记录"
+                    InfoPage.JOIN_REQUESTS -> "入群申请"
+                    InfoPage.GROUP_ADMIN -> "群管理"
+                    else -> ""
+                }
+                SubPageHeader(title) { page = InfoPage.MAIN }
+                when (page) {
+                    InfoPage.MEMBERS -> GroupMembersPage(
+                        groupId = target.id, state = state, vm = vm,
+                        onMemberClick = { manageMember = it },
+                        onManageGroup = { page = InfoPage.GROUP_ADMIN }
+                    )
+                    InfoPage.NOTICES -> GroupNoticesPage(groupId = target.id, state = state, vm = vm)
+                    InfoPage.FILES -> GroupFilesContent(groupId = target.id, vm = vm)
+                    InfoPage.ALBUM -> GroupAlbumPage(target = target, state = state, onPreviewImage = onPreviewImage)
+                    InfoPage.ESSENCE -> GroupEssencePage(groupId = target.id, state = state, vm = vm, onPreviewImage = onPreviewImage)
+                    InfoPage.SEARCH -> ChatHistorySearchPage(target = target, state = state, onOpenTarget = onOpenTarget)
+                    InfoPage.JOIN_REQUESTS -> GroupJoinRequestsPage(groupId = target.id, state = state, vm = vm)
+                    InfoPage.GROUP_ADMIN -> GroupAdminPage(
+                        groupId = target.id, state = state, vm = vm,
+                        onMembers = { page = InfoPage.MEMBERS }
+                    )
+                    else -> Unit
+                }
+            }
+        }
+    }
+}
+
+private fun onCloseOrDismiss(onDismiss: () -> Unit) = onDismiss()
+
+@Composable
+fun SubPageHeader(title: String, onBack: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(onClick = onBack) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+        }
+        Text(title, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+    }
+}
+
+@Composable
+private fun PageTitle(title: String, onClose: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 18.dp, end = 6.dp, top = 2.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(title, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, modifier = Modifier.weight(1f))
+        IconButton(onClick = onClose) {
+            Icon(Icons.Filled.Close, contentDescription = "关闭")
+        }
+    }
+}
+
+@Composable
+private fun ActionRow(
+    title: String,
+    subtitle: String? = null,
+    titleColor: Color = MaterialTheme.colorScheme.onSurface,
+    trailing: (@Composable () -> Unit)? = null,
+    onClick: (() -> Unit)? = null
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 18.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 15.5.sp, color = titleColor)
+            if (!subtitle.isNullOrBlank()) {
+                Text(subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (trailing != null) {
+            Spacer(Modifier.width(10.dp))
+            trailing()
+        } else if (onClick != null) {
+            Text("›", fontSize = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+    ChatRowDivider(startPadding = 18.dp)
+}
+
+@Composable
+private fun CardBox(content: @Composable () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)
+    ) {
+        Column(Modifier.fillMaxWidth()) { content() }
+    }
+}
+
+@Composable
+private fun ColumnScope.GroupInfoMain(
+    groupId: Long,
+    state: UiState,
+    vm: ChatViewModel,
+    onClose: () -> Unit,
+    onOpenTarget: (ChatTarget) -> Unit,
+    onSendCard: () -> Unit,
+    onPage: (InfoPage) -> Unit,
+    onMemberManage: (MemberItem) -> Unit
+) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
+    val group = state.groups.firstOrNull { it.groupId == groupId }
+    val meId = state.me?.userId ?: 0
+    val members = state.groupMembers[groupId].orEmpty()
+    val meMember = members.firstOrNull { it.userId == meId }
+    val myRole = meMember?.role ?: "member"
+    val canManage = myRole == "owner" || myRole == "admin"
+    val prefs = remember { context.getSharedPreferences("qinglan_android_cache", android.content.Context.MODE_PRIVATE) }
+    var remark by remember(groupId) { mutableStateOf(prefs.getString("group_remark_$groupId", "") ?: "") }
+    var notices by remember(groupId) { mutableStateOf<List<GroupNoticeItem>>(emptyList()) }
+    var editKind by remember { mutableStateOf<String?>(null) }
+    var confirmLeave by remember { mutableStateOf(false) }
+
+    LaunchedEffect(groupId) {
+        vm.loadGroupMembers(groupId)
+        notices = vm.fetchGroupNotices(groupId)
+    }
+
+    Column(Modifier.fillMaxWidth().weight(1f)) {
+        PageTitle("群聊信息", onClose)
+        LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
+            item {
+                // 群头部
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Avatar(group?.avatar, group?.displayName ?: "群", 68.dp)
+                    Spacer(Modifier.height(8.dp))
+                    Text(group?.displayName ?: "群聊", fontWeight = FontWeight.SemiBold, fontSize = 19.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "群号 $groupId" + (group?.memberCount?.takeIf { it > 0 }?.let { " · $it 人" } ?: ""),
+                        fontSize = 12.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.clickable {
+                            clipboard.setText(AnnotatedString(groupId.toString()))
+                            Toast.makeText(context, "已复制群号", Toast.LENGTH_SHORT).show()
+                        }
+                    )
+                }
+            }
+            item { SectionTitle("群资料") }
+            item {
+                CardBox {
+                    ActionRow("群名称", group?.groupName ?: "—", onClick = if (canManage) ({ editKind = "name" }) else null)
+                    ActionRow("群备注", remark.ifBlank { "未设置" }, onClick = { editKind = "remark" })
+                    ActionRow(
+                        "群公告",
+                        notices.firstOrNull()?.text?.lineSequence()?.firstOrNull()?.takeIf { it.isNotBlank() } ?: "暂无公告",
+                        onClick = { onPage(InfoPage.NOTICES) }
+                    )
+                    ActionRow("我在本群的昵称", meMember?.card?.ifBlank { meMember.nickname }.orEmpty().ifBlank { state.me?.displayName ?: "未设置" }, onClick = { editKind = "card" })
+                }
+            }
+            item {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("群成员", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    Spacer(Modifier.width(6.dp))
+                    Text("${members.size.takeIf { it > 0 } ?: group?.memberCount ?: 0} 人", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.weight(1f))
+                    Text("查看全部 ›", fontSize = 13.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.clickable { onPage(InfoPage.MEMBERS) })
+                }
+            }
+            item {
+                if (state.memberLoading.contains(groupId) && members.isEmpty()) {
+                    Row(Modifier.fillMaxWidth().padding(20.dp), horizontalArrangement = Arrangement.Center) { LoadingCenter() }
+                } else if (members.isEmpty()) {
+                    Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.Center) {
+                        Text("点击查看全部成员", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                } else {
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        members.take(16).forEach { m ->
+                            Column(
+                                Modifier.width(58.dp).clickable {
+                                    if (m.userId == meId) {
+                                        editKind = "card"
+                                    } else if (canManage) {
+                                        onMemberManage(m)
+                                    } else {
+                                        Toast.makeText(context, "${m.displayName}（QQ ${m.userId}）", Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Box {
+                                    Avatar(m.avatar, m.displayName, 44.dp)
+                                    if (m.role == "owner" || m.role == "admin") {
+                                        Surface(
+                                            color = if (m.role == "owner") Color(0xFFF5A623) else MaterialTheme.colorScheme.primary,
+                                            shape = RoundedCornerShape(4.dp),
+                                            modifier = Modifier.align(Alignment.BottomCenter).padding(top = 30.dp)
+                                        ) {
+                                            Text(
+                                                if (m.role == "owner") "群主" else "管理",
+                                                fontSize = 8.5.sp, color = Color.White,
+                                                modifier = Modifier.padding(horizontal = 3.dp, vertical = 0.5.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                Spacer(Modifier.height(3.dp))
+                                Text(m.displayName, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+            }
+            item {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    GroupAppTile("文件", "📁", Modifier.weight(1f)) { onPage(InfoPage.FILES) }
+                    GroupAppTile("相册", "🖼", Modifier.weight(1f)) { onPage(InfoPage.ALBUM) }
+                    GroupAppTile("精华消息", "⭐", Modifier.weight(1f)) { onPage(InfoPage.ESSENCE) }
+                }
+            }
+            item { SectionTitle("群聊设置") }
+            item {
+                CardBox {
+                    ActionRow(
+                        "查找聊天记录", "图片、视频、文件等",
+                        trailing = { Icon(Icons.Filled.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                        onClick = { onPage(InfoPage.SEARCH) }
+                    )
+                    if (canManage) {
+                        ActionRow("进群申请", "审核新成员申请", onClick = { onPage(InfoPage.JOIN_REQUESTS) })
+                        ActionRow("群管理", "全员禁言、成员管理", onClick = { onPage(InfoPage.GROUP_ADMIN) })
+                    }
+                    ActionRow("设为置顶", trailing = {
+                        Switch(
+                            checked = state.pinnedKeys.contains("group:$groupId"),
+                            onCheckedChange = { vm.togglePin("group:$groupId") }
+                        )
+                    })
+                    ActionRow("消息免打扰", trailing = {
+                        Switch(
+                            checked = state.mutedKeys.contains("group:$groupId"),
+                            onCheckedChange = { vm.toggleMute("group:$groupId") }
+                        )
+                    })
+                    ActionRow("发送群名片", "把本群推荐给好友或其他群", onClick = onSendCard)
+                }
+            }
+            item {
+                TextButton(
+                    onClick = { confirmLeave = true },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    Text("退出群聊", color = MaterialTheme.colorScheme.error)
+                }
+            }
+        }
+    }
+
+    val ek = editKind
+    if (ek != null) {
+        val title = when (ek) { "name" -> "修改群名称"; "remark" -> "设置群备注"; else -> "修改我在本群的昵称" }
+        val initial = when (ek) {
+            "name" -> group?.groupName.orEmpty()
+            "remark" -> remark
+            else -> meMember?.card.orEmpty()
+        }
+        TextEditDialog(
+            title = title,
+            initial = initial,
+            hint = "",
+            onDismiss = { editKind = null },
+            onConfirm = { value ->
+                editKind = null
+                scope.launch {
+                    when (ek) {
+                        "name" -> {
+                            if (value.isNotBlank()) {
+                                val ok = vm.renameGroup(groupId, value)
+                                Toast.makeText(context, if (ok) "群名称已修改" else "修改失败", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                        "remark" -> {
+                            remark = value
+                            prefs.edit().putString("group_remark_$groupId", value).apply()
+                        }
+                        "card" -> {
+                            val ok = vm.setGroupCard(groupId, meId, value)
+                            Toast.makeText(context, if (ok) "群昵称已修改" else "修改失败", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+        )
+    }
+
+    if (confirmLeave) {
+        AlertDialog(
+            onDismissRequest = { confirmLeave = false },
+            title = { Text("退出群聊") },
+            text = { Text("退出后将不再接收该群消息，可在 QQ 中重新加入。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmLeave = false
+                    scope.launch {
+                        val ok = vm.leaveGroup(groupId)
+                        if (ok) {
+                            Toast.makeText(context, "已退出群聊", Toast.LENGTH_SHORT).show()
+                            onClose()
+                        } else {
+                            Toast.makeText(context, "退出失败", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }) { Text("退出群聊", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text("取消") } }
+        )
+    }
+}
+
+@Composable
+private fun GroupAppTile(label: String, emoji: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+        modifier = modifier.clickable(onClick = onClick)
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(vertical = 13.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(emoji, fontSize = 21.sp)
+            Spacer(Modifier.height(4.dp))
+            Text(label, fontSize = 13.sp)
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.FriendInfoMain(
+    userId: Long,
+    state: UiState,
+    vm: ChatViewModel,
+    onClose: () -> Unit,
+    onOpenTarget: (ChatTarget) -> Unit,
+    onSendCard: () -> Unit
+) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
+    val friend = state.friends.firstOrNull { it.userId == userId }
+    val profile = state.friendProfiles[userId]
+    var editRemark by remember { mutableStateOf(false) }
+
+    LaunchedEffect(userId) {
+        vm.refreshFriendProfile(userId)
+    }
+
+    Column(Modifier.fillMaxWidth().weight(1f)) {
+        PageTitle("个人资料", onClose)
+        LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
+            item {
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Avatar(profile?.avatar ?: friend?.avatar, friend?.displayName ?: "QQ $userId", 72.dp)
+                    Spacer(Modifier.height(8.dp))
+                    Text(friend?.displayName ?: "QQ $userId", fontWeight = FontWeight.SemiBold, fontSize = 19.sp)
+                    Spacer(Modifier.height(4.dp))
+                    Text("QQ $userId", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            item { SectionTitle("资料") }
+            item {
+                CardBox {
+                    ActionRow("昵称", profile?.nickname ?: friend?.displayName ?: "—")
+                    ActionRow("备注", profile?.remark ?: friend?.remark ?: "未设置", onClick = { editRemark = true })
+                    ActionRow("QQ 号", userId.toString(), onClick = {
+                        clipboard.setText(AnnotatedString(userId.toString()))
+                        Toast.makeText(context, "已复制 QQ 号", Toast.LENGTH_SHORT).show()
+                    })
+                    profile?.sexText?.let { ActionRow("性别", it) }
+                    profile?.validAge?.let { ActionRow("年龄", "$it 岁") }
+                    profile?.birthdayText?.let { ActionRow("生日", it) }
+                    profile?.constellation?.let { ActionRow("星座", it) }
+                }
+            }
+            item { SectionTitle("操作") }
+            item {
+                CardBox {
+                    ActionRow("发消息", "打开与 ${friend?.displayName ?: "好友"} 的会话", onClick = {
+                        onClose()
+                        onOpenTarget(ChatTarget(TargetKind.FRIEND, userId))
+                    })
+                    ActionRow("发送个人名片", "把该好友推荐给其他会话", onClick = onSendCard)
+                }
+            }
+        }
+    }
+
+    if (editRemark) {
+        TextEditDialog(
+            title = "修改备注",
+            initial = profile?.remark ?: friend?.remark.orEmpty(),
+            hint = "留空则清除备注",
+            onDismiss = { editRemark = false },
+            onConfirm = { value ->
+                editRemark = false
+                scope.launch {
+                    val ok = vm.setFriendRemark(userId, value)
+                    Toast.makeText(context, if (ok) "备注已更新" else "修改失败", Toast.LENGTH_SHORT).show()
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun ColumnScope.SendCardPage(
+    cardType: String,
+    cardId: String,
+    state: UiState,
+    vm: ChatViewModel,
+    onBack: () -> Unit,
+    onSent: () -> Unit
+) {
+    Column(Modifier.fillMaxWidth().weight(1f)) {
+        SubPageHeader(if (cardType == "group") "发送群名片" else "发送个人名片", onBack)
+        Text(
+            "选择要发送到的会话",
+            fontSize = 12.5.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp)
+        )
+        LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
+            item { SectionTitle("群聊") }
+            items(state.groups.size) { idx ->
+                val g = state.groups[idx]
+                Row(
+                    Modifier.fillMaxWidth().clickable {
+                        vm.sendContactCard(cardType, cardId, ChatTarget(TargetKind.GROUP, g.groupId))
+                        onSent()
+                    }.padding(horizontal = 16.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Avatar(g.avatar, g.displayName, 42.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Text(g.displayName, fontSize = 15.5.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("群聊", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                ChatRowDivider(startPadding = 70.dp)
+            }
+            item { SectionTitle("好友") }
+            items(state.friends.size) { idx ->
+                val f = state.friends[idx]
+                Row(
+                    Modifier.fillMaxWidth().clickable {
+                        vm.sendContactCard(cardType, cardId, ChatTarget(TargetKind.FRIEND, f.userId))
+                        onSent()
+                    }.padding(horizontal = 16.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Avatar(f.avatar, f.displayName, 42.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Text(f.displayName, fontSize = 15.5.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("好友", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                ChatRowDivider(startPadding = 70.dp)
+            }
+        }
+    }
+}
+
+@Composable
+fun TextEditDialog(
+    title: String,
+    initial: String,
+    hint: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+    numeric: Boolean = false
+) {
+    var text by remember { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                singleLine = true,
+                placeholder = if (hint.isNotBlank()) ({ Text(hint, fontSize = 13.sp) }) else null,
+                modifier = Modifier.fillMaxWidth()
+            )
+        },
+        confirmButton = { TextButton(onClick = { onConfirm(text) }) { Text("保存") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
+    )
+}

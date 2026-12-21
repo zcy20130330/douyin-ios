@@ -1,6 +1,10 @@
 package com.qinglan.chat.ui
 
+import android.net.Uri
+import android.provider.OpenableColumns
 import android.widget.Toast
+import androidx.core.content.FileProvider
+import java.io.File
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -31,15 +35,21 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.EmojiEmotions
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Reply
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -122,8 +132,20 @@ fun ChatScreen(
     var previewUrl by remember { mutableStateOf<String?>(null) }
     var showFacePanel by remember { mutableStateOf(false) }
     var showChatInfo by remember { mutableStateOf(false) }
+    var showAttachMenu by remember { mutableStateOf(false) }
+    var cameraUri by remember { mutableStateOf<Uri?>(null) }
+    var savingMedia by remember { mutableStateOf(false) }
     var mentionDismissedFor by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
+
+    val myRole = if (target.kind == TargetKind.GROUP) {
+        state.groupMembers[target.id]?.firstOrNull { it.userId == meId }?.role ?: "member"
+    } else "member"
+    val canManageGroup = target.kind == TargetKind.GROUP && (myRole == "owner" || myRole == "admin")
+
+    LaunchedEffect(key) {
+        if (target.kind == TargetKind.GROUP) vm.loadGroupMembers(target.id)
+    }
 
     BackHandler { vm.closeConversation() }
 
@@ -160,6 +182,51 @@ fun ChatScreen(
         }
     }
 
+    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val uri = cameraUri
+        if (ok && uri != null) {
+            scope.launch {
+                val bytes = withContext(Dispatchers.IO) {
+                    try { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } } catch (_: Exception) { null }
+                }
+                if (bytes != null && bytes.isNotEmpty()) {
+                    vm.sendImage(target, bytes, "camera-${System.currentTimeMillis()}.jpg", "image/jpeg")
+                }
+            }
+        }
+    }
+    val launchCamera: () -> Unit = {
+        try {
+            val file = File(context.cacheDir, "camera_${System.currentTimeMillis()}.jpg")
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            cameraUri = uri
+            cameraLauncher.launch(uri)
+        } catch (_: Exception) {
+            Toast.makeText(context, "无法打开相机", Toast.LENGTH_SHORT).show()
+        }
+    }
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) launchCamera()
+        else Toast.makeText(context, "需要相机权限才能拍照", Toast.LENGTH_SHORT).show()
+    }
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val data = withContext(Dispatchers.IO) {
+                    try {
+                        val name = queryPickedName(context, uri, "文件")
+                        val mime = context.contentResolver.getType(uri) ?: "application/octet-stream"
+                        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        Triple(name, mime, bytes)
+                    } catch (_: Exception) { null }
+                }
+                if (data != null && data.third != null && data.third!!.isNotEmpty()) {
+                    vm.sendFile(target, data.third!!, data.first, data.second)
+                }
+            }
+        }
+    }
+
     val appendText: (String) -> Unit = { token ->
         val next = input.text + token
         input = TextFieldValue(next, TextRange(next.length))
@@ -176,12 +243,15 @@ fun ChatScreen(
         }
     }
 
-    val mentionTargets = remember(messages, meId) {
-        messages.filter { !it.isSelf(meId) }
+    val mentionTargets = remember(messages, meId, state.groupMembers[target.id]) {
+        val fromMembers = state.groupMembers[target.id].orEmpty()
+            .filter { it.userId != meId }
+            .map { Triple(it.userId, it.displayName, it.avatar) }
+        if (fromMembers.isNotEmpty()) fromMembers
+        else messages.filter { !it.isSelf(meId) }
             .map { Triple(it.sender?.userId, it.senderName, it.senderAvatar) }
             .distinctBy { it.second }
-            .take(30)
-    }
+    }.take(40)
     val showMentionSheet = target.kind == TargetKind.GROUP &&
         input.text.endsWith("@") && mentionTargets.isNotEmpty() && mentionDismissedFor != input.text
 
@@ -312,7 +382,7 @@ fun ChatScreen(
                                     )
                                 }
                                 IconButton(onClick = { replyTarget = null }, modifier = Modifier.size(32.dp)) {
-                                    Icon(Icons.Filled.Delete, contentDescription = "取消回复", modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Filled.Close, contentDescription = "取消回复", modifier = Modifier.size(18.dp))
                                 }
                             }
                         }
@@ -321,10 +391,8 @@ fun ChatScreen(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.Bottom
                     ) {
-                        IconButton(onClick = {
-                            imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        }) {
-                            Icon(Icons.Filled.Image, contentDescription = "发送图片")
+                        IconButton(onClick = { showAttachMenu = true }) {
+                            Icon(Icons.Filled.Add, contentDescription = "更多")
                         }
                         OutlinedTextField(
                             value = input,
@@ -375,11 +443,6 @@ fun ChatScreen(
                     modifier = Modifier.padding(horizontal = 22.dp, vertical = 8.dp)
                 )
                 Surface(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f), modifier = Modifier.fillMaxWidth().height(0.5.dp)) {}
-                ActionRow(Icons.Filled.ContentCopy, "复制") {
-                    clipboard.setText(AnnotatedString(msg.displayText.ifBlank { "[消息]" }))
-                    Toast.makeText(context, "已复制", Toast.LENGTH_SHORT).show()
-                    menuMsg = null
-                }
                 ActionRow(Icons.Filled.Reply, "回复") {
                     replyTarget = msg
                     menuMsg = null
@@ -388,15 +451,74 @@ fun ChatScreen(
                     forwardMsg = msg
                     menuMsg = null
                 }
-                if (mine && msg.messageId != null) {
+                ActionRow(Icons.Filled.ContentCopy, "复制") {
+                    clipboard.setText(AnnotatedString(msg.displayText.ifBlank { "[消息]" }))
+                    Toast.makeText(context, "已复制", Toast.LENGTH_SHORT).show()
+                    menuMsg = null
+                }
+                val saveUrl = msg.videoUrl ?: msg.imageUrl
+                if (!saveUrl.isNullOrBlank() && !savingMedia) {
+                    ActionRow(Icons.Filled.Download, "保存到相册") {
+                        menuMsg = null
+                        savingMedia = true
+                        scope.launch {
+                            val ok = MediaSaver.saveToGallery(context, saveUrl, msg.videoUrl != null)
+                            savingMedia = false
+                            Toast.makeText(context, if (ok) "已保存到相册" else "保存失败", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+                if ((mine || canManageGroup) && msg.messageId != null) {
                     ActionRow(Icons.Filled.Delete, "撤回") {
                         vm.recallMessage(msg, target)
                         menuMsg = null
                     }
                 }
+                if (canManageGroup && msg.messageId != null) {
+                    ActionRow(Icons.Filled.Star, "设为精华") {
+                        val mid = msg.messageId ?: return@ActionRow
+                        menuMsg = null
+                        scope.launch {
+                            val ok = vm.addEssenceMessage(mid)
+                            Toast.makeText(context, if (ok) "已设为精华消息" else "设置失败", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
                 ActionRow(Icons.Filled.Delete, "删除", tint = MaterialTheme.colorScheme.error) {
                     vm.deleteLocalMessage(msg, target)
                     menuMsg = null
+                }
+            }
+        }
+    }
+
+    // 输入框 + 号附件菜单（相册 / 拍照 / 文件）
+    if (showAttachMenu) {
+        ModalBottomSheet(
+            onDismissRequest = { showAttachMenu = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ) {
+            Column(Modifier.fillMaxWidth().padding(bottom = 26.dp)) {
+                Text(
+                    "发送",
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 16.sp,
+                    modifier = Modifier.padding(horizontal = 22.dp, vertical = 10.dp)
+                )
+                ActionRow(Icons.Filled.Image, "相册") {
+                    showAttachMenu = false
+                    imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }
+                ActionRow(Icons.Filled.CameraAlt, "拍照") {
+                    showAttachMenu = false
+                    val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+                        context, android.Manifest.permission.CAMERA
+                    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                    if (granted) launchCamera() else cameraPermissionLauncher.launch(android.Manifest.permission.CAMERA)
+                }
+                ActionRow(Icons.Filled.Folder, "文件") {
+                    showAttachMenu = false
+                    filePicker.launch(arrayOf("*/*"))
                 }
             }
         }
@@ -450,7 +572,7 @@ fun ChatScreen(
                     modifier = Modifier.padding(horizontal = 22.dp, vertical = 10.dp)
                 )
                 LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp)) {
-                    items(mentionTargets, key = { it.second }) { (_, name, avatar) ->
+                    items(mentionTargets, key = { it.first?.toString() ?: it.second }) { (_, name, avatar) ->
                         Row(
                             modifier = Modifier.fillMaxWidth().clickable {
                                 val base = input.text.dropLast(1)
@@ -509,56 +631,25 @@ fun ChatScreen(
         }
     }
 
-    // 聊天信息
+    // 聊天信息（对齐 iOS：群聊信息 / 个人资料）
     if (showChatInfo) {
-        ModalBottomSheet(
-            onDismissRequest = { showChatInfo = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 30.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(avatar, title, 54.dp)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(title, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            if (target.kind == TargetKind.GROUP) "群号 ${target.id}" else "QQ ${target.id}",
-                            fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        if (target.kind == TargetKind.GROUP) {
-                            Text(
-                                group?.memberCount?.let { "成员 $it 人" } ?: "群聊",
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                    OutlinedButton(onClick = {
-                        clipboard.setText(AnnotatedString(target.id.toString()))
-                        Toast.makeText(context, "已复制号码", Toast.LENGTH_SHORT).show()
-                    }) { Text("复制") }
+        ConversationInfoSheet(
+            target = target,
+            state = state,
+            vm = vm,
+            onDismiss = { showChatInfo = false },
+            onOpenTarget = { t ->
+                showChatInfo = false
+                if (t != target) {
+                    vm.closeConversation()
+                    vm.openConversation(t)
                 }
-                Spacer(Modifier.height(18.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                    Button(
-                        onClick = {
-                            showChatInfo = false
-                            scope.launch { vm.reloadConversation(target) }
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) { Text("刷新消息") }
-                    OutlinedButton(
-                        onClick = {
-                            showChatInfo = false
-                            scope.launch { listState.scrollToItem(0) }
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) { Text("回到底部") }
-                }
+            },
+            onPreviewImage = { url ->
+                showChatInfo = false
+                previewUrl = url
             }
-        }
+        )
     }
 
     // 全屏图片预览
@@ -568,19 +659,55 @@ fun ChatScreen(
             properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
         ) {
             Box(
-                modifier = Modifier.fillMaxSize().background(Color.Black)
-                    .clickable { previewUrl = null },
+                modifier = Modifier.fillMaxSize().background(Color.Black),
                 contentAlignment = Alignment.Center
             ) {
                 AsyncImage(
                     model = url,
                     contentDescription = "图片预览",
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxSize().clickable { previewUrl = null }
                 )
+                Row(
+                    modifier = Modifier.align(Alignment.TopEnd)
+                        .padding(top = 34.dp, end = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(color = Color.Black.copy(alpha = 0.5f), shape = RoundedCornerShape(50)) {
+                        IconButton(onClick = {
+                            if (!savingMedia) {
+                                savingMedia = true
+                                scope.launch {
+                                    val ok = MediaSaver.saveToGallery(context, url, false)
+                                    savingMedia = false
+                                    Toast.makeText(context, if (ok) "已保存到相册" else "保存失败", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }) {
+                            Icon(Icons.Filled.Download, contentDescription = "保存到相册", tint = Color.White)
+                        }
+                    }
+                    Surface(color = Color.Black.copy(alpha = 0.5f), shape = RoundedCornerShape(50)) {
+                        IconButton(onClick = { previewUrl = null }) {
+                            Icon(Icons.Filled.Close, contentDescription = "关闭", tint = Color.White)
+                        }
+                    }
+                }
             }
         }
     }
+}
+
+private fun queryPickedName(context: android.content.Context, uri: Uri, fallback: String): String {
+    try {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) {
+                val name = c.getString(0)
+                if (!name.isNullOrBlank()) return name
+            }
+        }
+    } catch (_: Exception) {}
+    return fallback
 }
 
 @Composable

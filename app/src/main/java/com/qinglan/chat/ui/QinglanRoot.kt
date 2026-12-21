@@ -61,14 +61,14 @@ fun QinglanRoot(vm: ChatViewModel = viewModel()) {
             when (tab) {
                 0 -> MessagesScreen(
                     state = state,
+                    vm = vm,
                     onOpen = { vm.openConversation(it) },
                     onRefresh = { vm.refreshAll() }
                 )
                 1 -> ContactsScreen(
                     state = state,
-                    onOpen = { vm.openConversation(it) },
-                    onSendContactCard = { type, id, target -> vm.sendContactCard(target, type, id) },
-                    onRefresh = { vm.refreshAll() }
+                    vm = vm,
+                    onOpen = { vm.openConversation(it) }
                 )
                 else -> SearchScreen(
                     state = state,

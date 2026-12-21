@@ -259,6 +259,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
         friends.forEach { f ->
+            val hasHistory = (f.lastMessageAt ?: 0) > 0 || (f.lastSeq ?: 0) > 0 ||
+                _state.value.messages[ChatTarget(TargetKind.FRIEND, f.userId).key()]?.isNotEmpty() == true
+            if (!hasHistory) return@forEach
             out.add(
                 ConversationItem(
                     target = ChatTarget(TargetKind.FRIEND, f.userId),

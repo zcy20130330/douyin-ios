@@ -192,7 +192,7 @@ struct PreviewRootView: View {
                     if let g = app.groups.first(where: { $0.groupId == gid }) ?? app.groups.first {
                         chatTarget = app.target(for: .group(g.groupId))
                     }
-                } else if page == "chat-group" || page == "group-manage" || page == "chat-menu-group" || page == "chat-menu-member" || page == "chat-menu-admin" {
+                } else if page == "chat-group" || page == "chat-cards" || page == "group-manage" || page == "chat-menu-group" || page == "chat-menu-member" || page == "chat-menu-admin" {
                     let picked = app.groups.first(where: { !($0.lastText ?? "").isEmpty }) ?? app.groups.first
                     if let g = picked {
                         chatTarget = app.target(for: .group(g.groupId))

@@ -128,10 +128,8 @@ struct ChatView: View {
             GeometryReader { scrollGeo in
                 // 坐标全部换算到 ScrollView 自身的 "chatRoot" 坐标系。
                 // safeAreaInsets.top 是全局安全区下缘；ScrollView 自身可能已经从导航栏下方开始，
-                // 需要减去 scrollGeo 全局 minY，避免把安全区重复叠加成“半屏吸顶”。
+                // 需要减去 scrollGeo 全局 minY，避免把安全区重复叠加成“半屏偏移”。
                 let scrollGlobalMinY = scrollGeo.frame(in: .global).minY
-                let pinY = max(0, scrollGeo.safeAreaInsets.top - scrollGlobalMinY)
-                let sticky = stickyGroupAvatar(frames: rowFrames, pinY: pinY)
                 ScrollView {
                     LazyVStack(spacing: 0) {
                         if app.messagesByConversation[target.key] == nil {
@@ -188,7 +186,7 @@ struct ChatView: View {
                                             .padding(.bottom, 4)
                                     }
                                     MessageBubble(message: msg, isGroup: target.isGroup, conversationKey: target.key,
-                                                  runPosition: pos, hideAvatar: sticky?.firstId == msg.id,
+                                                  runPosition: pos, hideAvatar: false,
                                                   onTapContact: { card in
                                                       let name = app.contactName(for: card, contextGroupId: groupIdValue)
                                                       let avatar = app.contactAvatar(for: card)
@@ -356,14 +354,6 @@ struct ChatView: View {
                             if top.isFinite && top > 0 && top < 10_000 { composerTopGlobal = top }
                             resetNewMessageStateIfAtBottom(frames: rowFrames)
                         }
-                }
-                .overlay(alignment: .topLeading) {
-                    if let sticky = sticky {
-                        stickyAvatarLayer(sticky,
-                                          pinY: pinY,
-                                          size: scrollGeo.size,
-                                          safeLeading: scrollGeo.safeAreaInsets.leading)
-                    }
                 }
                 .onAppear { scrollRootTopGlobal = scrollGlobalMinY }
                 .onChange(of: scrollGlobalMinY) { _, newValue in
@@ -805,73 +795,6 @@ struct ChatView: View {
         }
     }
 
-    // MARK: - 群聊连续消息头像吸顶
-
-    /// 找出视口顶部正在经过的连续消息段：首条头像滑到顶部后固定，直到末条消息顶部触顶再随它滑出
-    private func stickyGroupAvatar(frames: [Int: CGRect], pinY: CGFloat) -> StickyGroupAvatar? {
-        guard target.isGroup else { return nil }
-        let list = messages
-        guard list.count > 1 else { return nil }
-        let avatarSize: CGFloat = 36
-        var i = 0
-        while i < list.count {
-            let first = list[i]
-            guard !first.isMine, !first.isSystemEvent,
-                  let uid = first.sender?.userId ?? first.userId else {
-                i += 1
-                continue
-            }
-            var j = i
-            while j + 1 < list.count {
-                let next = list[j + 1]
-                guard !next.isMine, !next.isSystemEvent,
-                      let nid = next.sender?.userId ?? next.userId,
-                      nid == uid else { break }
-                j += 1
-            }
-            if j > i {
-                var anyVisible = false
-                var k = i
-                while k <= j {
-                    if frames[list[k].id] != nil {
-                        anyVisible = true
-                        break
-                    }
-                    k += 1
-                }
-                if anyVisible {
-                    let firstTop = frames[first.id]?.minY ?? -CGFloat.greatestFiniteMagnitude
-                    let lastTop = frames[list[j].id]?.minY ?? CGFloat.greatestFiniteMagnitude
-                    if firstTop < pinY {
-                        let y = max(firstTop, min(pinY, lastTop))
-                        if y > pinY - avatarSize - 0.5 && y <= pinY + 0.5 {
-                            return StickyGroupAvatar(firstId: first.id,
-                                                     avatarURL: first.sender?.avatar,
-                                                     y: y)
-                        }
-                    }
-                }
-            }
-            i = j + 1
-        }
-        return nil
-    }
-
-    @ViewBuilder
-    private func stickyAvatarLayer(_ sticky: StickyGroupAvatar,
-                                   pinY: CGFloat,
-                                   size: CGSize,
-                                   safeLeading: CGFloat) -> some View {
-        ZStack(alignment: .topLeading) {
-            AvatarView(urlString: sticky.avatarURL, size: 36)
-                .offset(x: 12 + safeLeading, y: sticky.y)
-                .accessibilityHidden(true)
-        }
-        .frame(width: size.width, height: size.height, alignment: .topLeading)
-        .clipped()
-        .allowsHitTesting(false)
-    }
-
     // MARK: - 新消息跟随
 
     /// 输入栏顶边在 "chatRoot" 局部坐标系里的 y（与 rowFrames 一致）
@@ -929,12 +852,6 @@ struct ChatView: View {
             loadingOlder = false
         }
     }
-}
-
-private struct StickyGroupAvatar {
-    let firstId: Int
-    let avatarURL: String?
-    let y: CGFloat
 }
 
 /// 苹果「信息」式的新消息起始标记

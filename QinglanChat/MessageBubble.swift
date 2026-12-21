@@ -251,22 +251,27 @@ struct MessageBubble: View {
 
     private func textBubble(_ text: String) -> some View {
         let fg = message.isMine ? Color.white : Color.primary
+        let faceOnlyEm = quotedMessage == nil ? QQFaceTextBuilder.singleFaceEm(in: text) : nil
         return VStack(alignment: .leading, spacing: 5) {
             if let q = quotedMessage {
                 replyQuote(q)
             }
             HStack(alignment: .bottom, spacing: 5) {
-                QQFaceTextBuilder.build(text, images: faceStore.images)
-                    .font(.system(size: 16))
-                    .foregroundStyle(fg)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(minWidth: text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 8 : 0, alignment: .leading)
-                    .layoutPriority(1)
+                if let em = faceOnlyEm {
+                    QQFaceStandaloneView(em: em, images: faceStore.images)
+                } else {
+                    QQFaceTextBuilder.build(text, images: faceStore.images)
+                        .font(.system(size: 16))
+                        .foregroundStyle(fg)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(minWidth: text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 8 : 0, alignment: .leading)
+                        .layoutPriority(1)
+                }
                 starBadge
             }
         }
-        .padding(.horizontal, quotedMessage == nil ? 14 : 9)
-        .padding(.vertical, quotedMessage == nil ? 8 : 9)
+        .padding(.horizontal, faceOnlyEm != nil ? 6 : (quotedMessage == nil ? 14 : 9))
+        .padding(.vertical, faceOnlyEm != nil ? 6 : (quotedMessage == nil ? 8 : 9))
         .background(bubbleBackground)
         .overlay(alignment: message.isMine ? .bottomLeading : .bottomTrailing) {
             reactionBadge
@@ -1022,16 +1027,15 @@ final class QQFaceImageStore: ObservableObject {
     @MainActor
     func ensureLoaded(_ ems: Set<String>) {
         for em in ems where images[em] == nil && !inFlight.contains(em) {
-            guard let url = QQFaceCatalog.imageURL(forEm: em) else { continue }
             inFlight.insert(em)
             Task { @MainActor [weak self] in
                 var attempt = 0
                 while self?.images[em] == nil {
                     do {
-                        let raw = try await ImageDiskCache.fetch(url)
-                        // 统一缩到 22pt，嵌入文本后行高与系统 emoji 接近
-                        let img = raw.preparingThumbnail(of: CGSize(width: 22, height: 22)) ?? raw
-                        self?.images[em] = img
+                        let raw = try await Self.loadFaceImage(em: em)
+                        // 保留 56/64px 的原始像素，只把逻辑尺寸设成 17pt，
+                        // 这样内联到 16pt 正文里不撑高行距、放大到单独表情时也不会糊
+                        self?.images[em] = Self.normalizedFaceImage(raw, logicalSide: 17)
                         break
                     } catch {
                         attempt += 1
@@ -1043,10 +1047,62 @@ final class QQFaceImageStore: ObservableObject {
             }
         }
     }
+
+    private static func loadFaceImage(em: String) async throws -> UIImage {
+        if let hd = QQFaceCatalog.imageURL(forEm: em),
+           let img = try? await ImageDiskCache.fetch(hd) {
+            return img
+        }
+        if let sd = QQFaceCatalog.fallbackImageURL(forEm: em),
+           let img = try? await ImageDiskCache.fetch(sd) {
+            return img
+        }
+        throw URLError(.badServerResponse)
+    }
+
+    private static func normalizedFaceImage(_ raw: UIImage, logicalSide: CGFloat) -> UIImage {
+        guard let cg = raw.cgImage else { return raw }
+        let pixelSide = CGFloat(max(cg.width, cg.height))
+        guard pixelSide > 0 else { return raw }
+        return UIImage(cgImage: cg, scale: pixelSide / logicalSide, orientation: raw.imageOrientation)
+    }
+}
+
+/// 单条消息只有一个 QQ 表情时放大展示，并按图片大小收紧气泡，去掉表情下方的大块空白
+struct QQFaceStandaloneView: View {
+    let em: String
+    let images: [String: UIImage]
+
+    var body: some View {
+        if let img = images[em] {
+            Image(uiImage: img)
+                .resizable()
+                .interpolation(.high)
+                .scaledToFit()
+                .frame(width: 36, height: 36)
+        } else if let face = QQFaceCatalog.face(id: em) {
+            Text("[\(face.name)]")
+                .font(.system(size: 16))
+                .fixedSize()
+        } else {
+            Text("[表情]")
+                .font(.system(size: 16))
+                .fixedSize()
+        }
+    }
 }
 
 /// 把文本里的 [表情名] 替换成内联 QQ 表情图片，和正文一起参与换行排版
 enum QQFaceTextBuilder {
+    /// 整条文本恰好只包含一个 QQ 表情时返回对应 em，用于单独表情气泡的紧凑排版
+    static func singleFaceEm(in text: String) -> String? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count >= 3, trimmed.hasPrefix("["), trimmed.hasSuffix("]") else { return nil }
+        let name = String(trimmed.dropFirst().dropLast())
+        guard !name.contains("["), !name.contains("]") else { return nil }
+        return QQFaceCatalog.face(name: name)?.em
+    }
+
     static func faceEms(in text: String) -> Set<String> {
         var ems = Set<String>()
         guard text.contains("[") else { return ems }

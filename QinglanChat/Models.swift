@@ -447,7 +447,13 @@ enum QQFaceCatalog {
     static func face(id: String) -> Face? { store.byID[id] }
     static func face(name: String) -> Face? { store.byName[name] }
 
+    /// QQ 表情 CDN 的高清 2x 图（56/64px），原版 e{em}.gif 只有 24px，放大后明显发糊
     static func imageURL(forEm em: String) -> URL? {
+        URL(string: "https://qzonestyle.gtimg.cn/qzone/em/e\(em)@2x.gif")
+    }
+
+    /// 2x 资源缺失时的兜底原图
+    static func fallbackImageURL(forEm em: String) -> URL? {
         URL(string: "https://qzonestyle.gtimg.cn/qzone/em/e\(em).gif")
     }
 

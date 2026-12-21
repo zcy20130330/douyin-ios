@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import Photos
 
 enum BubbleRunPosition {
     case single, first, middle, last
@@ -143,6 +144,13 @@ struct MessageBubble: View {
                             } label: {
                                 Label("复制", systemImage: "doc.on.doc")
                             }
+                            if canSaveCurrentMedia {
+                                Button {
+                                    saveCurrentMediaToAlbum()
+                                } label: {
+                                    Label("保存到相册", systemImage: "square.and.arrow.down")
+                                }
+                            }
                             if let recall = actions.onRecall {
                                 Button {
                                     recall()
@@ -200,6 +208,17 @@ struct MessageBubble: View {
         return nil
     }
 
+    private var primaryVideoURL: URL? {
+        guard let seg = message.videoSegment else { return nil }
+        if let s = seg.data.values["url"], let u = normalizedURL(s) { return u }
+        if let f = seg.data.values["file"], let u = normalizedURL(f) { return u }
+        return nil
+    }
+
+    private var canSaveCurrentMedia: Bool {
+        primaryImageURL != nil || primaryVideoURL != nil
+    }
+
     private var imageLoadKey: String {
         let urlPart = primaryImageURL?.absoluteString ?? "none"
         return "\(urlPart)#\(imageRetryToken)"
@@ -219,6 +238,8 @@ struct MessageBubble: View {
             cardBubble(card)
         } else if let md = message.markdownCard {
             markdownBubble(md)
+        } else if let videoURL = primaryVideoURL {
+            videoBubble(url: videoURL)
         } else if let url = primaryImageURL {
             imageBubble(url: url, fallback: message.displayText)
         } else if let seg = message.fileSegment {
@@ -296,10 +317,11 @@ struct MessageBubble: View {
                 .foregroundStyle(bodyColor)
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: quoteRadius, style: .continuous)
                 .fill(cardFill)
@@ -342,16 +364,17 @@ struct MessageBubble: View {
     @ViewBuilder
     private func imageBubble(url: URL, fallback: String) -> some View {
         let isSticker = message.isStickerImage
-        let placeholderShape = RoundedRectangle(cornerRadius: isSticker ? 12 : Theme.bubbleCornerRadius, style: .continuous)
+        let placeholderShape = bubbleRadiusShape
         if let uiImage = imageLoader.image {
             let displaySize = imageDisplaySize(uiImage)
             Group {
                 if isSticker {
-                    // 表情 / 贴图：透明底直接展示，不套气泡底色
+                    // 表情 / 贴图：透明底直接展示，不套气泡底色，但仍使用统一圆角
                     Image(uiImage: uiImage)
                         .resizable()
                         .scaledToFit()
                         .frame(width: displaySize.width, height: displaySize.height)
+                        .clipShape(bubbleRadiusShape)
                 } else {
                     Image(uiImage: uiImage)
                         .resizable()
@@ -394,6 +417,96 @@ struct MessageBubble: View {
             .buttonStyle(.plain)
             .accessibilityLabel(isSticker ? "表情" : "图片")
         }
+    }
+
+    @ViewBuilder
+    private func videoBubble(url: URL) -> some View {
+        ZStack {
+            bubbleRadiusShape
+                .fill(Color(.secondarySystemGroupedBackground))
+            LinearGradient(colors: [Color.black.opacity(0.12), Color.black.opacity(0.38)],
+                           startPoint: .top, endPoint: .bottom)
+                .clipShape(bubbleRadiusShape)
+            VStack(spacing: 8) {
+                Image(systemName: "play.circle.fill")
+                    .font(.system(size: 42, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.94))
+                    .shadow(color: Color.black.opacity(0.25), radius: 4, y: 1)
+                Text("视频")
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.9))
+            }
+        }
+        .frame(width: 200, height: 140)
+        .clipShape(bubbleRadiusShape)
+        .overlay(alignment: message.isMine ? .bottomLeading : .bottomTrailing) {
+            reactionBadge
+        }
+        .contentShape(bubbleRadiusShape)
+        .accessibilityLabel("视频，长按可保存到相册")
+    }
+
+    /// 保存当前图片 / 视频消息到系统相册（需要相册写入权限）
+    private func saveCurrentMediaToAlbum() {
+        Task { @MainActor in
+            let status: PHAuthorizationStatus = await withCheckedContinuation { continuation in
+                PHPhotoLibrary.requestAuthorization(for: .addOnly) { value in
+                    continuation.resume(returning: value)
+                }
+            }
+            guard status == .authorized || status == .limited else { return }
+
+            if primaryImageURL != nil {
+                var image = imageLoader.image
+                if image == nil, let url = primaryImageURL {
+                    image = try? await ChatImageCache.fetch(url)
+                }
+                guard let image else { return }
+                PHPhotoLibrary.shared().performChanges({
+                    _ = PHAssetChangeRequest.creationRequestForAsset(from: image)
+                }, completionHandler: nil)
+                return
+            }
+
+            guard let videoURL = primaryVideoURL,
+                  let localFile = try? await downloadVideoFile(videoURL) else { return }
+            PHPhotoLibrary.shared().performChanges({
+                _ = PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: localFile)
+            }, completionHandler: { _, _ in
+                try? FileManager.default.removeItem(at: localFile)
+            })
+        }
+    }
+
+    private func downloadVideoFile(_ url: URL) async throws -> URL {
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 90)
+        req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
+                     forHTTPHeaderField: "User-Agent")
+        if let host = url.host?.lowercased(),
+           host.contains("qlogo") || host.contains("qpic") || host.hasSuffix("qq.com")
+            || host.hasSuffix("qq.com.cn") || host.contains("gtimg.cn") {
+            req.setValue("https://qzone.qq.com/", forHTTPHeaderField: "Referer")
+        }
+        if url.path.contains("/edge/v1/client/media/"),
+           let comps = URLComponents(url: url, resolvingAgainstBaseURL: false),
+           let key = comps.queryItems?.first(where: { $0.name == "key" })?.value, !key.isEmpty {
+            req.setValue(key, forHTTPHeaderField: "X-Access-Key")
+        }
+        req.setValue("video/*,*/*;q=0.8", forHTTPHeaderField: "Accept")
+        req.setValue("zh-CN,zh;q=0.9", forHTTPHeaderField: "Accept-Language")
+
+        let session = URLSession(configuration: .default,
+                                 delegate: SelfSignedTrustDelegate(),
+                                 delegateQueue: nil)
+        let (data, response) = try await session.data(for: req)
+        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+            throw URLError(.badServerResponse)
+        }
+        let ext = url.pathExtension.isEmpty ? "mp4" : url.pathExtension
+        let tmp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("qinglan-video-\(UUID().uuidString).\(ext)")
+        try data.write(to: tmp, options: .atomic)
+        return tmp
     }
 
     private func contactBubble(_ card: QQContactCard) -> some View {

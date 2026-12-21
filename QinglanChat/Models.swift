@@ -570,6 +570,9 @@ struct ChatMessage: Codable, Hashable, Identifiable {
         if let md = markdownCard {
             return md.previewText
         }
+        if videoSegment != nil {
+            return "[视频]"
+        }
         let raw = text ?? ""
         // 兜底：服务端只给了原始 CQ 码时，把 face 段转成占位符再交给表情目录规范化
         if raw.contains("[CQ:face,") {
@@ -632,6 +635,9 @@ struct ChatMessage: Codable, Hashable, Identifiable {
     }
     var imageSegment: MessageSegment? {
         segments?.first(where: { $0.type == "image" })
+    }
+    var videoSegment: MessageSegment? {
+        segments?.first(where: { $0.type == "video" })
     }
     var fileSegment: MessageSegment? {
         segments?.first(where: { $0.type == "file" })

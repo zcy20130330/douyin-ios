@@ -245,7 +245,8 @@ final class AppState: ObservableObject {
     }
 
     func ensureGroupRole(groupId: Int64) async {
-        if groupRoles[groupId] != nil && groupMemberRoles[groupId] != nil { return }
+        if groupRoles[groupId] != nil && groupMemberRoles[groupId] != nil
+            && !(groupMembersByGroup[String(groupId)] ?? []).isEmpty { return }
         if UserDefaults.standard.bool(forKey: "QLPreviewDemo") {
             groupRoles[groupId] = "admin"
             groupMemberRoles[groupId] = [

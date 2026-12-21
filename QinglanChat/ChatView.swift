@@ -44,7 +44,7 @@ struct ChatView: View {
     }
 
     /// 距底部不超过约 1~2 条消息时视为在底部，新消息继续自动跟随
-    private static let bottomFollowThreshold: CGFloat = 150
+    private static let bottomFollowThreshold: CGFloat = 24
 
     private var isPreviewMode: Bool {
         let p = UserDefaults.standard.string(forKey: "QLPreview") ?? ""
@@ -75,6 +75,93 @@ struct ChatView: View {
 
     private var canSend: Bool {
         !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !sending
+    }
+
+    // MARK: - 群聊 @ 成员
+
+    /// 输入框末尾处于 `@昵称前缀` 状态时返回 @ 的位置和查询文本
+    private var activeMention: (range: Range<String.Index>, query: String)? {
+        guard target.isGroup, inputFocused, let at = input.lastIndex(of: "@") else { return nil }
+        let suffixStart = input.index(after: at)
+        let suffix = input[suffixStart...]
+        guard !suffix.contains(where: { $0.isWhitespace || $0.isNewline }) else { return nil }
+        return (at..<input.endIndex, String(suffix))
+    }
+
+    private var mentionCandidates: [MemberItem] {
+        guard let gid = groupIdValue else { return [] }
+        let members = app.groupMembersByGroup[String(gid)] ?? []
+        let myId = app.me?.userId
+        let query = activeMention?.query ?? ""
+        let filtered = members.filter { member in
+            if let myId, member.userId == myId { return false }
+            guard !query.isEmpty else { return true }
+            let name = member.displayName
+            let nickname = member.nickname ?? ""
+            return name.localizedCaseInsensitiveContains(query)
+                || nickname.localizedCaseInsensitiveContains(query)
+                || String(member.userId).contains(query)
+        }
+        return filtered
+    }
+
+    private var showMentionPicker: Bool {
+        activeMention != nil && !mentionCandidates.isEmpty
+    }
+
+    private var mentionPicker: some View {
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                ForEach(mentionCandidates) { member in
+                    Button {
+                        insertMention(member)
+                    } label: {
+                        HStack(spacing: 10) {
+                            AvatarView(urlString: member.avatar, size: 32)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(member.displayName)
+                                    .font(.system(size: 14.5, weight: .medium))
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
+                                Text("QQ \(member.userId)")
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            Spacer(minLength: 8)
+                            if let badge = member.roleBadge {
+                                Text(badge)
+                                    .font(.system(size: 10.5, weight: .medium))
+                                    .foregroundStyle(Theme.brand)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Theme.brand.opacity(0.10), in: Capsule())
+                            }
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .frame(maxHeight: 220)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(Color.primary.opacity(0.08), lineWidth: 0.5)
+        )
+        .padding(.horizontal, 12)
+        .padding(.top, 6)
+        .transition(.move(edge: .bottom).combined(with: .opacity))
+    }
+
+    private func insertMention(_ member: MemberItem) {
+        guard let mention = activeMention else { return }
+        let prefix = String(input[..<mention.range.lowerBound])
+        input = prefix + "@\(member.displayName) "
+        inputFocused = true
     }
 
     private var messageAnimationValue: [Int] {
@@ -259,8 +346,9 @@ struct ChatView: View {
                 .coordinateSpace(name: "chatScroll")
                 .coordinateSpace(name: "chatRoot")
                 .background(Theme.bg)
-                // 向系统声明：聊天页首次布局时默认停在最底部（不闪到顶部）
-                .modifier(ChatInitialBottomAnchor())
+                // iOS 17+：首次打开聊天直接锚定在最底部，不满一屏也贴底；
+                // 首屏定位完成后解除锚定，新消息是否跟随底部由下方 onChange 按“当前是否在底部”决定
+                .defaultScrollAnchor(didFinishInitialScroll ? nil : UnitPoint.bottom)
                 .scrollDismissesKeyboard(.interactively)
                 .refreshable {
                     await app.reloadConversation(target.key)
@@ -274,8 +362,7 @@ struct ChatView: View {
                 }
                 .onChange(of: lastMessageId) { _, newId in
                     guard let newId = newId, !pendingInitialLocate, didFinishInitialScroll else { return }
-                    let appended = messages.first(where: { $0.id == newId })
-                    let shouldFollow = appended?.isMine == true || isNearBottomBeforeAppend(newId: newId)
+                    let shouldFollow = isNearBottomBeforeAppend(newId: newId)
                     if shouldFollow {
                         newMessagesAnchorId = nil
                         newMessagesWhileAway = 0
@@ -320,12 +407,7 @@ struct ChatView: View {
                     }
                     if !located {
                         pendingInitialLocate = false
-                        if #available(iOS 18.0, *) {
-                            // 首帧已经通过 defaultScrollAnchor(.bottom, for: .initialOffset) 停在最底部，
-                            // 这里不再二次滚动，避免“先显示顶部再滚到底”的跳动
-                        } else if let last = app.messages(for: target.key).last {
-                            proxy.scrollTo(last.id, anchor: .bottom)
-                        }
+                        // 首帧已通过 defaultScrollAnchor(.bottom) 贴在底部，不再二次滚动
                     }
                     didFinishInitialScroll = true
                     let previewPage = UserDefaults.standard.string(forKey: "QLPreview") ?? ""
@@ -527,6 +609,9 @@ struct ChatView: View {
     private var composer: some View {
         VStack(spacing: 0) {
             replyBar
+            if showMentionPicker {
+                mentionPicker
+            }
 #if compiler(>=6.2)
             if #available(iOS 26.0, *) {
                 GlassEffectContainer(spacing: 8) {
@@ -542,6 +627,7 @@ struct ChatView: View {
             legacyComposerRow
 #endif
         }
+        .animation(.easeOut(duration: 0.18), value: showMentionPicker)
         .padding(.bottom, keyboardVisible ? 0 : homeIndicatorInset)
     }
 
@@ -880,21 +966,6 @@ private struct ChatComposerTopKey: PreferenceKey {
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
         let next = nextValue()
         if next.isFinite { value = next }
-    }
-}
-
-/// 向系统声明：聊天滚动视图首次打开时默认滚到最底部
-private struct ChatInitialBottomAnchor: ViewModifier {
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if #available(iOS 18.0, *) {
-            // 只声明「首次偏移」角色：后续追加消息、加载更早消息、搜索定位仍由现有逻辑控制
-            content.defaultScrollAnchor(.bottom, for: .initialOffset)
-        } else {
-            // iOS 17 的通用 defaultScrollAnchor(.bottom) 会在内容变高时持续钉底，导致加载更早消息被拉回底部；
-            // 这里保持原样，由 .task 里的 scrollTo 完成首次定位
-            content
-        }
     }
 }
 

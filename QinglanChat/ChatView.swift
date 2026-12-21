@@ -149,6 +149,85 @@ struct ChatView: View {
         .background(Theme.bg)
     }
 
+    @ViewBuilder
+    private func chatRow(at idx: Int, message msg: ChatMessage, proxy: ScrollViewProxy) -> some View {
+                let pos = runPosition(at: idx, in: messages)
+                let compactTop: Bool = {
+                    guard idx > 0 else { return false }
+                    if pos == .middle || pos == .last { return true }
+                    if target.isGroup && msg.isMine && messages[idx - 1].isMine { return true }
+                    return false
+                }()
+                let prevIsEvent = idx > 0 && messages[idx - 1].isSystemEvent
+                let showTime = shouldShowTimeSeparator(at: idx, in: messages)
+                let rowTopPadding: CGFloat = {
+                    if showTime { return 0 }
+                    guard idx > 0 else { return 0 }
+                    if msg.isSystemEvent { return prevIsEvent ? 0 : 4 }
+                    if prevIsEvent { return 4 }
+                    return compactTop ? 3 : 10
+                }()
+                VStack(spacing: 0) {
+                    if showTime, let ts = msg.time {
+                        TimeSeparatorRow(ts: ts)
+                            .padding(.top, idx == 0 ? 2 : 10)
+                            .padding(.bottom, 6)
+                    }
+                    if newMessagesAnchorId == msg.id {
+                        NewMessagesMarker()
+                            .padding(.top, showTime ? 0 : 10)
+                            .padding(.bottom, 4)
+                    }
+                    let menuActions = menuActions(for: msg)
+                    MessageBubble(message: msg, isGroup: target.isGroup, conversationKey: target.key,
+                                  runPosition: pos, hideAvatar: false,
+                                  contextActions: menuActions,
+                                  onTapContact: { card in
+                                      let name = app.contactName(for: card, contextGroupId: groupIdValue)
+                                      let avatar = app.contactAvatar(for: card)
+                                      contactSheetTarget = ChatTarget(
+                                          key: card.kind == .group ? .group(card.id) : .friend(card.id),
+                                          title: name,
+                                          avatar: avatar,
+                                          isGroup: card.kind == .group
+                                      )
+                                  },
+                                  onTapQuote: { quoted in
+                                      withAnimation(.easeOut(duration: 0.2)) {
+                                          proxy.scrollTo(quoted.id, anchor: .center)
+                                      }
+                                      highlightedMessageId = quoted.id
+                                      let token = quoted.id
+                                      DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
+                                          if highlightedMessageId == token {
+                                              withAnimation(.easeOut(duration: 0.35)) { highlightedMessageId = nil }
+                                          }
+                                      }
+                                  },
+                                  onTapImage: { img in
+                                      previewImage = ImagePreviewItem(image: img)
+                                  })
+                    .background(
+                        GeometryReader { rowGeo in
+                            Color.clear.preference(
+                                key: ChatRowFramePreferenceKey.self,
+                                value: [msg.id: rowGeo.frame(in: .named("chatRoot"))]
+                            )
+                        }
+                    )
+                    .padding(.top, rowTopPadding)
+                }
+                .id(msg.id)
+                .transition(messageEntryTransition)
+                .background(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(highlightedMessageId == msg.id ? Theme.brand.opacity(0.12) : Color.clear)
+                        .padding(.horizontal, -6)
+                        .padding(.vertical, -2)
+                )
+                .animation(.easeInOut(duration: 0.25), value: highlightedMessageId)
+    }
+
     var body: some View {
         Group {
             if hasLoadedConversation {
@@ -161,81 +240,7 @@ struct ChatView: View {
                 ScrollView {
                     LazyVStack(spacing: 0) {
                         ForEach(Array(messages.enumerated()), id: \.element.id) { idx, msg in
-                                let pos = runPosition(at: idx, in: messages)
-                                let compactTop: Bool = {
-                                    guard idx > 0 else { return false }
-                                    if pos == .middle || pos == .last { return true }
-                                    if target.isGroup && msg.isMine && messages[idx - 1].isMine { return true }
-                                    return false
-                                }()
-                                let prevIsEvent = idx > 0 && messages[idx - 1].isSystemEvent
-                                let showTime = shouldShowTimeSeparator(at: idx, in: messages)
-                                let rowTopPadding: CGFloat = {
-                                    if showTime { return 0 }
-                                    guard idx > 0 else { return 0 }
-                                    if msg.isSystemEvent { return prevIsEvent ? 0 : 4 }
-                                    if prevIsEvent { return 4 }
-                                    return compactTop ? 3 : 10
-                                }()
-                                VStack(spacing: 0) {
-                                    if showTime, let ts = msg.time {
-                                        TimeSeparatorRow(ts: ts)
-                                            .padding(.top, idx == 0 ? 2 : 10)
-                                            .padding(.bottom, 6)
-                                    }
-                                    if newMessagesAnchorId == msg.id {
-                                        NewMessagesMarker()
-                                            .padding(.top, showTime ? 0 : 10)
-                                            .padding(.bottom, 4)
-                                    }
-                                    let menuActions = menuActions(for: msg)
-                                    MessageBubble(message: msg, isGroup: target.isGroup, conversationKey: target.key,
-                                                  runPosition: pos, hideAvatar: false,
-                                                  contextActions: menuActions,
-                                                  onTapContact: { card in
-                                                      let name = app.contactName(for: card, contextGroupId: groupIdValue)
-                                                      let avatar = app.contactAvatar(for: card)
-                                                      contactSheetTarget = ChatTarget(
-                                                          key: card.kind == .group ? .group(card.id) : .friend(card.id),
-                                                          title: name,
-                                                          avatar: avatar,
-                                                          isGroup: card.kind == .group
-                                                      )
-                                                  },
-                                                  onTapQuote: { quoted in
-                                                      withAnimation(.easeOut(duration: 0.2)) {
-                                                          proxy.scrollTo(quoted.id, anchor: .center)
-                                                      }
-                                                      highlightedMessageId = quoted.id
-                                                      let token = quoted.id
-                                                      DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
-                                                          if highlightedMessageId == token {
-                                                              withAnimation(.easeOut(duration: 0.35)) { highlightedMessageId = nil }
-                                                          }
-                                                      }
-                                                  },
-                                                  onTapImage: { img in
-                                                      previewImage = ImagePreviewItem(image: img)
-                                                  })
-                                    .background(
-                                        GeometryReader { rowGeo in
-                                            Color.clear.preference(
-                                                key: ChatRowFramePreferenceKey.self,
-                                                value: [msg.id: rowGeo.frame(in: .named("chatRoot"))]
-                                            )
-                                        }
-                                    )
-                                    .padding(.top, rowTopPadding)
-                                }
-                                .id(msg.id)
-                                .transition(messageEntryTransition)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                        .fill(highlightedMessageId == msg.id ? Theme.brand.opacity(0.12) : Color.clear)
-                                        .padding(.horizontal, -6)
-                                        .padding(.vertical, -2)
-                                )
-                                .animation(.easeInOut(duration: 0.25), value: highlightedMessageId)
+                                chatRow(at: idx, message: msg, proxy: proxy)
                             }
                     }
                     .background(

@@ -1061,10 +1061,43 @@ final class QQFaceImageStore: ObservableObject {
     }
 
     private static func normalizedFaceImage(_ raw: UIImage, logicalSide: CGFloat) -> UIImage {
-        guard let cg = raw.cgImage else { return raw }
+        guard let original = raw.cgImage else { return raw }
+        let cg = croppedToOpaque(original)
         let pixelSide = CGFloat(max(cg.width, cg.height))
         guard pixelSide > 0 else { return raw }
         return UIImage(cgImage: cg, scale: pixelSide / logicalSide, orientation: raw.imageOrientation)
+    }
+
+    /// 不同 QQ 表情源图的透明边距和画布大小不一致（56/64px 混用），
+    /// 先裁到实际不透明内容，再按固定 19pt 显示，保证所有表情和系统 emoji 的可见圆脸一样大
+    private static func croppedToOpaque(_ cg: CGImage) -> CGImage {
+        let alphaInfo = cg.alphaInfo
+        if alphaInfo == .none || alphaInfo == .noneSkipFirst || alphaInfo == .noneSkipLast { return cg }
+        let alphaOffset: Int
+        switch alphaInfo {
+        case .premultipliedFirst, .first: alphaOffset = 0
+        case .premultipliedLast, .last: alphaOffset = cg.bitsPerPixel / 8 - 1
+        default: return cg
+        }
+        let bytesPerPixel = cg.bitsPerPixel / 8
+        guard bytesPerPixel > 0, let data = cg.dataProvider?.data, let ptr = CFDataGetBytePtr(data) else { return cg }
+        let width = cg.width, height = cg.height
+        let bytesPerRow = cg.bytesPerRow
+        var minX = width, minY = height, maxX = -1, maxY = -1
+        for y in 0..<height {
+            let row = y * bytesPerRow
+            for x in 0..<width {
+                if ptr[row + x * bytesPerPixel + alphaOffset] > 20 {
+                    if x < minX { minX = x }
+                    if x > maxX { maxX = x }
+                    if y < minY { minY = y }
+                    if y > maxY { maxY = y }
+                }
+            }
+        }
+        guard maxX >= minX, maxY >= minY else { return cg }
+        let rect = CGRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1)
+        return cg.cropping(to: rect) ?? cg
     }
 }
 
@@ -1137,8 +1170,8 @@ enum QQFaceTextBuilder {
                 let name = String(text[text.index(after: idx)..<close])
                 if let f = QQFaceCatalog.face(name: name), let img = images[f.em] {
                     flush()
-                    // 内联图片默认坐在基线上会偏高；19pt 图片往下压 3.5pt，与 16pt 正文及系统 emoji 视觉居中
-                    out = out + Text(Image(uiImage: img)).baselineOffset(-3.5)
+                    // 内联图片默认坐在基线上会偏高；裁掉透明边后按 19pt 显示，往下压 4.25pt 与系统 emoji 的圆脸中心对齐
+                    out = out + Text(Image(uiImage: img)).baselineOffset(-4.25)
                     idx = text.index(after: close)
                     continue
                 }

@@ -104,6 +104,8 @@ final class AppState: ObservableObject {
     private var hasBootstrapped = false
     private var nameFetchInFlight: Set<Int64> = []
     private var nameFetchAttempted: Set<Int64> = []
+    /// 会话消息加载失败后的静默重试计数
+    private var conversationRetryCount: [ConversationKey: Int] = [:]
 
     init() {
         let ud = UserDefaults.standard
@@ -796,8 +798,39 @@ final class AppState: ObservableObject {
             if !socket.connected { socket.connect(sinceSeq: latestSeq) }
             await refreshSearchIndex(showError: false)
         } catch {
-            // 有本地缓存时继续顶着旧数据，不用错误页盖住
-            if hasCached { hasBootstrapped = true } else { self.bannerError = error.localizedDescription }
+            // 有本地缓存时继续顶着旧数据，不用错误页盖住；非断网失败不提示，稍后自动重试
+            if hasCached {
+                hasBootstrapped = true
+            } else if error.isOfflineError {
+                self.bannerError = error.localizedDescription
+            } else {
+                self.bannerError = nil
+                scheduleBootstrapRetry()
+            }
+        }
+    }
+
+    private func scheduleBootstrapRetry(attempt: Int = 1) {
+        guard attempt <= 4, !UserDefaults.standard.bool(forKey: "QLPreviewDemo") else { return }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(attempt) * 1_800_000_000)
+            guard let self, !self.hasBootstrapped else { return }
+            do {
+                async let meTask = self.api.me()
+                async let groupsTask = self.api.groups()
+                async let friendsTask = self.api.friends()
+                let (m, g, f) = try await (meTask, groupsTask, friendsTask)
+                self.applyBootstrap(me: m, groups: g, friends: f)
+                self.bannerError = nil
+                self.hasBootstrapped = true
+                if !self.socket.connected { self.socket.connect(sinceSeq: self.latestSeq) }
+            } catch {
+                if error.isOfflineError {
+                    self.bannerError = error.localizedDescription
+                } else {
+                    self.scheduleBootstrapRetry(attempt: attempt + 1)
+                }
+            }
         }
     }
 
@@ -812,8 +845,8 @@ final class AppState: ObservableObject {
             self.bannerError = nil
             if !socket.connected { socket.connect(sinceSeq: latestSeq) }
         } catch {
-            // 保留已显示的缓存结果
-            if me == nil && groups.isEmpty && friends.isEmpty {
+            // 保留已显示的缓存结果；只在断网时提示
+            if me == nil && groups.isEmpty && friends.isEmpty && error.isOfflineError {
                 self.bannerError = error.localizedDescription
             }
         }
@@ -872,9 +905,31 @@ final class AppState: ObservableObject {
                 prefetchGroupNames(in: messages(for: key), groupId: gid)
             }
             if changed || !hadConversation { saveConversationCache(key) }
+            conversationRetryCount[key] = 0
         } catch {
-            // 有旧消息时保持旧消息显示，不弹错误盖住
-            if !hadConversation { bannerError = error.localizedDescription }
+            // 断网才提示；其余失败隐藏提示并静默自动重试
+            if error.isOfflineError {
+                if !hadConversation { bannerError = error.localizedDescription }
+            } else {
+                bannerError = nil
+                if !hadConversation { messagesByConversation[key] = [] }
+                scheduleConversationRetry(key)
+            }
+        }
+    }
+
+    private func scheduleConversationRetry(_ key: ConversationKey) {
+        guard !UserDefaults.standard.bool(forKey: "QLPreviewDemo") else { return }
+        let attempt = (conversationRetryCount[key] ?? 0) + 1
+        guard attempt <= 6 else { return }
+        conversationRetryCount[key] = attempt
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(attempt) * 1_500_000_000)
+            guard let self else { return }
+            let list = self.messagesByConversation[key] ?? []
+            if list.isEmpty {
+                await self.reloadConversation(key)
+            }
         }
     }
 
@@ -898,7 +953,7 @@ final class AppState: ObservableObject {
             }
             saveConversationCache(key)
         } catch {
-            bannerError = error.localizedDescription
+            if error.isOfflineError { bannerError = error.localizedDescription }
         }
     }
 
@@ -1176,6 +1231,43 @@ final class AppState: ObservableObject {
         try await sendSegments([seg], to: key)
     }
 
+    /// 转发消息到其他会话：名片按名片重发、图片重新上传发送、其余按展示文本发送
+    func forwardMessage(_ msg: ChatMessage, to key: ConversationKey) async throws {
+        if let contact = msg.contactCard {
+            try await sendContactCard(contact, to: key)
+            return
+        }
+        if let seg = msg.imageSegment, let url = forwardImageURL(seg),
+           let img = try? await ImageDiskCache.fetch(url),
+           let data = img.pngData() ?? img.jpegData(compressionQuality: 0.9) {
+            try await sendImage(data: data, filename: "forward-\(Int(Date().timeIntervalSince1970)).png",
+                                mime: "image/png", to: key)
+            return
+        }
+        let text = displayText(for: msg).trimmingCharacters(in: .whitespacesAndNewlines)
+        try await sendText(text.isEmpty ? msg.displayText : text, to: key)
+    }
+
+    private func forwardImageURL(_ seg: MessageSegment) -> URL? {
+        func normalize(_ raw: String) -> URL? {
+            let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !s.isEmpty else { return nil }
+            if s.hasPrefix("cpmedia:") {
+                return api.mediaURL(for: String(s.dropFirst("cpmedia:".count)))
+            }
+            if s.hasPrefix("//") { return URL(string: "https:" + s) }
+            if s.hasPrefix("/edge/v1/client/media/") {
+                let id = String(s.dropFirst("/edge/v1/client/media/".count)).components(separatedBy: "?").first ?? ""
+                return id.isEmpty ? nil : api.mediaURL(for: id)
+            }
+            if let u = URL(string: s), u.scheme != nil { return u }
+            return nil
+        }
+        if let s = seg.data.values["url"], let u = normalize(s) { return u }
+        if let f = seg.data.values["file"], let u = normalize(f) { return u }
+        return nil
+    }
+
     /// 判断消息是否仍在等待服务器回执（本地乐观消息尚未确认）
     func isMessagePending(_ msg: ChatMessage) -> Bool {
         guard msg.localId != nil else { return false }
@@ -1312,7 +1404,7 @@ final class AppState: ObservableObject {
             do {
                 try await recallMessage(msg, in: key)
             } catch {
-                bannerError = error.localizedDescription
+                if error.isOfflineError { bannerError = error.localizedDescription }
             }
         }
     }
@@ -1644,7 +1736,8 @@ final class AppState: ObservableObject {
                 if let ns = data.nextSeq, ns > cursor { cursor = ns }
                 if data.hasMore != true || data.messages.isEmpty { break }
             } catch {
-                break
+                if error.isOfflineError { break }
+                try? await Task.sleep(nanoseconds: 1_200_000_000)
             }
         }
     }
@@ -1661,7 +1754,7 @@ final class AppState: ObservableObject {
             searchMessages = Array(merged.suffix(1500))
             if let ls = data.latestSeq { latestSeq = max(latestSeq, ls) }
         } catch {
-            if showError { bannerError = error.localizedDescription }
+            if showError, error.isOfflineError { bannerError = error.localizedDescription }
         }
     }
     // MARK: - 截图/演示数据（仅 -QLPreviewDemo YES 时启用，不访问网络）
@@ -1775,7 +1868,11 @@ final class AppState: ObservableObject {
             ]),
             gm(1075, 473204883, "阿哲", "[个人名片]", 10, segments: [
                 MessageSegment(type: "contact", data: SegmentData(values: ["type": "qq", "id": "193415929"]))
-            ])
+            ]),
+            gm(1079, 473204883, "阿哲", "[表情]", 8, segments: [
+                MessageSegment(type: "face", data: SegmentData(values: ["id": "14"]))
+            ]),
+            gm(1080, 473204883, "阿哲", "晚上好 [微笑] 今天也要开心 [赞]", 7)
         ]
         if UserDefaults.standard.string(forKey: "QLPreview") == "chat-cards" {
             let feedJSON = "{\"app\": \"com.tencent.feed.lua\", \"view\": \"feed\", \"prompt\": \"群相册《游园会》\", \"meta\": {\"feed\": {\"cover\": \"\(demoImageURL)\", \"title\": \"群相册《游园会》\", \"tagName\": \"群相册\", \"forwardMessage\": \"上传 6 张图片\", \"jumpUrl\": \"mqzone://arouse/groupalbum\", \"legacyUrl\": \"https://h5.qzone.qq.com/groupphoto\", \"picNum\": 6}}}"

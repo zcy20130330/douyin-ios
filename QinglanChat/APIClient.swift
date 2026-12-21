@@ -21,6 +21,69 @@ enum APIError: LocalizedError {
     }
 }
 
+extension Error {
+    /// 是否属于「断网 / 连不上服务器」类错误：只有这类失败才提示用户，其余失败一律静默自动重试
+    var isOfflineError: Bool {
+        if let e = self as? APIError {
+            if case .network = e { return true }
+            return false
+        }
+        if let e = self as? URLError {
+            switch e.code {
+            case .notConnectedToInternet, .networkConnectionLost, .timedOut, .cannotConnectToHost,
+                 .cannotFindHost, .dnsLookupFailed, .dataNotAllowed, .internationalRoamingOff:
+                return true
+            default:
+                return false
+            }
+        }
+        let ns = self as NSError
+        guard ns.domain == NSURLErrorDomain else { return false }
+        switch ns.code {
+        case NSURLErrorNotConnectedToInternet, NSURLErrorNetworkConnectionLost,
+             NSURLErrorTimedOut, NSURLErrorCannotConnectToHost, NSURLErrorCannotFindHost,
+             NSURLErrorDNSLookupFailed, NSURLErrorDataNotAllowed, NSURLErrorInternationalRoamingOff:
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// 是否值得静默重试（鉴权失败、地址错误重试没有意义）
+    var isRetryableFailure: Bool {
+        if let e = self as? APIError {
+            switch e {
+            case .http(let code, _):
+                return code == 408 || code == 429 || (500...599).contains(code)
+            case .network, .server, .decode, .badResponse:
+                return true
+            case .badURL:
+                return false
+            }
+        }
+        return true
+    }
+}
+
+/// 静默自动重试：非断网类失败自动重试若干次，最终仍失败才把错误抛给调用方
+@discardableResult
+func qlRetryTransient<T>(attempts: Int = 3, initialDelay: UInt64 = 500_000_000,
+                         _ operation: () async throws -> T) async throws -> T {
+    var lastError: Error?
+    let total = max(1, attempts)
+    for attempt in 0..<total {
+        do {
+            return try await operation()
+        } catch {
+            lastError = error
+            if !error.isRetryableFailure || attempt >= total - 1 { break }
+            let delay = initialDelay * UInt64(attempt + 1)
+            try? await Task.sleep(nanoseconds: delay)
+        }
+    }
+    throw lastError ?? APIError.server("操作失败")
+}
+
 final class SelfSignedTrustDelegate: NSObject, URLSessionDelegate {
     func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge, completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
         if challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
@@ -76,6 +139,12 @@ final class APIClient {
     }
 
     private func request<T: Decodable>(_ path: String, method: String = "GET", query: [URLQueryItem] = [], body: Data? = nil, contentType: String? = nil, timeout: TimeInterval = 30) async throws -> T {
+        try await qlRetryTransient(attempts: 3) {
+            try await self.requestOnce(path, method: method, query: query, body: body, contentType: contentType, timeout: timeout)
+        }
+    }
+
+    private func requestOnce<T: Decodable>(_ path: String, method: String = "GET", query: [URLQueryItem] = [], body: Data? = nil, contentType: String? = nil, timeout: TimeInterval = 30) async throws -> T {
         let url = try endpointURL(path, query: query)
         var req = URLRequest(url: url)
         req.httpMethod = method
@@ -183,6 +252,12 @@ final class APIClient {
     }
 
     func deleteMessage(messageId: Int64) async throws -> DeleteResultData {
+        try await qlRetryTransient(attempts: 3) {
+            try await self.deleteMessageOnce(messageId: messageId)
+        }
+    }
+
+    private func deleteMessageOnce(messageId: Int64) async throws -> DeleteResultData {
         struct Body: Encodable {
             let message_id: Int64
         }
@@ -195,7 +270,12 @@ final class APIClient {
         req.setValue(SettingsStore.shared.edgeKey, forHTTPHeaderField: "X-Access-Key")
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = body
-        let (data, response) = try await session.data(for: req)
+        let (data, response): (Data, URLResponse)
+        do {
+            (data, response) = try await session.data(for: req)
+        } catch {
+            throw APIError.network(error.localizedDescription)
+        }
         guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
             throw APIError.http((response as? HTTPURLResponse)?.statusCode ?? 0, "撤回失败")
         }
@@ -220,6 +300,12 @@ final class APIClient {
 
     /// 调用 212 网关的 OneBot HTTP relay，返回 OneBot 响应里的 `data` 字段
     func relayRequest(_ action: String, params: [String: Any] = [:]) async throws -> Any {
+        try await qlRetryTransient(attempts: 3) {
+            try await self.relayRequestOnce(action, params: params)
+        }
+    }
+
+    private func relayRequestOnce(_ action: String, params: [String: Any]) async throws -> Any {
         let url = try endpointURL("/relay/\(action)")
         var req = URLRequest(url: url)
         req.httpMethod = "POST"

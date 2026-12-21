@@ -383,6 +383,96 @@ struct MessageSender: Codable, Hashable {
     }
 }
 
+enum QQFaceCatalog {
+    struct Face: Hashable {
+        let id: String
+        let name: String
+        /// QQ 空间表情 CDN（qzonestyle.gtimg.cn/qzone/em/e{编号}.gif）里的编号
+        let em: String
+    }
+
+    /// 来源：QQ 系统表情 ID 对照（共 299 个，实测 qzonestyle.gtimg.cn 可直接访问）
+    private static let rawTable =
+        "0|惊讶|114;1|撇嘴|101;2|色|102;3|发呆|103;4|得意|104;5|流泪|105;6|害羞|106;7|闭嘴|107;8|睡|108;9|大哭|109;10|尴尬|110;11|发怒|111;" +
+        "12|调皮|112;13|呲牙|113;14|微笑|100;15|难过|115;16|酷|116;18|抓狂|118;19|吐|119;20|偷笑|120;21|可爱|121;22|白眼|122;23|傲慢|123;" +
+        "24|饥饿|124;25|困|125;26|惊恐|126;27|流汗|127;28|憨笑|128;29|悠闲|129;30|奋斗|130;31|咒骂|131;32|疑问|132;33|嘘|133;34|晕|134;" +
+        "35|折磨|135;36|衰|136;37|骷髅|137;38|敲打|138;39|再见|139;41|发抖|193;42|爱情|190;43|跳跳|192;46|猪头|162;49|拥抱|178;53|蛋糕|168;" +
+        "56|刀|171;59|便便|174;60|咖啡|160;63|玫瑰|163;64|凋谢|164;66|爱心|166;67|心碎|167;74|太阳|176;75|月亮|175;76|赞|179;77|踩|180;" +
+        "78|握手|181;79|胜利|182;85|飞吻|191;86|怄火|194;89|西瓜|156;96|冷汗|117;97|擦汗|140;98|抠鼻|141;99|鼓掌|142;100|糗大了|143;" +
+        "101|坏笑|144;102|左哼哼|145;103|右哼哼|146;104|哈欠|147;105|鄙视|148;106|委屈|149;107|快哭了|150;108|阴险|151;109|左亲亲|152;" +
+        "110|吓|153;111|可怜|154;112|菜刀|155;114|篮球|158;116|示爱|165;118|抱拳|183;119|勾引|184;120|拳头|185;121|差劲|186;123|NO|188;" +
+        "124|OK|189;125|转圈|195;129|挥手|199;137|鞭炮|121002;144|喝彩|121009;146|爆筋|121011;147|棒棒糖|121012;169|手枪|121034;" +
+        "171|茶|241;172|眨眼睛|242;173|泪奔|243;174|无奈|244;175|卖萌|245;176|小纠结|246;177|喷血|247;178|斜眼笑|248;179|doge|249;" +
+        "181|戳一戳|251;182|笑哭|252;183|我最美|253;185|羊驼|255;187|幽灵|257;201|点赞|271;212|托腮|282;262|脑阔疼|10262;263|沧桑|10263;" +
+        "264|捂脸|10264;265|辣眼睛|10265;266|哦哟|10266;267|头秃|10267;268|问号脸|10268;269|暗中观察|10269;270|emm|10270;271|吃瓜|10271;" +
+        "272|呵呵哒|10272;273|我酸了|10273;277|汪汪|10277;281|无眼笑|10281;282|敬礼|10282;283|狂笑|10283;284|面无表情|10284;285|摸鱼|10285;" +
+        "286|魔鬼笑|10286;287|哦|10287;289|睁眼|10289;293|摸锦鲤|10293;294|期待|10294;295|拿到红包|10295;297|拜谢|10297;298|元宝|10298;" +
+        "299|牛啊|10299;300|胖三斤|10300;302|左拜年|10302;303|右拜年|10303;305|右亲亲|10305;306|牛气冲天|10306;307|喵喵|10307;" +
+        "311|打call|10311;312|变形|10312;314|仔细分析|10314;317|菜汪|10317;318|崇拜|10318;319|比心|10319;320|庆祝|10320;323|嫌弃|10323;" +
+        "324|吃糖|10324;325|惊吓|10325;326|生气|10326;332|举牌牌|10332;333|烟花|10333;334|虎虎生威|10334;336|豹富|10336;337|花朵脸|10337;" +
+        "338|我想开了|10338;339|舔屏|10339;341|打招呼|10341;342|酸Q|10342;343|我方了|10343;344|大怨种|10344;345|红包多多|10345;" +
+        "346|你真棒棒|10346;347|大展宏兔|10347;349|坚强|10349;350|贴贴|10350;351|敲敲|10351;352|咦|10352;353|拜托|10353;354|尊嘟假嘟|10354;" +
+        "355|耶|10355;356|666|10356;357|裂开|10357;358|骰子|10358;359|包剪锤|10359;360|亲亲|10360;361|狗狗笑哭|10361;362|好兄弟|10362;" +
+        "363|狗狗可怜|10363;364|超级赞|10364;365|狗狗生气|10365;366|芒狗|10366;367|狗狗疑问|10367;368|奥特笑哭|10368;369|彩虹|10369;" +
+        "370|祝贺|10370;371|冒泡|10371;372|气呼呼|10372;373|忙|10373;374|波波流泪|10374;375|超级鼓掌|10375;376|跺脚|10376;377|嗨|10377;" +
+        "378|企鹅笑哭|10378;379|企鹅流泪|10379;380|真棒|10380;381|路过|10381;382|emo|10382;383|企鹅爱心|10383;384|晚安|10384;" +
+        "385|太气了|10385;386|呜呜呜|10386;387|太好笑|10387;388|太头疼|10388;389|太赞了|10389;390|太头秃|10390;391|太沧桑|10391;" +
+        "392|龙年快乐|10392;393|新年中龙|10393;394|新年大龙|10394;395|略略略|10395;396|狼狗|10396;397|抛媚眼|10397;398|超级ok|10398;" +
+        "399|tui|10399;400|快乐|10400;401|超级转圈|10401;402|别说话|10402;403|出去玩|10403;404|闪亮登场|10404;405|好运来|10405;" +
+        "406|姐是女王|10406;407|我听听|10407;408|臭美|10408;409|送你花花|10409;410|么么哒|10410;411|一起嗨|10411;412|开心|10412;" +
+        "413|摇起来|10413;415|划龙舟|10415;416|中龙舟|10416;417|大龙舟|10417;419|火车|10419;420|中火车|10420;421|大火车|10421;" +
+        "422|粽于等到你|10422;423|复兴号|10423;424|续标识|10424;425|求放过|10425;426|玩火|10426;427|偷感|10427;428|收到|10428;" +
+        "429|蛇年快乐|10429;430|蛇身|10430;431|蛇尾|10431;432|灵蛇献瑞|10432;450|撇嘴|10450;451|色|10451;452|微笑|10452;453|发呆|10453;" +
+        "454|得意|10454;455|害羞|10455;456|闭嘴|10456;457|睡|10457;458|我吗|10458;459|优雅|10459;460|硬撑|10460;461|宕机|10461;" +
+        "462|无语|10462;463|新年快乐|10463;464|马上到|10464;465|拆红包|10465;466|羞羞哒|10466;467|摇花手|10467;468|失眠|10468;469|坚毅|10469;" +
+        "470|马到成功|10470;472|心动|10472;474|给你一拳|10474;475|干饭|10475;476|不是吧|10476;477|你懂的|10477;478|对的对的|10478;" +
+        "479|不对不对|10479;480|散味儿|10480;481|学习|10481;482|热化了|10482;483|略|10483;484|比爱心|10484;488|开学大吉|10488;" +
+        "494|举杯邀月|10494;495|兔来|10495;496|阴晴圆缺|10496;497|休假了|10497;498|中!|10498;499|观月C位|10499;500|秋秋赏月|10500;" +
+        "501|秋秋之约|10501;502|秋秋泛舟|10502;503|秋愿达成|10503;508|马可波罗|10508;509|李白|10509;510|妲己|10510;512|王者召唤|10512;" +
+        "515|王者再战|10515;524|朵莉亚|10524"
+
+    private static let store: (byID: [String: Face], byName: [String: Face]) = {
+        var byID: [String: Face] = [:]
+        var byName: [String: Face] = [:]
+        for row in rawTable.split(separator: ";") {
+            let parts = row.split(separator: "|", omittingEmptySubsequences: false)
+            guard parts.count == 3 else { continue }
+            let face = Face(id: String(parts[0]), name: String(parts[1]), em: String(parts[2]))
+            byID[face.id] = face
+            byName[face.name] = face
+        }
+        return (byID, byName)
+    }()
+
+    static func face(id: String) -> Face? { store.byID[id] }
+    static func face(name: String) -> Face? { store.byName[name] }
+
+    static func imageURL(forEm em: String) -> URL? {
+        URL(string: "https://qzonestyle.gtimg.cn/qzone/em/e\(em).gif")
+    }
+
+    /// 把文本里的 [表情] 占位按顺序替换成对应 QQ 表情名（如 [微笑]），
+    /// 让预览/引用等纯文本场景也能看到表情名称
+    static func normalizeFaceTokens(_ text: String, faceIDs: [String]) -> String {
+        guard !text.isEmpty else { return text }
+        var out = text
+        var queue = faceIDs
+        while let range = out.range(of: "[表情]"), !queue.isEmpty {
+            let id = queue.removeFirst()
+            let name = face(id: id)?.name ?? "表情"
+            out.replaceSubrange(range, with: "[\(name)]")
+        }
+        if !queue.isEmpty {
+            let tail = queue.compactMap { id -> String? in
+                guard let f = face(id: id) else { return nil }
+                return "[\(f.name)]"
+            }.joined()
+            if !tail.isEmpty { out += tail }
+        }
+        return out
+    }
+}
+
 struct ChatMessage: Codable, Hashable, Identifiable {
     let seq: Int?
     let messageId: Int64?
@@ -470,7 +560,7 @@ struct ChatMessage: Codable, Hashable, Identifiable {
         if let selfId = selfId, let userId = userId { return selfId == userId }
         return false
     }
-    var displayText: String {
+    private var baseDisplayText: String {
         if let contact = contactCard {
             return contact.kind == .group ? "[群名片]" : "[个人名片]"
         }
@@ -481,6 +571,12 @@ struct ChatMessage: Codable, Hashable, Identifiable {
             return md.previewText
         }
         let raw = text ?? ""
+        // 兜底：服务端只给了原始 CQ 码时，把 face 段转成占位符再交给表情目录规范化
+        if raw.contains("[CQ:face,") {
+            let cleaned = raw.replacingOccurrences(of: "\\[CQ:face,[^\\]]*\\]", with: "[表情]", options: .regularExpression)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if !cleaned.isEmpty { return cleaned }
+        }
         // 旧服务端会把纯空格文本误标成 [非文本消息]，这里从原始 text 段恢复
         if raw == "[非文本消息]",
            let segText = segments?.first(where: { $0.type == "text" })?.data.values["text"] {
@@ -499,7 +595,37 @@ struct ChatMessage: Codable, Hashable, Identifiable {
         if let seg = segments?.first(where: { $0.type == "contact" }) {
             return (seg.data.values["type"]?.lowercased() == "group") ? "[群名片]" : "[个人名片]"
         }
+        if !faceIDs.isEmpty {
+            return "[表情]"
+        }
         return "[消息]"
+    }
+
+    /// 展示文本：把 face 段占位 [表情] 还原成 QQ 表情名（如 [微笑]），供气泡/引用/列表使用
+    var displayText: String {
+        QQFaceCatalog.normalizeFaceTokens(baseDisplayText, faceIDs: faceIDs)
+    }
+
+    /// 消息里的 QQ 系统表情 ID（face 段；缺失时从原始 CQ 码兜底解析）
+    var faceIDs: [String] {
+        let segIDs = (segments ?? []).filter { $0.type == "face" }.compactMap { $0.data.values["id"] }
+        if !segIDs.isEmpty { return segIDs }
+        guard let raw = rawMessage ?? text, raw.contains("[CQ:face,") else { return [] }
+        guard let re = try? NSRegularExpression(pattern: "\\[CQ:face,[^\\]]*?id=([0-9]+)", options: [.caseInsensitive]) else { return [] }
+        let ns = raw as NSString
+        let matches = re.matches(in: raw, range: NSRange(location: 0, length: ns.length))
+        return matches.compactMap { m in
+            m.numberOfRanges > 1 ? ns.substring(with: m.range(at: 1)) : nil
+        }
+    }
+
+    /// 是否为表情包 / 贴图（OneBot image 段的 sub_type == 1 / summary 标注为表情 / 带 emoji_id）
+    var isStickerImage: Bool {
+        guard let seg = imageSegment else { return false }
+        if seg.data.values["sub_type"] == "1" || seg.data.values["subtype"] == "1" { return true }
+        if let summary = seg.data.values["summary"], summary.contains("表情") { return true }
+        if seg.data.values["emoji_id"] != nil || seg.data.values["emoji_package_id"] != nil { return true }
+        return false
     }
     var imageSegment: MessageSegment? {
         segments?.first(where: { $0.type == "image" })

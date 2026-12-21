@@ -31,10 +31,13 @@ struct MessageBubble: View {
     var hideAvatar: Bool = false
     var onTapContact: ((QQContactCard) -> Void)? = nil
     var onTapQuote: ((ChatMessage) -> Void)? = nil
+    /// 点击图片/表情后打开全屏预览
+    var onTapImage: ((UIImage) -> Void)? = nil
     let onLongPress: (ChatMessage) -> Void
     @EnvironmentObject var app: AppState
     @StateObject private var imageLoader = RetryableImageLoader()
     @StateObject private var cardImageLoader = RetryableImageLoader()
+    @ObservedObject private var faceStore = QQFaceImageStore.shared
     @State private var imageRetryToken = 0
     @State private var markdownExpanded = false
 
@@ -124,10 +127,18 @@ struct MessageBubble: View {
             guard let url = primaryImageURL else { return }
             await imageLoader.load(url)
         }
+        .task(id: faceLoadKey) {
+            faceStore.ensureLoaded(QQFaceTextBuilder.faceEms(in: app.displayText(for: message)))
+        }
         .task(id: cardLoadKey) {
             guard let url = message.card?.previewURL ?? message.markdownCard?.imageURL else { return }
             await cardImageLoader.load(url)
         }
+    }
+
+    private var faceLoadKey: String {
+        let text = app.displayText(for: message)
+        return "\(message.id)#\(text)"
     }
 
     // MARK: - 内容
@@ -179,7 +190,7 @@ struct MessageBubble: View {
                 replyQuote(q)
             }
             HStack(alignment: .bottom, spacing: 5) {
-                Text(text)
+                QQFaceTextBuilder.build(text, images: faceStore.images)
                     .font(.system(size: 16))
                     .foregroundStyle(fg)
                     .fixedSize(horizontal: false, vertical: true)
@@ -235,7 +246,7 @@ struct MessageBubble: View {
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(metaColor)
             }
-            Text(quoteText)
+            QQFaceTextBuilder.build(quoteText, images: faceStore.images)
                 .font(.system(size: 14.5))
                 .foregroundStyle(bodyColor)
                 .lineLimit(2)
@@ -286,56 +297,67 @@ struct MessageBubble: View {
 
     @ViewBuilder
     private func imageBubble(url: URL, fallback: String) -> some View {
+        let isSticker = message.isStickerImage
+        let placeholderShape = RoundedRectangle(cornerRadius: isSticker ? 12 : Theme.bubbleCornerRadius, style: .continuous)
         if let uiImage = imageLoader.image {
             let displaySize = imageDisplaySize(uiImage)
-            Image(uiImage: uiImage)
-                .resizable()
-                .scaledToFill()
-                .frame(width: displaySize.width, height: displaySize.height)
-                .clipShape(bubbleRadiusShape)
-                .overlay(alignment: .topTrailing) {
-                    if app.starredMessageIds.contains(message.id) {
-                        Image(systemName: "star.fill")
-                            .font(.system(size: 11))
-                            .foregroundStyle(Color.yellow)
-                            .padding(5)
-                            .background(Color.black.opacity(0.38), in: Circle())
-                            .padding(7)
-                    }
+            Group {
+                if isSticker {
+                    // 表情 / 贴图：透明底直接展示，不套气泡底色
+                    Image(uiImage: uiImage)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: displaySize.width, height: displaySize.height)
+                } else {
+                    Image(uiImage: uiImage)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: displaySize.width, height: displaySize.height)
+                        .clipShape(bubbleRadiusShape)
+                        .overlay(alignment: .topTrailing) {
+                            if app.starredMessageIds.contains(message.id) {
+                                Image(systemName: "star.fill")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(Color.yellow)
+                                    .padding(5)
+                                    .background(Color.black.opacity(0.38), in: Circle())
+                                    .padding(7)
+                            }
+                        }
                 }
-                .overlay(alignment: message.isMine ? .bottomLeading : .bottomTrailing) {
-                    reactionBadge
-                }
+            }
+            .overlay(alignment: message.isMine ? .bottomLeading : .bottomTrailing) {
+                reactionBadge
+            }
+            .contentShape(RoundedRectangle(cornerRadius: Theme.bubbleCornerRadius, style: .continuous))
+            .onTapGesture {
+                onTapImage?(uiImage)
+            }
+            .accessibilityAddTraits(.isButton)
+            .accessibilityLabel(isSticker ? "表情，点击全屏查看" : "图片，点击全屏查看")
         } else if imageLoader.didFail {
+            // 失败提示一律隐藏：只保留中性占位，后台继续静默重试，点按也可立即重试
             Button {
                 imageRetryToken += 1
             } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 12, weight: .semibold))
-                    Text("图片加载失败，点击重试")
-                        .font(.system(size: 13, weight: .medium))
+                ZStack {
+                    placeholderShape.fill(Color(.secondarySystemGroupedBackground))
+                    Image(systemName: "photo")
+                        .font(.system(size: 20, weight: .medium))
+                        .foregroundStyle(Color.secondary.opacity(0.55))
                 }
-                .foregroundStyle(Theme.brand)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 12)
-                .background(bubbleRadiusShape
-                    .fill(Color(.secondarySystemGroupedBackground)))
+                .frame(width: isSticker ? 110 : 150, height: 110)
             }
             .buttonStyle(.plain)
             .qlTapOnly()
-            .accessibilityLabel("图片加载失败，点击重试")
+            .accessibilityLabel(isSticker ? "表情" : "图片")
         } else {
             ZStack {
-                bubbleRadiusShape
+                placeholderShape
                     .fill(Color(.secondarySystemGroupedBackground))
-                    .frame(width: 160, height: 120)
-                VStack(spacing: 6) {
-                    ProgressView()
-                    Text("加载图片…")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                }
+                    .frame(width: isSticker ? 100 : 160, height: isSticker ? 100 : 120)
+                ProgressView()
+                    .controlSize(.small)
             }
         }
     }
@@ -705,10 +727,17 @@ struct MessageBubble: View {
             .shadow(color: Color.black.opacity(0.05), radius: 1, x: 0, y: 1)
     }
 
-    /// 按原图比例自适应，限制在 220×260 内
+    /// 按原图比例自适应：表情/贴图最长边写死 180pt（小于屏幕短边一半，不动态计算）；
+    /// 普通图片限制在 220×260 内
     private func imageDisplaySize(_ image: UIImage) -> CGSize {
         let w = max(image.size.width, 1)
         let h = max(image.size.height, 1)
+        if message.isStickerImage {
+            let maxSide: CGFloat = 180
+            let scale = min(1, maxSide / max(w, h))
+            return CGSize(width: max(32, (w * scale).rounded()),
+                          height: max(32, (h * scale).rounded()))
+        }
         let scale = min(220 / w, 260 / h)
         return CGSize(width: max(44, (w * scale).rounded()),
                       height: max(44, (h * scale).rounded()))
@@ -793,20 +822,30 @@ final class RetryableImageLoader: ObservableObject {
     @Published private(set) var isLoading = false
     @Published private(set) var didFail = false
     private var generation = 0
+    private var retryTask: Task<Void, Never>?
+    private var currentURL: URL?
 
     func load(_ url: URL) async {
         generation += 1
         let gen = generation
+        retryTask?.cancel()
+        currentURL = url
         if let cached = ChatImageCache.cached(url) {
             image = cached
             isLoading = false
             didFail = false
             return
         }
-        image = nil
-        didFail = false
-        isLoading = true
-        for attempt in 0..<3 {
+        // 已有旧图时继续显示旧图，静默换新，避免闪白
+        if image == nil {
+            didFail = false
+            isLoading = true
+        }
+        await attemptLoad(url, gen: gen)
+    }
+
+    private func attemptLoad(_ url: URL, gen: Int) async {
+        for attempt in 0..<4 {
             if Task.isCancelled || gen != generation { return }
             do {
                 let img = try await ChatImageCache.fetch(url)
@@ -816,15 +855,35 @@ final class RetryableImageLoader: ObservableObject {
                 didFail = false
                 return
             } catch {
-                if attempt < 2 {
-                    let delay = UInt64((attempt + 1) * 700) * 1_000_000
+                if attempt < 3 {
+                    let delay = UInt64(400 + attempt * 600) * 1_000_000
                     try? await Task.sleep(nanoseconds: delay)
                 }
             }
         }
         guard !Task.isCancelled, gen == generation else { return }
         isLoading = false
-        didFail = true
+        didFail = image == nil
+        // 失败不打扰用户：后台静默继续重试
+        scheduleSilentRetry(url, gen: gen, round: 1)
+    }
+
+    private func scheduleSilentRetry(_ url: URL, gen: Int, round: Int) {
+        guard round <= 6 else { return }
+        retryTask?.cancel()
+        retryTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 2_500_000_000 + UInt64(round) * 1_500_000_000)
+            guard !Task.isCancelled, let self, gen == self.generation, self.currentURL == url else { return }
+            do {
+                let img = try await ChatImageCache.fetch(url)
+                guard !Task.isCancelled, gen == self.generation else { return }
+                self.image = img
+                self.isLoading = false
+                self.didFail = false
+            } catch {
+                self.scheduleSilentRetry(url, gen: gen, round: round + 1)
+            }
+        }
     }
 }
 
@@ -835,5 +894,182 @@ private enum ChatImageCache {
 
     static func fetch(_ url: URL) async throws -> UIImage {
         try await ImageDiskCache.fetch(url)
+    }
+}
+
+// MARK: - QQ 系统表情图片存储（qzonestyle.gtimg.cn）
+
+final class QQFaceImageStore: ObservableObject {
+    static let shared = QQFaceImageStore()
+    @Published private(set) var images: [String: UIImage] = [:]
+    private var inFlight: Set<String> = []
+
+    @MainActor
+    func ensureLoaded(_ ems: Set<String>) {
+        for em in ems where images[em] == nil && !inFlight.contains(em) {
+            guard let url = QQFaceCatalog.imageURL(forEm: em) else { continue }
+            inFlight.insert(em)
+            Task { @MainActor [weak self] in
+                var attempt = 0
+                while true {
+                    do {
+                        let raw = try await ImageDiskCache.fetch(url)
+                        // 统一缩到 22pt，嵌入文本后行高与系统 emoji 接近
+                        let img = raw.preparingThumbnail(of: CGSize(width: 22, height: 22)) ?? raw
+                        self?.images[em] = img
+                        self?.inFlight.remove(em)
+                        return
+                    } catch {
+                        attempt += 1
+                        if attempt >= 5 { break }
+                        try? await Task.sleep(nanoseconds: UInt64(attempt * 600) * 1_000_000)
+                    }
+                }
+                self?.inFlight.remove(em)
+            }
+        }
+    }
+}
+
+/// 把文本里的 [表情名] 替换成内联 QQ 表情图片，和正文一起参与换行排版
+enum QQFaceTextBuilder {
+    static func faceEms(in text: String) -> Set<String> {
+        var ems = Set<String>()
+        guard text.contains("[") else { return ems }
+        var idx = text.startIndex
+        while idx < text.endIndex {
+            if text[idx] == "[", let close = text[idx...].firstIndex(of: "]"),
+               text.distance(from: idx, to: close) <= 9 {
+                let name = String(text[text.index(after: idx)..<close])
+                if let f = QQFaceCatalog.face(name: name) { ems.insert(f.em) }
+                idx = text.index(after: close)
+            } else {
+                idx = text.index(after: idx)
+            }
+        }
+        return ems
+    }
+
+    static func build(_ text: String, images: [String: UIImage]) -> Text {
+        guard text.contains("[") else { return Text(text) }
+        var out = Text("")
+        var buffer = ""
+        func flush() {
+            if !buffer.isEmpty {
+                out = out + Text(buffer)
+                buffer = ""
+            }
+        }
+        var idx = text.startIndex
+        while idx < text.endIndex {
+            if text[idx] == "[", let close = text[idx...].firstIndex(of: "]"),
+               text.distance(from: idx, to: close) <= 9 {
+                let name = String(text[text.index(after: idx)..<close])
+                if let f = QQFaceCatalog.face(name: name), let img = images[f.em] {
+                    flush()
+                    out = out + Text(Image(uiImage: img))
+                    idx = text.index(after: close)
+                    continue
+                }
+            }
+            buffer.append(text[idx])
+            idx = text.index(after: idx)
+        }
+        flush()
+        return out
+    }
+}
+
+// MARK: - 全屏图片预览
+
+struct ImagePreviewItem: Identifiable {
+    let id = UUID()
+    let image: UIImage
+}
+
+struct FullScreenImagePreview: View {
+    let image: UIImage
+    @Environment(\.dismiss) private var dismiss
+    @State private var scale: CGFloat = 1
+    @State private var lastScale: CGFloat = 1
+    @State private var offset: CGSize = .zero
+    @State private var lastOffset: CGSize = .zero
+
+    var body: some View {
+        ZStack {
+            Color.black
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture { dismiss() }
+
+            GeometryReader { geo in
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .scaleEffect(scale)
+                    .offset(offset)
+                    .gesture(
+                        MagnificationGesture()
+                            .onChanged { v in
+                                scale = min(max(lastScale * v, 1), 5)
+                            }
+                            .onEnded { _ in
+                                lastScale = scale
+                                if scale <= 1 {
+                                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                                        offset = .zero
+                                        lastOffset = .zero
+                                    }
+                                }
+                            }
+                    )
+                    .simultaneousGesture(
+                        DragGesture()
+                            .onChanged { v in
+                                guard scale > 1 else { return }
+                                offset = CGSize(width: lastOffset.width + v.translation.width,
+                                                height: lastOffset.height + v.translation.height)
+                            }
+                            .onEnded { _ in lastOffset = offset }
+                    )
+                    .onTapGesture(count: 2) {
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                            if scale > 1 {
+                                scale = 1
+                                lastScale = 1
+                                offset = .zero
+                                lastOffset = .zero
+                            } else {
+                                scale = 2.2
+                                lastScale = 2.2
+                            }
+                        }
+                    }
+            }
+            .ignoresSafeArea()
+
+            VStack {
+                HStack {
+                    Spacer()
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 36, height: 36)
+                            .background(.ultraThinMaterial, in: Circle())
+                            .overlay(Circle().stroke(Color.white.opacity(0.25), lineWidth: 0.5))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("关闭")
+                    .padding(.trailing, 16)
+                    .padding(.top, 8)
+                }
+                Spacer()
+            }
+        }
+        .statusBarHidden(true)
     }
 }

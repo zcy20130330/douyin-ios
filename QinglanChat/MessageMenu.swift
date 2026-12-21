@@ -24,10 +24,16 @@ struct ShareSheetView: UIViewControllerRepresentable {
     func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }
 
-/// 长按消息弹出的操作菜单（消息预览 + 操作卡片）
+/// 长按消息弹出的操作菜单：
+/// - 背景全屏模糊，被长按的消息原地略微放大；
+/// - 菜单出现在该消息正下方，左右跟随消息所在侧；
+/// - 若消息离底部太近、菜单会超出屏幕，则消息与菜单一起上移，并在 Home Indicator 上方留出空隙；
+/// - 消息位置保持不变（除上述底部避让外）。
 struct MessageActionOverlay: View {
     let message: ChatMessage
     let isGroup: Bool
+    /// 被长按消息所在行在屏幕全局坐标系中的位置
+    let anchorFrame: CGRect
     let onClose: () -> Void
     let onReply: () -> Void
     let onForward: () -> Void
@@ -36,26 +42,68 @@ struct MessageActionOverlay: View {
     let onEssence: (() -> Void)?
     let onDelete: () -> Void
 
-    var body: some View {
-        ZStack {
-            ZStack {
-                Rectangle()
-                    .fill(.ultraThinMaterial)
-                    .ignoresSafeArea()
-                Color.black.opacity(0.12)
-                    .ignoresSafeArea()
-            }
-            .contentShape(Rectangle())
-            .onTapGesture { onClose() }
+    private let menuWidth: CGFloat = 204
+    private let rowHeight: CGFloat = 40
+    private let menuVPad: CGFloat = 6
 
-            VStack(spacing: 10) {
+    private var rowCount: Int {
+        3 + 1 + (onRecall != nil ? 1 : 0) + (onEssence != nil ? 1 : 0)
+    }
+
+    private var menuHeight: CGFloat {
+        CGFloat(rowCount) * rowHeight + menuVPad * 2
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let origin = geo.frame(in: .global).origin
+            let anchor: CGRect = {
+                if anchorFrame == .zero || anchorFrame.width <= 0 || anchorFrame.height <= 0 {
+                    return CGRect(x: 16, y: geo.size.height * 0.3,
+                                  width: geo.size.width - 32, height: 88)
+                }
+                return CGRect(x: anchorFrame.minX - origin.x,
+                              y: anchorFrame.minY - origin.y,
+                              width: anchorFrame.width,
+                              height: anchorFrame.height)
+            }()
+            let bottomLimit = geo.size.height - geo.safeAreaInsets.bottom - 16
+            let desiredMenuTop = anchor.maxY + 8
+            let overflow = max(0, desiredMenuTop + menuHeight - bottomLimit)
+            // 上移量不超过消息顶部到安全区顶部的距离
+            let shift = min(overflow, max(0, anchor.minY - geo.safeAreaInsets.top - 12))
+            let previewCenterY = anchor.midY - shift
+            let menuTop = desiredMenuTop - shift
+            let menuX: CGFloat = {
+                if message.isMine {
+                    return geo.size.width - 16 - menuWidth / 2
+                }
+                let left = min(max(16, anchor.minX + 4), geo.size.width - 16 - menuWidth)
+                return left + menuWidth / 2
+            }()
+
+            ZStack(alignment: .topLeading) {
+                // 背景：全屏模糊 + 轻压暗
+                Rectangle()
+                    .fill(.regularMaterial)
+                    .ignoresSafeArea()
+                Color.black.opacity(0.14)
+                    .ignoresSafeArea()
+                    .contentShape(Rectangle())
+                    .onTapGesture { onClose() }
+
+                // 被长按消息：在原位置略微放大
                 previewBubble
+                    .frame(width: geo.size.width - 32, alignment: message.isMine ? .trailing : .leading)
+                    .scaleEffect(1.06)
+                    .position(x: geo.size.width / 2, y: previewCenterY)
+
+                // 操作菜单：紧贴消息底部
                 menuCard
+                    .frame(width: menuWidth)
+                    .position(x: menuX, y: menuTop + menuHeight / 2)
             }
-            .padding(.horizontal, 18)
-            .frame(maxWidth: 430)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .padding(.top, 4)
+            .frame(width: geo.size.width, height: geo.size.height)
         }
         .transition(.opacity)
     }
@@ -66,6 +114,7 @@ struct MessageActionOverlay: View {
         if let contact = message.contactCard { return "[\(contact.kindLabel)]" }
         if let card = message.card { return card.headline }
         if let md = message.markdownCard { return md.previewText }
+        if message.isStickerImage { return "[表情]" }
         if message.imageSegment != nil { return "[图片]" }
         if let seg = message.fileSegment {
             return seg.data.values["name"] ?? "文件"
@@ -98,14 +147,14 @@ struct MessageActionOverlay: View {
             .background(
                 RoundedRectangle(cornerRadius: Theme.bubbleCornerRadius, style: .continuous)
                     .fill(message.isMine ? Theme.bubbleMine : Color(.secondarySystemGroupedBackground))
-                    .shadow(color: Color.black.opacity(0.10), radius: 8, x: 0, y: 3)
+                    .shadow(color: Color.black.opacity(0.14), radius: 10, x: 0, y: 4)
             )
         }
         .frame(maxWidth: .infinity, alignment: message.isMine ? .trailing : .leading)
         .padding(.horizontal, 2)
     }
 
-    // MARK: 操作列表
+    // MARK: 操作列表（紧凑版）
 
     private var menuCard: some View {
         VStack(spacing: 0) {
@@ -120,32 +169,30 @@ struct MessageActionOverlay: View {
             }
             menuRow("删除", "trash", tint: .red, action: onDelete)
         }
-        .padding(.vertical, 6)
-        .frame(maxWidth: 286)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .background(Color.white.opacity(0.45), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .padding(.vertical, menuVPad)
+        .frame(width: menuWidth)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(Color.white.opacity(0.42), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .stroke(Color.white.opacity(0.65), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .stroke(Color.white.opacity(0.62), lineWidth: 1)
         )
-        .shadow(color: Color.black.opacity(0.16), radius: 24, x: 0, y: 10)
-        .frame(maxWidth: .infinity, alignment: .trailing)
-        .padding(.trailing, 2)
+        .shadow(color: Color.black.opacity(0.18), radius: 20, x: 0, y: 8)
     }
 
     private func menuRow(_ title: String, _ icon: String, tint: Color = .primary, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 14) {
+            HStack(spacing: 10) {
                 Image(systemName: icon)
-                    .font(.system(size: 19, weight: .medium))
-                    .frame(width: 26)
+                    .font(.system(size: 16, weight: .medium))
+                    .frame(width: 22)
                 Text(title)
-                    .font(.system(size: 17))
+                    .font(.system(size: 15.5))
                 Spacer(minLength: 0)
             }
             .foregroundStyle(tint)
-            .padding(.horizontal, 20)
-            .frame(height: 46)
+            .padding(.horizontal, 14)
+            .frame(height: rowHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

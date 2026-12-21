@@ -23,8 +23,10 @@ struct ChatView: View {
     @State private var showInfo = false
     @State private var contactSheetTarget: ChatTarget?
     @State private var actionMessage: ChatMessage?
+    @State private var menuAnchorFrame: CGRect = .zero
     @State private var replyTarget: ChatMessage?
-    @State private var shareItem: ShareItem?
+    @State private var forwardMessageTarget: ChatMessage?
+    @State private var previewImage: ImagePreviewItem?
     @State private var entryAnimationEnabled = false
     @State private var rowFrames: [Int: CGRect] = [:]
     @State private var composerTopGlobal: CGFloat = .greatestFiniteMagnitude
@@ -123,41 +125,50 @@ struct ChatView: View {
         return curTs - prevTs >= 600
     }
 
+    private var hasLoadedConversation: Bool {
+        app.messagesByConversation[target.key] != nil
+    }
+
+    /// 消息尚未就绪时不先渲染空的 ScrollView，等消息到位后 ScrollView 首次布局直接停在底部
+    private var conversationLoadingView: some View {
+        VStack(spacing: 10) {
+            if let err = app.bannerError {
+                Text(err)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 32)
+                Button("重试加载") {
+                    Task { await app.reloadConversation(target.key) }
+                }
+                .buttonStyle(.bordered)
+                .tint(Theme.brand)
+            } else {
+                ProgressView()
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.bg)
+    }
+
     var body: some View {
-        ScrollViewReader { proxy in
-            GeometryReader { scrollGeo in
+        Group {
+            if hasLoadedConversation {
+                ScrollViewReader { proxy in
+                    GeometryReader { scrollGeo in
                 // 坐标全部换算到 ScrollView 自身的 "chatRoot" 坐标系。
                 // safeAreaInsets.top 是全局安全区下缘；ScrollView 自身可能已经从导航栏下方开始，
                 // 需要减去 scrollGeo 全局 minY，避免把安全区重复叠加成“半屏偏移”。
                 let scrollGlobalMinY = scrollGeo.frame(in: .global).minY
                 ScrollView {
                     LazyVStack(spacing: 0) {
-                        if app.messagesByConversation[target.key] == nil {
-                            if let err = app.bannerError {
-                                VStack(spacing: 8) {
-                                    Text(err).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                                    Button("重试加载") {
-                                        Task { await app.reloadConversation(target.key) }
-                                    }
-                                    .buttonStyle(.bordered)
-                                    .tint(Theme.brand)
-                                }
+                        if messages.isEmpty {
+                            Text("还没有消息，打个招呼吧 👋")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
                                 .padding(.top, 60)
-                            } else {
-                                HStack(spacing: 8) {
-                                    ProgressView()
-                                    Text("加载消息…").font(.footnote).foregroundStyle(.secondary)
-                                }
-                                .padding(.top, 60)
-                            }
-                        } else {
-                            if messages.isEmpty {
-                                Text("还没有消息，打个招呼吧 👋")
-                                    .font(.footnote)
-                                    .foregroundStyle(.secondary)
-                                    .padding(.top, 60)
-                            }
-                            ForEach(Array(messages.enumerated()), id: \.element.id) { idx, msg in
+                        }
+                        ForEach(Array(messages.enumerated()), id: \.element.id) { idx, msg in
                                 let pos = runPosition(at: idx, in: messages)
                                 let compactTop: Bool = {
                                     guard idx > 0 else { return false }
@@ -208,10 +219,11 @@ struct ChatView: View {
                                                               withAnimation(.easeOut(duration: 0.35)) { highlightedMessageId = nil }
                                                           }
                                                       }
+                                                  },
+                                                  onTapImage: { img in
+                                                      previewImage = ImagePreviewItem(image: img)
                                                   }) { tapped in
-                                        withAnimation(.easeOut(duration: 0.15)) {
-                                            actionMessage = tapped
-                                        }
+                                        presentMenu(for: tapped)
                                     }
                                     .background(
                                         GeometryReader { rowGeo in
@@ -233,7 +245,6 @@ struct ChatView: View {
                                 )
                                 .animation(.easeInOut(duration: 0.25), value: highlightedMessageId)
                             }
-                        }
                     }
                     .background(
                         GeometryReader { geo in
@@ -280,11 +291,6 @@ struct ChatView: View {
                     }
                 }
                 .task {
-                    if let gid = groupIdValue { await app.ensureGroupRole(groupId: gid) }
-                    await app.loadConversationIfNeeded(target.key)
-                    if let gid = groupIdValue {
-                        app.prefetchGroupNames(in: messages, groupId: gid)
-                    }
                     try? await Task.sleep(nanoseconds: 80_000_000)
 
                     // 从搜索结果进入：确保目标消息已加载，再滚动定位并短暂高亮
@@ -317,7 +323,10 @@ struct ChatView: View {
                     }
                     if !located {
                         pendingInitialLocate = false
-                        if let last = app.messages(for: target.key).last {
+                        if #available(iOS 18.0, *) {
+                            // 首帧已经通过 defaultScrollAnchor(.bottom, for: .initialOffset) 停在最底部，
+                            // 这里不再二次滚动，避免“先显示顶部再滚到底”的跳动
+                        } else if let last = app.messages(for: target.key).last {
                             proxy.scrollTo(last.id, anchor: .bottom)
                         }
                     }
@@ -332,14 +341,16 @@ struct ChatView: View {
                         try? await Task.sleep(nanoseconds: 500_000_000)
                         if actionMessage == nil {
                             let list = app.messages(for: target.key)
+                            var pick: ChatMessage?
                             switch previewPage {
                             case "chat-menu-member":
-                                actionMessage = list.last(where: { !$0.isMine && app.groupMemberRole(groupId: groupIdValue ?? 0, userId: $0.sender?.userId ?? $0.userId) == "member" })
+                                pick = list.last(where: { !$0.isMine && app.groupMemberRole(groupId: groupIdValue ?? 0, userId: $0.sender?.userId ?? $0.userId) == "member" })
                             case "chat-menu-admin":
-                                actionMessage = list.last(where: { !$0.isMine && app.groupMemberRole(groupId: groupIdValue ?? 0, userId: $0.sender?.userId ?? $0.userId) == "admin" })
+                                pick = list.last(where: { !$0.isMine && app.groupMemberRole(groupId: groupIdValue ?? 0, userId: $0.sender?.userId ?? $0.userId) == "admin" })
                             default:
-                                actionMessage = list.last(where: { $0.isMine }) ?? list.last
+                                pick = list.last(where: { $0.isMine }) ?? list.last
                             }
+                            if let m = pick { presentMenu(for: m) }
                         }
                     }
                     entryAnimationEnabled = true
@@ -361,6 +372,17 @@ struct ChatView: View {
                 .onChange(of: scrollGlobalMinY) { _, newValue in
                     scrollRootTopGlobal = newValue
                 }
+                    }
+                }
+            } else {
+                conversationLoadingView
+            }
+        }
+        .task(id: target.key) {
+            if let gid = groupIdValue { await app.ensureGroupRole(groupId: gid) }
+            await app.loadConversationIfNeeded(target.key)
+            if let gid = groupIdValue {
+                app.prefetchGroupNames(in: messages, groupId: gid)
             }
         }
         .onChange(of: target.key) { _, _ in
@@ -403,8 +425,9 @@ struct ChatView: View {
                 }
             }
         }
-        .sheet(item: $shareItem) { item in
-            ShareSheetView(text: item.text)
+        .sheet(item: $forwardMessageTarget) { msg in
+            ForwardMessageSheet(message: msg, sourceTitle: displayTitle)
+                .sheetDismissScope()
         }
         .photosPicker(isPresented: $showPhotoPicker, selection: $photoItem,
                       matching: .images, photoLibrary: .shared())
@@ -416,6 +439,9 @@ struct ChatView: View {
                 showCamera = false
             }
             .ignoresSafeArea()
+        }
+        .fullScreenCover(item: $previewImage) { item in
+            FullScreenImagePreview(image: item.image)
         }
         .fileImporter(isPresented: $showFileImporter,
                       allowedContentTypes: [.item],
@@ -440,6 +466,7 @@ struct ChatView: View {
                 MessageActionOverlay(
                     message: msg,
                     isGroup: target.isGroup,
+                    anchorFrame: menuAnchorFrame,
                     onClose: { closeMenu() },
                     onReply: {
                         replyTarget = msg
@@ -449,9 +476,10 @@ struct ChatView: View {
                         }
                     },
                     onForward: {
-                        let text = forwardText(msg)
                         closeMenu()
-                        shareItem = ShareItem(text: text)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
+                            forwardMessageTarget = msg
+                        }
                     },
                     onCopy: {
                         UIPasteboard.general.string = forwardText(msg)
@@ -461,10 +489,8 @@ struct ChatView: View {
                     onRecall: recallAction(for: msg),
                     onEssence: essenceAction(for: msg),
                     onDelete: {
-                        let wasMine = msg.isMine
                         app.deleteMessage(msg, in: target.key)
                         closeMenu()
-                        showToast(wasMine ? "已删除" : "已删除")
                     }
                 )
                 .zIndex(60)
@@ -497,39 +523,43 @@ struct ChatView: View {
     }
 
     private var replyBar: some View {
-        if let r = replyTarget {
-            let name = r.sender?.displayName ?? (r.isMine ? "我" : target.title)
-            return AnyView(
-                HStack(spacing: 8) {
-                    RoundedRectangle(cornerRadius: 2)
-                        .fill(Theme.brand)
-                        .frame(width: 3, height: 32)
-                    VStack(alignment: .leading, spacing: 1) {
+        Group {
+            if let r = replyTarget {
+                let name = r.sender?.displayName ?? (r.isMine ? "我" : target.title)
+                HStack(alignment: .center, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
                         Text("回复 \(name)")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(Theme.brand)
-                        Text(forwardText(r))
-                            .font(.system(size: 12))
+                            .font(.system(size: 12.5, weight: .semibold))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
+                        Text(forwardText(r))
+                            .font(.system(size: 15))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
                     }
-                    Spacer(minLength: 4)
+                    Spacer(minLength: 8)
                     Button {
-                        replyTarget = nil
+                        withAnimation(.easeOut(duration: 0.18)) { replyTarget = nil }
                     } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 18))
+                        Image(systemName: "xmark")
+                            .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(.secondary)
+                            .frame(width: 28, height: 28)
+                            .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("取消回复")
                 }
                 .padding(.horizontal, 14)
-                .padding(.top, 8)
-                .padding(.bottom, 2)
-                .background(Color(.secondarySystemBackground).opacity(0.6))
-            )
+                .padding(.vertical, 9)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .qlGlassRoundedInputSurface(cornerRadius: 20)
+                .padding(.horizontal, 12)
+                .padding(.top, 6)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
         }
-        return AnyView(EmptyView())
+        .animation(.easeOut(duration: 0.2), value: replyTarget?.id)
     }
 
     /// 聊天页右上角三个点：纯黑色三点，外层使用系统 Liquid Glass 工具栏圆底；点击直接进入群管理 / 好友管理
@@ -646,13 +676,28 @@ struct ChatView: View {
             do {
                 try await app.sendText(text, replyTo: reply, to: target.key)
             } catch {
-                if input.isEmpty {
-                    input = text
-                    replyTarget = reply
+                if error.isOfflineError {
+                    // 只有断网才把输入还原并提示；其他失败已静默自动重试
+                    if input.isEmpty {
+                        input = text
+                        replyTarget = reply
+                    }
+                    errorText = error.localizedDescription
                 }
-                errorText = error.localizedDescription
             }
             sending = false
+        }
+    }
+
+    private func presentMenu(for msg: ChatMessage) {
+        if let rf = rowFrames[msg.id], scrollRootTopGlobal.isFinite, scrollRootTopGlobal > 0 {
+            menuAnchorFrame = CGRect(x: rf.minX, y: rf.minY + scrollRootTopGlobal,
+                                     width: rf.width, height: rf.height)
+        } else {
+            menuAnchorFrame = .zero
+        }
+        withAnimation(.easeOut(duration: 0.15)) {
+            actionMessage = msg
         }
     }
 
@@ -695,7 +740,7 @@ struct ChatView: View {
                     try await app.recallMessage(msg, in: target.key)
                     showToast("已撤回")
                 } catch {
-                    errorText = "撤回失败：\(error.localizedDescription)"
+                    if error.isOfflineError { errorText = "撤回失败：\(error.localizedDescription)" }
                 }
             }
         }
@@ -711,7 +756,7 @@ struct ChatView: View {
                     try await app.addEssenceMessage(messageId: mid)
                     showToast("已设为精华消息")
                 } catch {
-                    errorText = "设为精华失败：\(error.localizedDescription)"
+                    if error.isOfflineError { errorText = "设为精华失败：\(error.localizedDescription)" }
                 }
             }
         }
@@ -738,7 +783,6 @@ struct ChatView: View {
             defer { uploading = false }
             do {
                 guard let data = try await item.loadTransferable(type: Data.self) else {
-                    errorText = "读取图片失败"
                     return
                 }
                 let type = item.supportedContentTypes.first
@@ -747,7 +791,7 @@ struct ChatView: View {
                 let filename = "photo-\(Int(Date().timeIntervalSince1970)).\(ext)"
                 try await app.sendImage(data: data, filename: filename, mime: mime, to: target.key)
             } catch {
-                errorText = error.localizedDescription
+                if error.isOfflineError { errorText = error.localizedDescription }
             }
         }
     }
@@ -759,14 +803,13 @@ struct ChatView: View {
         Task { @MainActor in
             defer { uploading = false }
             guard let data = image.jpegData(compressionQuality: 0.86) else {
-                errorText = "拍照图片处理失败"
                 return
             }
             do {
                 let filename = "camera-\(Int(Date().timeIntervalSince1970)).jpg"
                 try await app.sendImage(data: data, filename: filename, mime: "image/jpeg", to: target.key)
             } catch {
-                errorText = error.localizedDescription
+                if error.isOfflineError { errorText = error.localizedDescription }
             }
         }
     }
@@ -787,11 +830,11 @@ struct ChatView: View {
                     let mime = type?.preferredMIMEType ?? "application/octet-stream"
                     try await app.sendFile(data: data, filename: url.lastPathComponent, mime: mime, to: target.key)
                 } catch {
-                    errorText = error.localizedDescription
+                    if error.isOfflineError { errorText = error.localizedDescription }
                 }
             }
         case .failure(let error):
-            if (error as NSError).code != NSUserCancelledError {
+            if (error as NSError).code != NSUserCancelledError, error.isOfflineError {
                 errorText = error.localizedDescription
             }
         }
@@ -956,6 +999,20 @@ private extension View {
         }
 #else
         background(Color(.secondarySystemBackground), in: Capsule())
+#endif
+    }
+
+    /// 回复提示条等输入框同款圆角玻璃面；旧系统回退到系统分组背景
+    @ViewBuilder
+    func qlGlassRoundedInputSurface(cornerRadius: CGFloat) -> some View {
+#if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            glassEffect(.regular, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        } else {
+            background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        }
+#else
+        background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
 #endif
     }
 

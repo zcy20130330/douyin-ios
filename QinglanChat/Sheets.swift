@@ -357,7 +357,7 @@ struct ProfileView: View {
             withAnimation { console = data }
             consoleUpdatedAt = Date()
         } catch {
-            consoleError = error.localizedDescription
+            if error.isOfflineError { consoleError = error.localizedDescription }
             if console == nil { console = nil }
         }
     }
@@ -511,7 +511,7 @@ struct ConsoleProviderKeySheet: View {
             savedMessage = msg
             showSavedAlert = true
         } catch {
-            errorText = error.localizedDescription
+            if error.isOfflineError { errorText = error.localizedDescription }
         }
     }
 }
@@ -887,7 +887,7 @@ struct QLTextEditSheet: View {
                 dismiss()
             } catch {
                 saving = false
-                errorText = "保存失败：\(error.localizedDescription)"
+                if error.isOfflineError { errorText = "保存失败：\(error.localizedDescription)" }
             }
         }
     }
@@ -1044,7 +1044,7 @@ struct FileTransferSheet: View {
                     guard let url = urls.first, let target = pickedTarget else { return }
                     handlePicked(url: url, target: target)
                 case .failure(let err):
-                    errorText = "选择文件失败：\(err.localizedDescription)"
+                    if err.isOfflineError { errorText = "选择文件失败：\(err.localizedDescription)" }
                 }
             }
         }
@@ -1070,7 +1070,7 @@ struct FileTransferSheet: View {
                 sentFileName = url.lastPathComponent
                 sentToTitle = target.title
             } catch {
-                errorText = "发送失败：\(error.localizedDescription)"
+                if error.isOfflineError { errorText = "发送失败：\(error.localizedDescription)" }
             }
         }
     }
@@ -1487,18 +1487,6 @@ struct GroupChatInfoView: View {
                             .font(.system(size: 14))
                             .foregroundStyle(.secondary)
                     }
-                    Button {
-                        if let gid = groupId {
-                            UIPasteboard.general.string = String(gid)
-                            showToast("已复制群号")
-                        }
-                    } label: {
-                        Image(systemName: "qrcode")
-                            .font(.system(size: 16))
-                            .foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("复制群号")
                 }
             }
             Spacer(minLength: 0)
@@ -1638,7 +1626,7 @@ struct GroupChatInfoView: View {
         } catch {
             // 有缓存成员时继续显示，不覆盖成错误
             if members.isEmpty {
-                memberError = "加载群成员失败：\(error.localizedDescription)"
+                if error.isOfflineError { memberError = "加载群成员失败：\(error.localizedDescription)" }
             }
         }
     }
@@ -1662,7 +1650,7 @@ struct GroupChatInfoView: View {
                 dismiss()
             } catch {
                 leaving = false
-                errorText = "退出群聊失败：\(error.localizedDescription)"
+                if error.isOfflineError { errorText = "退出群聊失败：\(error.localizedDescription)" }
             }
         }
     }
@@ -1859,7 +1847,7 @@ struct GroupAdminPage: View {
             infoLoaded = true
         } catch {
             infoLoaded = false
-            infoError = error.localizedDescription
+            if error.isOfflineError { infoError = error.localizedDescription }
         }
     }
 
@@ -1874,7 +1862,7 @@ struct GroupAdminPage: View {
                 withAnimation { toast = enable ? "已开启全员禁言" : "已关闭全员禁言" }
             } catch {
                 allShut = old
-                errorText = "设置全员禁言失败：\(error.localizedDescription)"
+                if error.isOfflineError { errorText = "设置全员禁言失败：\(error.localizedDescription)" }
             }
             busy = false
         }
@@ -1890,7 +1878,7 @@ struct GroupAdminPage: View {
                 members.removeAll { $0.userId == m.userId }
                 withAnimation { toast = "已将 \(m.displayName) 移出群聊" }
             } catch {
-                errorText = "移出失败：\(error.localizedDescription)"
+                if error.isOfflineError { errorText = "移出失败：\(error.localizedDescription)" }
             }
             busy = false
         }
@@ -1978,7 +1966,7 @@ struct GroupJoinRequestsPage: View {
             withAnimation { requests = data.requests }
             errorText = nil
         } catch {
-            errorText = error.localizedDescription
+            if error.isOfflineError { errorText = error.localizedDescription }
         }
     }
 
@@ -1997,7 +1985,7 @@ struct GroupJoinRequestsPage: View {
                     toast = approve ? "已同意 \(req.displayName) 的申请" : "已拒绝 \(req.displayName) 的申请"
                 }
             } catch {
-                errorText = error.localizedDescription
+                if error.isOfflineError { errorText = error.localizedDescription }
             }
             processingFlag = nil
         }
@@ -2142,7 +2130,7 @@ struct FriendRequestsPage: View {
             withAnimation { requests = data.requests }
             errorText = nil
         } catch {
-            errorText = error.localizedDescription
+            if error.isOfflineError { errorText = error.localizedDescription }
         }
     }
 
@@ -2164,7 +2152,7 @@ struct FriendRequestsPage: View {
                     await app.refreshAll()
                 }
             } catch {
-                errorText = error.localizedDescription
+                if error.isOfflineError { errorText = error.localizedDescription }
             }
             processingFlag = nil
         }
@@ -2392,7 +2380,7 @@ struct GroupMemberActionSheet: View {
                 apply(updated)
                 toast = "\(label)：\(current.displayName)"
             } catch {
-                errorText = "禁言设置失败：\(error.localizedDescription)"
+                if error.isOfflineError { errorText = "禁言设置失败：\(error.localizedDescription)" }
             }
             busyAction = nil
         }
@@ -2410,7 +2398,7 @@ struct GroupMemberActionSheet: View {
                 apply(updated)
                 toast = enable ? "已设为管理员" : "已取消管理员"
             } catch {
-                errorText = "设置管理员失败：\(error.localizedDescription)"
+                if error.isOfflineError { errorText = "设置管理员失败：\(error.localizedDescription)" }
             }
             busyAction = nil
         }
@@ -2429,7 +2417,7 @@ struct GroupMemberActionSheet: View {
                 apply(updated)
                 toast = t.isEmpty ? "已清除群头衔" : "已更新群头衔"
             } catch {
-                errorText = "修改头衔失败：\(error.localizedDescription)"
+                if error.isOfflineError { errorText = "修改头衔失败：\(error.localizedDescription)" }
             }
             busyAction = nil
         }
@@ -2445,7 +2433,7 @@ struct GroupMemberActionSheet: View {
                 busyAction = nil
                 dismiss()
             } catch {
-                errorText = "移出失败：\(error.localizedDescription)"
+                if error.isOfflineError { errorText = "移出失败：\(error.localizedDescription)" }
                 busyAction = nil
             }
         }
@@ -2856,7 +2844,7 @@ struct GroupFilesSheet: View {
             files = data.files
             folders = data.folders
         } catch {
-            errorText = error.localizedDescription
+            if error.isOfflineError { errorText = error.localizedDescription }
         }
     }
 
@@ -2879,7 +2867,7 @@ struct GroupFilesSheet: View {
                 try FileManager.default.moveItem(at: tmp, to: dest)
                 downloaded = DownloadedGroupFile(url: dest)
             } catch {
-                downloadError = "下载群文件失败：\(error.localizedDescription)"
+                if error.isOfflineError { downloadError = "下载群文件失败：\(error.localizedDescription)" }
             }
         }
     }
@@ -2998,7 +2986,7 @@ struct GroupFolderFilesPage: View {
             files = data.files
             folders = data.folders
         } catch {
-            errorText = error.localizedDescription
+            if error.isOfflineError { errorText = error.localizedDescription }
         }
     }
 
@@ -3021,7 +3009,7 @@ struct GroupFolderFilesPage: View {
                 try FileManager.default.moveItem(at: tmp, to: dest)
                 downloaded = DownloadedGroupFile(url: dest)
             } catch {
-                downloadError = "下载群文件失败：\(error.localizedDescription)"
+                if error.isOfflineError { downloadError = "下载群文件失败：\(error.localizedDescription)" }
             }
         }
     }
@@ -3325,7 +3313,7 @@ struct GroupNoticePage: View {
         do {
             notices = try await app.fetchGroupNotices(groupId: groupId)
         } catch {
-            loadError = "加载群公告失败：\(error.localizedDescription)"
+            if error.isOfflineError { loadError = "加载群公告失败：\(error.localizedDescription)" }
         }
     }
 
@@ -3343,7 +3331,7 @@ struct GroupNoticePage: View {
                 await load()
             } catch {
                 sending = false
-                composeError = "发布失败：\(error.localizedDescription)"
+                if error.isOfflineError { composeError = "发布失败：\(error.localizedDescription)" }
             }
         }
     }
@@ -3458,7 +3446,7 @@ struct GroupEssenceSheet: View {
         do {
             items = try await app.fetchEssenceMessages(groupId: groupId)
         } catch {
-            errorText = "加载精华消息失败：\(error.localizedDescription)"
+            if error.isOfflineError { errorText = "加载精华消息失败：\(error.localizedDescription)" }
         }
     }
 
@@ -3470,7 +3458,7 @@ struct GroupEssenceSheet: View {
                 try await app.removeEssenceMessage(messageId: item.id)
                 items.removeAll { $0.id == item.id }
             } catch {
-                errorText = "移出精华失败：\(error.localizedDescription)"
+                if error.isOfflineError { errorText = "移出精华失败：\(error.localizedDescription)" }
             }
             busyId = nil
         }
@@ -3641,18 +3629,189 @@ struct SendToConversationSheet: View {
             do {
                 try await app.sendContactCard(card, to: key)
                 sendingKey = nil
-                alertInfo = SendPickerAlertInfo(
-                    title: "已发送",
-                    message: "已将\(card.kindLabel)发送给「\(title)」",
-                    dismissOnConfirm: true
-                )
+                // 发送成功直接关闭，不再弹额外提示
+                dismiss()
             } catch {
                 sendingKey = nil
-                alertInfo = SendPickerAlertInfo(
-                    title: "发送失败",
-                    message: error.localizedDescription,
-                    dismissOnConfirm: false
-                )
+                // 失败提示隐藏：只有断网才提示，其余失败已自动重试
+                if error.isOfflineError {
+                    alertInfo = SendPickerAlertInfo(
+                        title: "网络已断开",
+                        message: error.localizedDescription,
+                        dismissOnConfirm: false
+                    )
+                }
+            }
+        }
+    }
+}
+
+// MARK: - 转发消息到其他会话
+
+struct ForwardMessageSheet: View {
+    let message: ChatMessage
+    let sourceTitle: String
+    @EnvironmentObject private var app: AppState
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+    @State private var sendingKey: ConversationKey?
+    @State private var offlineError: String?
+
+    private var filteredGroups: [GroupItem] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return app.groups }
+        return app.groups.filter {
+            $0.displayName.lowercased().contains(q) || String($0.groupId).contains(q)
+        }
+    }
+
+    private var filteredFriends: [FriendItem] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return app.friends }
+        return app.friends.filter { f in
+            f.displayName.lowercased().contains(q)
+                || (f.nickname ?? "").lowercased().contains(q)
+                || (f.remark ?? "").lowercased().contains(q)
+                || String(f.userId).contains(q)
+        }
+    }
+
+    private var previewText: String {
+        if message.isStickerImage { return "[表情]" }
+        if message.imageSegment != nil { return "[图片]" }
+        if let seg = message.fileSegment { return seg.data.values["name"] ?? "[文件]" }
+        if let card = message.contactCard { return "[\(card.kindLabel)]" }
+        if let card = message.card { return card.headline }
+        if let md = message.markdownCard { return md.previewText }
+        let t = app.displayText(for: message).trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.isEmpty ? message.displayText : t
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("转发内容") {
+                    HStack(spacing: 10) {
+                        Image(systemName: "arrowshape.turn.up.right.fill")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Theme.brand)
+                            .frame(width: 26)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(previewText)
+                                .font(.system(size: 15))
+                                .foregroundStyle(.primary)
+                                .lineLimit(2)
+                            Text("来自「\(sourceTitle)」")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+                }
+
+                if !filteredGroups.isEmpty {
+                    Section("群聊") {
+                        ForEach(filteredGroups) { group in
+                            conversationRow(
+                                title: group.displayName,
+                                subtitle: "群聊 · 群号 \(group.groupId)",
+                                avatar: group.avatar,
+                                key: .group(group.groupId)
+                            )
+                        }
+                    }
+                }
+
+                if !filteredFriends.isEmpty {
+                    Section("好友") {
+                        ForEach(filteredFriends) { friend in
+                            let nick = (friend.nickname ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                            let sub = (!nick.isEmpty && nick != friend.displayName)
+                                ? "QQ \(friend.userId) · \(nick)"
+                                : "QQ \(friend.userId)"
+                            conversationRow(
+                                title: friend.displayName,
+                                subtitle: sub,
+                                avatar: friend.avatar,
+                                key: .friend(friend.userId)
+                            )
+                        }
+                    }
+                }
+
+                if filteredGroups.isEmpty && filteredFriends.isEmpty {
+                    ContentUnavailableView(
+                        "没有匹配的会话",
+                        systemImage: "magnifyingglass",
+                        description: Text(query.isEmpty ? "暂无可转发的群聊或好友" : "换个关键词试试")
+                    )
+                    .listRowBackground(Color.clear)
+                }
+            }
+            .listStyle(.insetGrouped)
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索群聊或好友")
+            .navigationTitle("转发到")
+            .navigationBarTitleDisplayMode(.inline)
+            .sheetCloseButton()
+            .interactiveDismissDisabled(sendingKey != nil)
+            .alert("网络已断开", isPresented: Binding(
+                get: { offlineError != nil },
+                set: { if !$0 { offlineError = nil } }
+            )) {
+                Button("好", role: .cancel) {}
+            } message: {
+                Text(offlineError ?? "")
+            }
+        }
+    }
+
+    private func conversationRow(title: String, subtitle: String, avatar: String?,
+                                 key: ConversationKey) -> some View {
+        Button {
+            forward(to: key)
+        } label: {
+            HStack(spacing: 12) {
+                AvatarView(urlString: avatar, size: 42)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                if sendingKey == key {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Color(.tertiaryLabel))
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(sendingKey != nil)
+        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+    }
+
+    private func forward(to key: ConversationKey) {
+        guard sendingKey == nil else { return }
+        sendingKey = key
+        Task { @MainActor in
+            do {
+                try await app.forwardMessage(message, to: key)
+                sendingKey = nil
+                dismiss()
+            } catch {
+                sendingKey = nil
+                // 失败提示隐藏：只有断网才提示
+                if error.isOfflineError { offlineError = error.localizedDescription }
             }
         }
     }

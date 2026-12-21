@@ -425,9 +425,10 @@ enum ImageDiskCache {
 
     private static let session: URLSession = {
         let cfg = URLSessionConfiguration.default
-        cfg.timeoutIntervalForRequest = 15
-        cfg.timeoutIntervalForResource = 30
+        cfg.timeoutIntervalForRequest = 30
+        cfg.timeoutIntervalForResource = 60
         cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
+        cfg.httpMaximumConnectionsPerHost = 6
         return URLSession(configuration: cfg, delegate: trustDelegate, delegateQueue: nil)
     }()
 
@@ -461,25 +462,29 @@ enum ImageDiskCache {
 
     /// 强制拉取并比对：与磁盘旧图一致时返回 nil（不触发 UI 刷新）
     private static func fetchAndCompare(_ url: URL) async throws -> UIImage? {
-        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
         req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148", forHTTPHeaderField: "User-Agent")
-        if url.host?.contains("qlogo") == true || url.host?.contains("qpic") == true {
+        if let host = url.host?.lowercased(),
+           host.contains("qlogo") || host.contains("qpic") || host.hasSuffix("qq.com")
+            || host.hasSuffix("qq.com.cn") || host.contains("gtimg.cn") {
             req.setValue("https://qzone.qq.com/", forHTTPHeaderField: "Referer")
         }
         req.setValue("image/avif,image/webp,image/apng,image/*,*/*;q=0.8", forHTTPHeaderField: "Accept")
+        req.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
         let (data, response) = try await session.data(for: req)
         guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
               let img = UIImage(data: data) else {
             throw URLError(.badServerResponse)
         }
+        let k = key(url) as NSString
+        memory.setObject(img, forKey: k)
         let file = fileURL(url)
         if let old = try? Data(contentsOf: file), old == data {
             touch(url)
-            memory.setObject(img, forKey: key(url) as NSString)
             return nil
         }
+        // 磁盘写入失败也不影响本次展示（内存缓存已命中）
         try? data.write(to: file, options: .atomic)
-        memory.setObject(img, forKey: key(url) as NSString)
         return img
     }
 
@@ -487,18 +492,22 @@ enum ImageDiskCache {
     static func refreshIfStale(_ url: URL) async -> UIImage? {
         if cached(url) != nil && isFresh(url) { return nil }
         do {
-            return try await fetchAndCompare(url)
+            return try await qlRetryTransient(attempts: 3, initialDelay: 400_000_000) {
+                try await fetchAndCompare(url)
+            }
         } catch {
             return nil
         }
     }
 
-    /// 聊天图片等：命中缓存直接返回，不重复下载
+    /// 聊天图片等：命中缓存直接返回，不重复下载；失败自动重试
     static func fetch(_ url: URL) async throws -> UIImage {
         if let hit = cached(url) { return hit }
-        if let changed = try await fetchAndCompare(url) { return changed }
-        if let hit = cached(url) { return hit }
-        throw URLError(.cannotLoadFromNetwork)
+        return try await qlRetryTransient(attempts: 3, initialDelay: 450_000_000) {
+            if let changed = try await fetchAndCompare(url) { return changed }
+            if let hit = cached(url) { return hit }
+            throw URLError(.cannotLoadFromNetwork)
+        }
     }
 }
 

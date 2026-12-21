@@ -39,12 +39,12 @@ struct MessageBubble: View {
     var runPosition: BubbleRunPosition = .single
     /// 群聊连续消息的头像被吸顶浮层接管时，隐藏首条消息里的原头像
     var hideAvatar: Bool = false
+    /// 官方长按菜单操作（由 ChatView 注入）
+    var contextActions: MessageContextMenuActions? = nil
     var onTapContact: ((QQContactCard) -> Void)? = nil
     var onTapQuote: ((ChatMessage) -> Void)? = nil
     /// 点击图片/表情后打开全屏预览
     var onTapImage: ((UIImage) -> Void)? = nil
-    /// 官方长按菜单操作（由 ChatView 注入）
-    var contextActions: MessageContextMenuActions? = nil
     @EnvironmentObject var app: AppState
     @StateObject private var imageLoader = RetryableImageLoader()
     @StateObject private var cardImageLoader = RetryableImageLoader()

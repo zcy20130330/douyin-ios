@@ -89,6 +89,9 @@ fun FriendRequestsSheet(vm: ChatViewModel, onDismiss: () -> Unit) {
                     Text("好友申请", fontWeight = FontWeight.SemiBold, fontSize = 19.sp)
                     Spacer(Modifier.weight(1f))
                     if (items.isNotEmpty()) Text("${items.size} 条", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Filled.Close, contentDescription = "关闭")
+                    }
                 }
                 if (loaded && items.isEmpty()) {
                     Box(Modifier.fillMaxWidth().height(280.dp), contentAlignment = Alignment.Center) {
@@ -234,6 +237,9 @@ fun GroupJoinRequestsSheet(groupId: Long, groupName: String, vm: ChatViewModel, 
                     Spacer(Modifier.width(8.dp))
                     Text(groupName, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     if (items.isNotEmpty()) Text("${items.size} 条", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Filled.Close, contentDescription = "关闭")
+                    }
                 }
                 if (loaded && items.isEmpty()) {
                     Box(Modifier.fillMaxWidth().height(280.dp), contentAlignment = Alignment.Center) {

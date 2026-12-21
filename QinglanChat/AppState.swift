@@ -1778,7 +1778,7 @@ final class AppState: ObservableObject {
             ])
         ]
         if UserDefaults.standard.string(forKey: "QLPreview") == "chat-cards" {
-            let feedJSON = "{\"app\": \"com.tencent.feed.lua\", \"view\": \"feed\", \"prompt\": \"群相册《游园会》\", \"meta\": {\"feed\": {\"cover\": \"\\(demoImageURL)\", \"title\": \"群相册《游园会》\", \"tagName\": \"群相册\", \"forwardMessage\": \"上传 6 张图片\", \"jumpUrl\": \"mqzone://arouse/groupalbum\", \"legacyUrl\": \"https://h5.qzone.qq.com/groupphoto\", \"picNum\": 6}}}"
+            let feedJSON = "{\"app\": \"com.tencent.feed.lua\", \"view\": \"feed\", \"prompt\": \"群相册《游园会》\", \"meta\": {\"feed\": {\"cover\": \"\(demoImageURL)\", \"title\": \"群相册《游园会》\", \"tagName\": \"群相册\", \"forwardMessage\": \"上传 6 张图片\", \"jumpUrl\": \"mqzone://arouse/groupalbum\", \"legacyUrl\": \"https://h5.qzone.qq.com/groupphoto\", \"picNum\": 6}}}"
             let annJSON = "{\"app\": \"com.tencent.mannounce\", \"view\": \"main\", \"prompt\": \"[群公告]本周六晚八点群内建筑大赛，欢迎报名参加～\", \"meta\": {\"mannounce\": {\"cr\": 1, \"encode\": 1, \"title\": \"576k5YWs5ZGK\", \"text\": \"5pys5ZGo5YWt5pma5YWr54K5576k5YaF5bu6562R5aSn6LWb77yM5qyi6L+O5oql5ZCN5Y+C5Yqg772e\", \"uin\": \"473204883\"}}}"
             let mdContent = "[](%7B%22version%22%3A2%7D)\n### 🍹功能主菜单\n[@可乐味の雷碧](mqqapi://markdown/mention) 欢迎回来～\n> 来自: 幻梦\n今日运势: **大吉**"
             let kbRows = "[{\"buttons\": [{\"label\": \"菜单\", \"data\": \"menu\"}, {\"label\": \"签到\", \"data\": \"sign\"}]}, {\"buttons\": [{\"label\": \"抽签\", \"data\": \"draw\"}, {\"label\": \"帮助\", \"data\": \"help\"}, {\"label\": \"道具\", \"data\": \"item\"}]}]"

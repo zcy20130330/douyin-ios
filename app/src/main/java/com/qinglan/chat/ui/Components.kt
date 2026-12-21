@@ -69,14 +69,17 @@ fun formatChatTime(epochSeconds: Int): String {
     if (epochSeconds <= 0) return ""
     val now = Calendar.getInstance()
     val date = Calendar.getInstance().apply { timeInMillis = epochSeconds * 1000L }
-    val sameDay = now.get(Calendar.YEAR) == date.get(Calendar.YEAR) &&
-        now.get(Calendar.DAY_OF_YEAR) == date.get(Calendar.DAY_OF_YEAR)
-    if (sameDay) return SimpleDateFormat("HH:mm", Locale.CHINA).format(Date(epochSeconds * 1000L))
+    val sameYear = now.get(Calendar.YEAR) == date.get(Calendar.YEAR)
+    if (sameYear && now.get(Calendar.DAY_OF_YEAR) == date.get(Calendar.DAY_OF_YEAR)) {
+        return SimpleDateFormat("HH:mm", Locale.CHINA).format(Date(epochSeconds * 1000L))
+    }
     val yesterday = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
-    if (yesterday.get(Calendar.YEAR) == date.get(Calendar.YEAR) &&
-        yesterday.get(Calendar.DAY_OF_YEAR) == date.get(Calendar.DAY_OF_YEAR)
-    ) return "昨天"
-    return SimpleDateFormat("MM-dd", Locale.CHINA).format(Date(epochSeconds * 1000L))
+    if (sameYear && yesterday.get(Calendar.DAY_OF_YEAR) == date.get(Calendar.DAY_OF_YEAR)) return "昨天"
+    return if (sameYear) {
+        SimpleDateFormat("MM-dd", Locale.CHINA).format(Date(epochSeconds * 1000L))
+    } else {
+        SimpleDateFormat("yyyy-MM-dd", Locale.CHINA).format(Date(epochSeconds * 1000L))
+    }
 }
 
 fun formatFullTime(epochSeconds: Int): String {

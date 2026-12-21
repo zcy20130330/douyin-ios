@@ -201,18 +201,27 @@ private fun ConversationRow(item: ConversationItem, onClick: () -> Unit) {
                     fontSize = 16.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
+                    modifier = Modifier.weight(1f)
                 )
                 item.memberCount?.let { count ->
                     Spacer(Modifier.width(6.dp))
-                    Text("($count)", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        "($count)",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false
+                    )
                 }
-                Spacer(Modifier.weight(1f))
                 if (item.lastAt > 0) {
+                    Spacer(Modifier.width(8.dp))
                     Text(
                         text = formatChatTime(item.lastAt),
                         fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.End
                     )
                 }
             }

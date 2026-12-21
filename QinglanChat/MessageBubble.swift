@@ -270,8 +270,8 @@ struct MessageBubble: View {
                 starBadge
             }
         }
-        .padding(.horizontal, faceOnlyEm != nil ? 6 : (quotedMessage == nil ? 14 : 9))
-        .padding(.vertical, faceOnlyEm != nil ? 6 : (quotedMessage == nil ? 8 : 9))
+        .padding(.horizontal, faceOnlyEm != nil ? 5 : (quotedMessage == nil ? 14 : 9))
+        .padding(.vertical, faceOnlyEm != nil ? 5 : (quotedMessage == nil ? 8 : 9))
         .background(bubbleBackground)
         .overlay(alignment: message.isMine ? .bottomLeading : .bottomTrailing) {
             reactionBadge
@@ -1068,7 +1068,7 @@ final class QQFaceImageStore: ObservableObject {
     }
 }
 
-/// 单条消息只有一个 QQ 表情时放大展示，并按图片大小收紧气泡，去掉表情下方的大块空白
+/// 单条消息只有一个 QQ 表情时，按与正文内联表情相同的大小展示，并收紧气泡去掉下方空白
 struct QQFaceStandaloneView: View {
     let em: String
     let images: [String: UIImage]
@@ -1079,7 +1079,7 @@ struct QQFaceStandaloneView: View {
                 .resizable()
                 .interpolation(.high)
                 .scaledToFit()
-                .frame(width: 36, height: 36)
+                .frame(width: 17, height: 17)
         } else if let face = QQFaceCatalog.face(id: em) {
             Text("[\(face.name)]")
                 .font(.system(size: 16))
@@ -1137,7 +1137,8 @@ enum QQFaceTextBuilder {
                 let name = String(text[text.index(after: idx)..<close])
                 if let f = QQFaceCatalog.face(name: name), let img = images[f.em] {
                     flush()
-                    out = out + Text(Image(uiImage: img))
+                    // 内联图片默认坐在基线上会偏高；往下压 2.5pt 与 16pt 正文视觉居中，同时不撑高行距
+                    out = out + Text(Image(uiImage: img)).baselineOffset(-2.5)
                     idx = text.index(after: close)
                     continue
                 }

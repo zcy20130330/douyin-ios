@@ -51,6 +51,7 @@ struct RootView: View {
     }
 
 #if compiler(>=6.2)
+    @available(iOS 26.0, *)
     private var modernTabView: some View {
         TabView(selection: $selectedTab) {
             Tab("消息", systemImage: "bubble.left.and.bubble.right.fill", value: AppTab.messages) {

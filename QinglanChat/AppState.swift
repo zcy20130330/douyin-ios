@@ -1471,12 +1471,20 @@ final class AppState: ObservableObject {
     }
 
     private func stableEventId(_ ev: OneBotEvent) -> Int64 {
-        let raw = [
-            ev.postType ?? "", ev.noticeType ?? ev.requestType ?? "", ev.subType ?? "",
-            String(ev.groupId ?? 0), String(ev.userId ?? 0), String(ev.operatorId ?? 0),
-            String(ev.targetId ?? 0), String(ev.messageId ?? 0), String(ev.time ?? 0),
-            ev.comment ?? "", ev.card ?? "", ev.file?.name ?? ""
-        ].joined(separator: "|")
+        var parts: [String] = []
+        parts.append(ev.postType ?? "")
+        parts.append(ev.noticeType ?? ev.requestType ?? "")
+        parts.append(ev.subType ?? "")
+        parts.append(String(ev.groupId ?? 0))
+        parts.append(String(ev.userId ?? 0))
+        parts.append(String(ev.operatorId ?? 0))
+        parts.append(String(ev.targetId ?? 0))
+        parts.append(String(ev.messageId ?? 0))
+        parts.append(String(ev.time ?? 0))
+        parts.append(ev.comment ?? "")
+        parts.append(ev.card ?? "")
+        parts.append(ev.file?.name ?? "")
+        let raw = parts.joined(separator: "|")
         var hash: UInt64 = 1469598103934665603
         for b in raw.utf8 {
             hash ^= UInt64(b)

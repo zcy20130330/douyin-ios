@@ -401,15 +401,19 @@ jobs:
           SHOTS=()
           if [ -d dist/shots17 ] && ls dist/shots17/*.png >/dev/null 2>&1; then SHOTS+=(dist/shots17/*.png); fi
           if [ -d dist/shotsxr ] && ls dist/shotsxr/*.png >/dev/null 2>&1; then SHOTS+=(dist/shotsxr/*.png); fi
+          if [ ${#ASSETS[@]} -eq 0 ]; then echo "::error title=Release failed::没有可上传的 IPA 文件"; exit 1; fi
+          NOTES="自动构建产物：未签名 IPA（旧 SDK 编译器版 + 26 SDK 新版）+ 模拟器截图（iPhone 17 与 iPhone XR iOS 18.x 旧系统）。Apple 未发布 iOS 18.7 SDK，旧 SDK 分支实际使用 Xcode 16.4 自带 iOS 18.5 SDK；截图使用演示数据。"
           gh release delete ios-latest --yes --cleanup-tag || true
-          NOTES="自动构建产物：未签名 IPA（18 SDK 旧编译器版 + 26 SDK 新版）+ 模拟器截图（iPhone 17 与 iPhone XR iOS 18.x 旧系统）。Apple 未发布 iOS 18.7 SDK，旧 SDK 分支实际使用 Xcode 16.4 自带 iOS 18.5 SDK；截图使用演示数据。"
-          if [ -n "$IPA18" ] && [ -n "$IPA26" ]; then
-            gh release create ios-latest "${ASSETS[@]}" "${SHOTS[@]}" --target "$GITHUB_SHA" --title "QinglanChat iOS 最新构建" --notes "$NOTES"
-          elif [ -n "$IPA18" ]; then
-            gh release create ios-latest "$IPA18" "${SHOTS[@]}" --target "$GITHUB_SHA" --title "QinglanChat iOS 最新构建" --notes "$NOTES"
-          elif [ -n "$IPA26" ]; then
-            gh release create ios-latest "$IPA26" "${SHOTS[@]}" --target "$GITHUB_SHA" --title "QinglanChat iOS 最新构建" --notes "$NOTES"
-          fi
+          for i in 1 2 3 4 5; do
+            CODE="$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$GH_REPO/git/ref/tags/ios-latest" || true)"
+            if [ "$CODE" = "404" ]; then break; fi
+            sleep 2
+          done
+          gh release create ios-latest --target "$GITHUB_SHA" --title "QinglanChat iOS 最新构建" --notes "$NOTES"
+          for f in "${ASSETS[@]}" "${SHOTS[@]}"; do
+            echo "Uploading $f"
+            gh release upload ios-latest "$f" --clobber
+          done
 
       - name: Publish screenshots branch
         if: needs.test-iphone17.result == 'success' || needs.test-xr18.result == 'success'

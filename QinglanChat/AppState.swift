@@ -1946,7 +1946,7 @@ final class AppState: ObservableObject {
             gm(1079, 473204883, "阿哲", "[表情]", 8, segments: [
                 MessageSegment(type: "face", data: SegmentData(values: ["id": "14"]))
             ]),
-            gm(1080, 473204883, "阿哲", "晚上好 [微笑] 今天也要开心 [赞]", 7)
+            gm(1080, 473204883, "阿哲", "😊 [微笑] 系统😊 QQ[微笑] [赞]", 7)
         ]
         if UserDefaults.standard.string(forKey: "QLPreview") == "chat-cards" {
             let feedJSON = "{\"app\": \"com.tencent.feed.lua\", \"view\": \"feed\", \"prompt\": \"群相册《游园会》\", \"meta\": {\"feed\": {\"cover\": \"\(demoImageURL)\", \"title\": \"群相册《游园会》\", \"tagName\": \"群相册\", \"forwardMessage\": \"上传 6 张图片\", \"jumpUrl\": \"mqzone://arouse/groupalbum\", \"legacyUrl\": \"https://h5.qzone.qq.com/groupphoto\", \"picNum\": 6}}}"

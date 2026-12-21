@@ -1033,9 +1033,9 @@ final class QQFaceImageStore: ObservableObject {
                 while self?.images[em] == nil {
                     do {
                         let raw = try await Self.loadFaceImage(em: em)
-                        // 保留 56/64px 的原始像素，只把逻辑尺寸设成 17pt，
-                        // 这样内联到 16pt 正文里不撑高行距、放大到单独表情时也不会糊
-                        self?.images[em] = Self.normalizedFaceImage(raw, logicalSide: 17)
+                        // 保留 56/64px 的原始像素，逻辑尺寸按 19pt 绘制，
+                        // 与 16pt 正文里的系统彩色 emoji 可见圆脸大小对齐
+                        self?.images[em] = Self.normalizedFaceImage(raw, logicalSide: 19)
                         break
                     } catch {
                         attempt += 1
@@ -1079,7 +1079,7 @@ struct QQFaceStandaloneView: View {
                 .resizable()
                 .interpolation(.high)
                 .scaledToFit()
-                .frame(width: 17, height: 17)
+                .frame(width: 19, height: 19)
         } else if let face = QQFaceCatalog.face(id: em) {
             Text("[\(face.name)]")
                 .font(.system(size: 16))
@@ -1137,8 +1137,8 @@ enum QQFaceTextBuilder {
                 let name = String(text[text.index(after: idx)..<close])
                 if let f = QQFaceCatalog.face(name: name), let img = images[f.em] {
                     flush()
-                    // 内联图片默认坐在基线上会偏高；往下压 2.5pt 与 16pt 正文视觉居中，同时不撑高行距
-                    out = out + Text(Image(uiImage: img)).baselineOffset(-2.5)
+                    // 内联图片默认坐在基线上会偏高；19pt 图片往下压 3.5pt，与 16pt 正文及系统 emoji 视觉居中
+                    out = out + Text(Image(uiImage: img)).baselineOffset(-3.5)
                     idx = text.index(after: close)
                     continue
                 }

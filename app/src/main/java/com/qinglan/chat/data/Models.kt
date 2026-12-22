@@ -294,7 +294,7 @@ object MessageParser {
         val video = segments.firstOrNull { it.type == "video" }
         val face = segments.firstOrNull { it.type == "face" }
         val display = when {
-            normalizedText.isNotBlank() -> normalizedText
+            normalizedText.isNotEmpty() -> normalizedText
             card != null -> card.headline
             contact != null -> "[个人名片]"
             md != null -> md.previewText

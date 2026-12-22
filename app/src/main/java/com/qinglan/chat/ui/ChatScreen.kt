@@ -101,6 +101,7 @@ import com.qinglan.chat.data.ChatMessage
 import com.qinglan.chat.data.ChatTarget
 import com.qinglan.chat.data.ChatViewModel
 import com.qinglan.chat.data.QQFaceCatalog
+import com.qinglan.chat.data.QQTextResolver
 import com.qinglan.chat.data.TargetKind
 import com.qinglan.chat.data.UiState
 import kotlinx.coroutines.Dispatchers
@@ -120,6 +121,43 @@ fun ChatScreen(
     val key = target.key()
     val messages = state.messages[key] ?: emptyList()
     val meId = state.me?.userId ?: 0
+    val groupRunInfo: Map<String, Pair<MessageRunPosition, Boolean>> = remember(messages, target.kind, meId) {
+        if (target.kind != TargetKind.GROUP) emptyMap()
+        else {
+            fun uidOf(m: ChatMessage): Long? = m.sender?.userId ?: m.userId
+            fun sameSender(a: ChatMessage, b: ChatMessage): Boolean {
+                val aMine = a.isSelf(meId)
+                val bMine = b.isSelf(meId)
+                if (aMine != bMine) return false
+                if (aMine) return true
+                val ua = uidOf(a)
+                val ub = uidOf(b)
+                return ua != null && ua == ub
+            }
+            val out = HashMap<String, Pair<MessageRunPosition, Boolean>>()
+            messages.forEachIndexed { idx, cur ->
+                val isEvent = cur.systemEventIcon != null
+                val pos = if (cur.isSelf(meId) || isEvent) {
+                    MessageRunPosition.SINGLE
+                } else {
+                    val prevSame = idx > 0 && messages[idx - 1].systemEventIcon == null && sameSender(messages[idx - 1], cur)
+                    val nextSame = idx + 1 < messages.size && messages[idx + 1].systemEventIcon == null && sameSender(cur, messages[idx + 1])
+                    when {
+                        !prevSame && !nextSame -> MessageRunPosition.SINGLE
+                        !prevSame -> MessageRunPosition.FIRST
+                        nextSame -> MessageRunPosition.MIDDLE
+                        else -> MessageRunPosition.LAST
+                    }
+                }
+                val compactTop = idx > 0 && (
+                    pos == MessageRunPosition.MIDDLE || pos == MessageRunPosition.LAST ||
+                        (cur.isSelf(meId) && messages[idx - 1].isSelf(meId))
+                    )
+                out[cur.key] = pos to compactTop
+            }
+            out
+        }
+    }
 
     val group = if (target.kind == TargetKind.GROUP) state.groups.firstOrNull { it.groupId == target.id } else null
     val friend = if (target.kind == TargetKind.FRIEND) state.friends.firstOrNull { it.userId == target.id } else null
@@ -372,7 +410,9 @@ fun ChatScreen(
                                         onTapQuote = { quoted ->
                                             val idx = messages.asReversed().indexOfFirst { it.key == quoted.key }
                                             if (idx >= 0) scope.launch { listState.animateScrollToItem(idx) }
-                                        }
+                                        },
+                                        runPosition = groupRunInfo[msg.key]?.first ?: MessageRunPosition.SINGLE,
+                                        compactTop = groupRunInfo[msg.key]?.second == true
                                     )
                                 }
                             }
@@ -420,7 +460,7 @@ fun ChatScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        reply.displayText.ifBlank { "[消息]" },
+                                        QQTextResolver.resolveDisplayText(reply, state).ifEmpty { "[消息]" },
                                         fontSize = 12.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
@@ -491,7 +531,7 @@ fun ChatScreen(
         ) {
             Column(Modifier.fillMaxWidth().padding(bottom = 22.dp)) {
                 Text(
-                    msg.displayText.ifBlank { "[消息]" },
+                    QQTextResolver.resolveDisplayText(msg, state).ifEmpty { "[消息]" },
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
@@ -508,12 +548,12 @@ fun ChatScreen(
                     menuMsg = null
                 }
                 ActionRow(Icons.Filled.ContentCopy, "复制") {
-                    clipboard.setText(AnnotatedString(msg.displayText.ifBlank { "[消息]" }))
+                    clipboard.setText(AnnotatedString(QQTextResolver.resolveDisplayText(msg, state).ifEmpty { "[消息]" }))
                     Toast.makeText(context, "已复制", Toast.LENGTH_SHORT).show()
                     menuMsg = null
                 }
                 val messageLink = remember(msg) {
-                    Regex("https?://[^\\s\\u4e00-\\u9fff]+").find(msg.displayText)?.value
+                    Regex("https?://[^\\s\\u4e00-\\u9fff]+").find(QQTextResolver.resolveDisplayText(msg, state))?.value
                         ?.trimEnd('.', ',', '!', '?', ')', ']', ';', ':', '，', '。', '！', '？')
                 }
                 if (!messageLink.isNullOrBlank()) {

@@ -46,6 +46,7 @@ import com.qinglan.chat.data.ChatMessage
 import com.qinglan.chat.data.ChatTarget
 import com.qinglan.chat.data.FriendItem
 import com.qinglan.chat.data.GroupItem
+import com.qinglan.chat.data.QQTextResolver
 import com.qinglan.chat.data.TargetKind
 import com.qinglan.chat.data.UiState
 
@@ -90,11 +91,13 @@ fun SearchScreen(
                 g.groupId.toString().contains(q)
         }
     }
-    val threadHits = remember(q, state.messages, state.groups, state.friends) {
+    val threadHits = remember(q, state.messages, state.groups, state.friends, state.groupMembers) {
         if (q.isEmpty()) emptyList()
         else state.messages.mapNotNull { (key, list) ->
             val matched = list.filter { m ->
-                m.displayText.contains(q, ignoreCase = true) ||
+                val shown = com.qinglan.chat.data.QQTextResolver.resolveDisplayText(m, state)
+                shown.contains(q, ignoreCase = true) ||
+                    m.displayText.contains(q, ignoreCase = true) ||
                     m.senderName.contains(q, ignoreCase = true)
             }.reversed()
             if (matched.isEmpty()) null else {
@@ -135,7 +138,8 @@ fun SearchScreen(
                                     Text(formatChatTime(m.time), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 Spacer(Modifier.height(2.dp))
-                                HighlightedText(m.displayText.ifBlank { "[消息]" }, q, fontSize = 14.5f)
+                                val resolvedDisplay = QQTextResolver.resolveDisplayText(message = m, state = state)
+                HighlightedText(resolvedDisplay.ifBlank { "[消息]" }, q, fontSize = 14.5f)
                             }
                         }
                         ChatRowDivider(startPadding = 16.dp)
@@ -164,7 +168,7 @@ fun SearchScreen(
                 SearchSubHeader("聊天记录 · 共 ${threadHits.size} 个会话") { page = SearchPage.Home }
                 LazyColumn(Modifier.fillMaxSize()) {
                     items(threadHits, key = { it.target.key() }) { hit ->
-                        ThreadRow(hit = hit, query = q) { page = SearchPage.ThreadDetail(hit.target, hit.title) }
+                        ThreadRow(hit = hit, query = q, state = state) { page = SearchPage.ThreadDetail(hit.target, hit.title) }
                     }
                 }
             }
@@ -236,7 +240,7 @@ fun SearchScreen(
                 if (threadHits.isNotEmpty()) {
                     item { SearchSectionHeader("聊天记录", threadHits.size) { page = SearchPage.MoreThreads } }
                     items(threadHits.take(3), key = { "t-${it.target.key()}" }) { hit ->
-                        ThreadRow(hit = hit, query = q) { page = SearchPage.ThreadDetail(hit.target, hit.title) }
+                        ThreadRow(hit = hit, query = q, state = state) { page = SearchPage.ThreadDetail(hit.target, hit.title) }
                     }
                 }
             }
@@ -340,7 +344,7 @@ private fun GroupRow(g: GroupItem, query: String = "", onClick: () -> Unit) {
 }
 
 @Composable
-private fun ThreadRow(hit: ThreadHit, query: String, onClick: () -> Unit) {
+private fun ThreadRow(hit: ThreadHit, query: String, state: UiState, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -357,8 +361,9 @@ private fun ThreadRow(hit: ThreadHit, query: String, onClick: () -> Unit) {
             }
             Spacer(Modifier.height(3.dp))
             val first = hit.messages.first()
+            val firstText = com.qinglan.chat.data.QQTextResolver.resolveDisplayText(first, state)
             Text(
-                buildAnnotatedStringWithHighlight("${first.senderName}：${first.displayText}", query),
+                buildAnnotatedStringWithHighlight("${first.senderName}：$firstText", query),
                 fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2,

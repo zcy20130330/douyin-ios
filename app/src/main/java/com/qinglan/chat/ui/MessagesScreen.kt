@@ -39,6 +39,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -76,6 +77,19 @@ fun MessagesScreen(
     var showProfile by remember { mutableStateOf(false) }
     var showFileTransfer by remember { mutableStateOf(false) }
     var showScanner by remember { mutableStateOf(false) }
+
+    // 预取最近群成员，保证会话列表里的 @QQ号 能直接解析成群昵称
+    LaunchedEffect(state.bootstrapped, state.conversations.map { it.target.id }) {
+        if (state.bootstrapped) {
+            state.conversations.take(10).forEach { item ->
+                if (item.target.kind == com.qinglan.chat.data.TargetKind.GROUP &&
+                    state.groupMembers[item.target.id].isNullOrEmpty()
+                ) {
+                    vm.loadGroupMembers(item.target.id)
+                }
+            }
+        }
+    }
 
     if (showScanner) {
         QRScannerScreen(onClose = { showScanner = false })
@@ -170,7 +184,13 @@ fun MessagesScreen(
                     ) {
                         LazyColumn(modifier = Modifier.fillMaxSize()) {
                             items(state.conversations, key = { it.target.key() }) { item ->
-                                ConversationRow(item = item, onClick = { onOpen(item.target) })
+                                ConversationRow(
+                                    item = item,
+                                    previewText = if (item.target.kind == com.qinglan.chat.data.TargetKind.GROUP) {
+                                        com.qinglan.chat.data.QQTextResolver.resolveGroupText(item.lastText, item.target.id, state)
+                                    } else item.lastText,
+                                    onClick = { onOpen(item.target) }
+                                )
                             }
                         }
                     }
@@ -188,7 +208,7 @@ fun MessagesScreen(
 }
 
 @Composable
-private fun ConversationRow(item: ConversationItem, onClick: () -> Unit) {
+private fun ConversationRow(item: ConversationItem, previewText: String, onClick: () -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 10.dp),
@@ -224,7 +244,7 @@ private fun ConversationRow(item: ConversationItem, onClick: () -> Unit) {
                 else if (item.target.kind == com.qinglan.chat.data.TargetKind.GROUP && !item.lastSenderName.isNullOrBlank() && item.lastText != "暂无消息") {
                     append(item.lastSenderName).append("：")
                 }
-                append(item.lastText)
+                append(previewText)
             }
             Text(
                 text = preview,

@@ -75,7 +75,10 @@ import com.qinglan.chat.data.QQContactCard
 import com.qinglan.chat.data.QQFace
 import com.qinglan.chat.data.QQFaceCatalog
 import com.qinglan.chat.data.QQMarkdownCard
+import com.qinglan.chat.data.QQTextResolver
 import com.qinglan.chat.data.UiState
+
+enum class MessageRunPosition { SINGLE, FIRST, MIDDLE, LAST }
 
 // MARK: - QQ 小黄脸
 
@@ -191,25 +194,41 @@ fun MessageRow(
     onLongPress: () -> Unit,
     onImageClick: (String) -> Unit,
     onOpenTarget: (com.qinglan.chat.data.ChatTarget) -> Unit,
-    onTapQuote: (ChatMessage) -> Unit = {}
+    onTapQuote: (ChatMessage) -> Unit = {},
+    runPosition: MessageRunPosition = MessageRunPosition.SINGLE,
+    compactTop: Boolean = false
 ) {
     val mine = msg.isSelf(meId)
+    val isIncomingGroup = isGroup && !mine
+    val isRunStart = !isIncomingGroup || runPosition == MessageRunPosition.SINGLE || runPosition == MessageRunPosition.FIRST
+    val resolvedDisplay = remember(msg.displayText, state.groupMembers, state.friends, state.me) {
+        QQTextResolver.resolveDisplayText(msg, state)
+    }
     val context = LocalContext.current
     val avatarSize = 36.dp
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 3.dp),
+        modifier = Modifier.fillMaxWidth().padding(
+            start = 10.dp,
+            end = 10.dp,
+            top = if (compactTop) 1.dp else 5.dp,
+            bottom = 2.dp
+        ),
         horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
         verticalAlignment = Alignment.Top
     ) {
         if (!mine) {
-            Avatar(msg.senderAvatar, msg.senderName, avatarSize)
+            if (isIncomingGroup && !isRunStart) {
+                Spacer(Modifier.width(avatarSize))
+            } else {
+                Avatar(msg.senderAvatar, msg.senderName, avatarSize)
+            }
             Spacer(Modifier.width(8.dp))
         }
         Column(
             horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
             modifier = Modifier.widthIn(max = 300.dp)
         ) {
-            if (isGroup && !mine) {
+            if (isIncomingGroup && isRunStart) {
                 Text(
                     text = msg.senderName,
                     fontSize = 11.sp,
@@ -406,7 +425,13 @@ fun MessageRow(
                                 )
                         ) {
                             if (replyMsg != null && singleFace == null) {
-                                ReplyQuote(reply = replyMsg, mine = mine, meId = meId, onClick = { onTapQuote(replyMsg) })
+                                ReplyQuote(
+                                    reply = replyMsg,
+                                    quoteText = QQTextResolver.resolveDisplayText(replyMsg, state),
+                                    mine = mine,
+                                    meId = meId,
+                                    onClick = { onTapQuote(replyMsg) }
+                                )
                                 Spacer(Modifier.height(5.dp))
                             }
                             if (singleFace != null) {
@@ -414,13 +439,13 @@ fun MessageRow(
                                 QQFaceImage(name = singleFace, size = faceDp)
                             } else if (msg.systemEventIcon != null) {
                                 Text(
-                                    text = msg.displayText.ifBlank { "[系统消息]" },
+                                    text = resolvedDisplay.ifEmpty { "[系统消息]" },
                                     fontSize = 13.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                            } else if (msg.displayText.isNotBlank()) {
+                            } else if (resolvedDisplay.isNotEmpty()) {
                                 QQFaceText(
-                                    text = msg.displayText,
+                                    text = resolvedDisplay,
                                     fontSize = 16.sp,
                                     color = fg,
                                     modifier = Modifier.widthIn(max = 270.dp)
@@ -441,14 +466,14 @@ fun MessageRow(
 }
 
 @Composable
-private fun ReplyQuote(reply: ChatMessage, mine: Boolean, meId: Long, onClick: () -> Unit) {
+private fun ReplyQuote(reply: ChatMessage, quoteText: String, mine: Boolean, meId: Long, onClick: () -> Unit) {
     val cardFill = if (mine) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
     val nameColor = if (mine) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.95f) else MaterialTheme.colorScheme.onSurface
     val metaColor = if (mine) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.68f) else MaterialTheme.colorScheme.onSurfaceVariant
     val bodyColor = if (mine) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.92f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f)
     val sender = reply.senderName.ifBlank { if (reply.isSelf(meId)) "我" else "对方" }
     val timeText = formatChatTime(reply.time)
-    val quoteText = reply.displayText.ifBlank { "[消息]" }
+    val quoteTextResolved = quoteText.ifEmpty { "[消息]" }
     // 对齐 iOS：圆角引用卡片（无左侧竖条），姓名 + 时间 + 跳转图标，正文最多 2 行并支持 QQ 表情
     Surface(
         color = cardFill,
@@ -477,7 +502,7 @@ private fun ReplyQuote(reply: ChatMessage, mine: Boolean, meId: Long, onClick: (
                 }
             }
             QQFaceText(
-                text = quoteText,
+                text = quoteTextResolved,
                 fontSize = 14.5.sp,
                 color = bodyColor,
                 maxLines = 2,

@@ -93,8 +93,6 @@ enum class MessageRunPosition { SINGLE, FIRST, MIDDLE, LAST }
 
 // MARK: - QQ 小黄脸
 
-internal val MessageBubbleShape = RoundedCornerShape(18.dp)
-
 @Composable
 fun QQFaceImage(name: String, size: Dp, modifier: Modifier = Modifier) {
     val face = QQFaceCatalog.faceByName(name) ?: return
@@ -332,21 +330,12 @@ fun MessageRow(
                     )
                 }
                 recordSeg != null -> {
-                    val shape = MessageBubbleShape
-                    val bg = if (mine) MaterialTheme.colorScheme.primary
-                        else if (androidx.compose.foundation.isSystemInDarkTheme()) MaterialTheme.colorScheme.surfaceContainerHigh
-                        else MaterialTheme.colorScheme.surface
-                    val fg = if (mine) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-                    Surface(
-                        shape = shape,
-                        color = bg,
-                        border = if (mine) null else BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)),
-                        shadowElevation = if (mine) 0.dp else 0.5.dp
-                    ) {
+                    val bubble = messageBubbleColors(mine)
+                    MessageBubbleSurface(mine = mine) {
                         VoicePlayContent(
                             file = recordSeg.str("file"),
                             url = msg.recordUrl,
-                            foreground = fg,
+                            foreground = bubble.foreground,
                             onLongPress = onLongPress,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
                         )
@@ -356,15 +345,9 @@ fun MessageRow(
                     ImageBubble(url = imageUrl, onClick = { onImageClick(imageUrl) }, onLongPress = onLongPress)
                 }
                 videoUrl != null -> {
-                    val videoBg = if (mine) MaterialTheme.colorScheme.primary
-                        else if (androidx.compose.foundation.isSystemInDarkTheme()) MaterialTheme.colorScheme.surfaceContainerHigh
-                        else MaterialTheme.colorScheme.surface
-                    val videoFg = if (mine) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-                    Surface(
-                        shape = MessageBubbleShape,
-                        color = videoBg,
-                        border = if (mine) null else BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)),
-                        shadowElevation = if (mine) 0.dp else 0.5.dp,
+                    val bubble = messageBubbleColors(mine)
+                    MessageBubbleSurface(
+                        mine = mine,
                         modifier = Modifier.combinedClickable(
                             onClick = {
                                 try {
@@ -378,13 +361,13 @@ fun MessageRow(
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            androidx.compose.material3.Icon(
+                            Icon(
                                 Icons.Filled.PlayArrow,
                                 contentDescription = null,
-                                tint = if (mine) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary
+                                tint = bubble.foreground
                             )
                             Spacer(Modifier.width(6.dp))
-                            Text("视频", fontSize = 15.sp, color = videoFg)
+                            Text("视频", fontSize = 15.sp, color = bubble.foreground)
                         }
                     }
                 }
@@ -393,20 +376,12 @@ fun MessageRow(
                 }
                 else -> {
                     val singleFace = msg.singleFaceName
-                    val shape = MessageBubbleShape
-                    val bg = if (mine) MaterialTheme.colorScheme.primary
-                        else if (androidx.compose.foundation.isSystemInDarkTheme()) MaterialTheme.colorScheme.surfaceContainerHigh
-                        else MaterialTheme.colorScheme.surface
-                    val fg = if (mine) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                    val bubble = messageBubbleColors(mine)
+                    val fg = bubble.foreground
                     val replyMsg = msg.replyMessageId?.let { rid ->
                         state.messages.values.flatten().firstOrNull { it.messageId == rid }
                     }
-                    Surface(
-                        shape = shape,
-                        color = bg,
-                        border = if (mine) null else BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)),
-                        shadowElevation = if (mine) 0.dp else 0.5.dp
-                    ) {
+                    MessageBubbleSurface(mine = mine) {
                         Column(
                             modifier = Modifier
                                 .combinedClickable(onClick = {}, onLongClick = onLongPress)
@@ -508,11 +483,9 @@ private fun FileBubble(fileSeg: MessageSegment, mine: Boolean, onLongPress: () -
     val fileUrl = HttpClient.normalizeUrl(fileSeg.str("url") ?: fileSeg.str("file"))
     val fileSize = fileSeg.str("size")?.toLongOrNull()
     var downloading by remember(fileUrl, fileName) { mutableStateOf(false) }
-    val fileBg = if (mine) MaterialTheme.colorScheme.primary
-        else if (androidx.compose.foundation.isSystemInDarkTheme()) MaterialTheme.colorScheme.surfaceContainerHigh
-        else MaterialTheme.colorScheme.surface
-    val fileFg = if (mine) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-    val fileSub = if (mine) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.76f) else MaterialTheme.colorScheme.onSurfaceVariant
+    val bubble = messageBubbleColors(mine)
+    val fileFg = bubble.foreground
+    val fileSub = bubble.secondary
 
     val openLocalFile: () -> Unit = {
         if (!downloading) {
@@ -559,11 +532,8 @@ private fun FileBubble(fileSeg: MessageSegment, mine: Boolean, onLongPress: () -
         }
     }
 
-    Surface(
-        shape = MessageBubbleShape,
-        color = fileBg,
-        border = if (mine) null else BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)),
-        shadowElevation = if (mine) 0.dp else 0.5.dp,
+    MessageBubbleSurface(
+        mine = mine,
         modifier = Modifier.widthIn(max = 240.dp).combinedClickable(
             onClick = openLocalFile,
             onLongClick = onLongPress
@@ -695,16 +665,9 @@ private fun ImageBubble(url: String, onClick: () -> Unit, onLongPress: () -> Uni
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ForwardBubble(mine: Boolean, onLongPress: () -> Unit, onClick: () -> Unit) {
-    val shape = MessageBubbleShape
-    val bg = if (mine) MaterialTheme.colorScheme.primary
-        else if (androidx.compose.foundation.isSystemInDarkTheme()) MaterialTheme.colorScheme.surfaceContainerHigh
-        else MaterialTheme.colorScheme.surface
-    val fg = if (mine) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-    Surface(
-        shape = shape,
-        color = bg,
-        border = if (mine) null else BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)),
-        shadowElevation = if (mine) 0.dp else 0.5.dp,
+    val fg = messageBubbleColors(mine).foreground
+    MessageBubbleSurface(
+        mine = mine,
         modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = onLongPress)
     ) {
         Row(
@@ -727,17 +690,11 @@ private fun ForwardBubble(mine: Boolean, onLongPress: () -> Unit, onClick: () ->
 @Composable
 private fun CardBubble(card: QQCard, mine: Boolean, onLongPress: () -> Unit) {
     val context = LocalContext.current
-    val shape = MessageBubbleShape
-    val bg = if (mine) MaterialTheme.colorScheme.primary
-        else if (androidx.compose.foundation.isSystemInDarkTheme()) MaterialTheme.colorScheme.surfaceContainerHigh
-        else MaterialTheme.colorScheme.surface
-    val fg = if (mine) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-    val sub = if (mine) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.76f) else MaterialTheme.colorScheme.onSurfaceVariant
-    Surface(
-        shape = shape,
-        color = bg,
-        border = if (mine) null else BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)),
-        shadowElevation = if (mine) 0.dp else 0.5.dp,
+    val bubble = messageBubbleColors(mine)
+    val fg = bubble.foreground
+    val sub = bubble.secondary
+    MessageBubbleSurface(
+        mine = mine,
         modifier = Modifier.width(250.dp).combinedClickable(
             onClick = {
                 val jump = card.jumpUrl

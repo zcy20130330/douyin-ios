@@ -1,7 +1,6 @@
 package com.qinglan.chat.data
 
 import android.app.Application
-import android.content.Context
 import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -23,54 +22,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
-data class ConversationItem(
-    val target: ChatTarget,
-    val title: String,
-    val avatar: String?,
-    val lastText: String,
-    val lastAt: Int,
-    val lastSenderName: String?,
-    val lastFromSelf: Boolean,
-    val memberCount: Int? = null
-)
-
-data class OnlineClient(
-    val connId: String,
-    val clientId: String,
-    val platform: String,
-    val device: String,
-    val version: String,
-    val connectedAt: Int
-)
-
-data class UiState(
-    val bootstrapped: Boolean = false,
-    val me: Me? = null,
-    val groups: List<GroupItem> = emptyList(),
-    val friends: List<FriendItem> = emptyList(),
-    val conversations: List<ConversationItem> = emptyList(),
-    val messages: Map<String, List<ChatMessage>> = emptyMap(),
-    val hasMore: Map<String, Boolean> = emptyMap(),
-    val latestSeq: Int = 0,
-    val connected: Boolean = false,
-    val onlineClients: Int = 0,
-    val onlineClientList: List<OnlineClient> = emptyList(),
-    val groupMembers: Map<Long, List<MemberItem>> = emptyMap(),
-    val memberLoading: Set<Long> = emptySet(),
-    val friendProfiles: Map<Long, FriendProfile> = emptyMap(),
-    val pinnedKeys: Set<String> = emptySet(),
-    val mutedKeys: Set<String> = emptySet(),
-    val offlineError: String? = null,
-    val loadingOlder: Boolean = false,
-    val sending: Boolean = false,
-    val activeTarget: ChatTarget? = null,
-    val loadingConversations: Set<String> = emptySet()
-)
-
 class ChatViewModel(app: Application) : AndroidViewModel(app) {
-    private val prefs = app.getSharedPreferences("qinglan_android_cache", Context.MODE_PRIVATE)
-    private val clientId: String = prefs.getString("client_id", null)
-        ?: UUID.randomUUID().toString().also { prefs.edit().putString("client_id", it).apply() }
+    private val cache = ChatCache(app)
+    private val clientId: String = cache.clientId
     private val deviceName: String = listOf(Build.MANUFACTURER, Build.MODEL)
         .filter { !it.isNullOrBlank() }
         .joinToString(" ")
@@ -96,144 +50,30 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     // MARK: - 缓存（先显示旧缓存，再静默刷新）
 
     private fun restoreCache() {
-        try {
-            val me = prefs.getString("me_json", null)?.let { MessageParser.parseMe(JSONObject(it)) }
-            val groupsJson = prefs.getString("groups_json", null)
-            val groups = if (groupsJson != null) {
-                jsonArrayItems(JSONArray(groupsJson)).map { MessageParser.parseGroup(it) }
-            } else emptyList()
-            val friendsJson = prefs.getString("friends_json", null)
-            val friends = if (friendsJson != null) {
-                jsonArrayItems(JSONArray(friendsJson)).map { MessageParser.parseFriend(it) }
-            } else emptyList()
-            val messages = HashMap<String, List<ChatMessage>>()
-            val hasMore = HashMap<String, Boolean>()
-            prefs.all.forEach { (k, v) ->
-                if (k.startsWith("msgs_") && v is String) {
-                    val key = k.removePrefix("msgs_")
-                    try {
-                        val arr = JSONArray(v)
-                        val target = targetFromKey(key)
-                        val list = ArrayList<ChatMessage>()
-                        for (i in 0 until arr.length()) {
-                            arr.optJSONObject(i)?.let { list.add(MessageParser.parseMessage(it, target)) }
-                        }
-                        if (list.isNotEmpty()) messages[key] = list
-                    } catch (_: Exception) {}
-                }
-                if (k.startsWith("more_") && v is Boolean) {
-                    hasMore[k.removePrefix("more_")] = v
-                }
-            }
-            val pinned = prefs.getStringSet("pinned_keys", emptySet())?.toSet() ?: emptySet()
-            val muted = prefs.getStringSet("muted_keys", emptySet())?.toSet() ?: emptySet()
-            if (me != null || groups.isNotEmpty() || friends.isNotEmpty() || messages.isNotEmpty()) {
-                _state.update {
-                    it.copy(
-                        bootstrapped = true,
-                        me = me,
-                        groups = groups,
-                        friends = friends,
-                        messages = messages,
-                        hasMore = hasMore,
-                        latestSeq = me?.latestSeq ?: 0,
-                        pinnedKeys = pinned,
-                        mutedKeys = muted,
-                        conversations = buildConversations(groups, friends, pinned)
-                    )
-                }
-            }
-        } catch (_: Exception) {}
-    }
-
-    private fun targetFromKey(key: String): ChatTarget? {
-        return when {
-            key.startsWith("g-") -> key.removePrefix("g-").toLongOrNull()?.let { ChatTarget(TargetKind.GROUP, it) }
-            key.startsWith("f-") -> key.removePrefix("f-").toLongOrNull()?.let { ChatTarget(TargetKind.FRIEND, it) }
-            else -> null
+        val cached = cache.restore() ?: return
+        _state.update {
+            it.copy(
+                bootstrapped = true,
+                me = cached.me,
+                groups = cached.groups,
+                friends = cached.friends,
+                messages = cached.messages,
+                hasMore = cached.hasMore,
+                latestSeq = cached.me?.latestSeq ?: 0,
+                pinnedKeys = cached.pinnedKeys,
+                mutedKeys = cached.mutedKeys,
+                conversations = buildConversations(cached.groups, cached.friends, cached.pinnedKeys)
+            )
         }
     }
 
     private fun saveBootstrap() {
         val s = _state.value
-        prefs.edit().apply {
-            s.me?.let { putString("me_json", meToJson(it).toString()) }
-            putString("groups_json", JSONArray(s.groups.map { groupToJson(it) }).toString())
-            putString("friends_json", JSONArray(s.friends.map { friendToJson(it) }).toString())
-        }.apply()
+        cache.saveBootstrap(s.me, s.groups, s.friends)
     }
 
     private fun saveMessages(key: String, list: List<ChatMessage>, hasMore: Boolean) {
-        val arr = JSONArray()
-        list.takeLast(200).forEach { arr.put(messageToJson(it)) }
-        prefs.edit()
-            .putString("msgs_$key", arr.toString())
-            .putBoolean("more_$key", hasMore)
-            .apply()
-    }
-
-    private fun meToJson(m: Me) = JSONObject().apply {
-        put("user_id", m.userId)
-        put("nickname", m.nickname)
-        put("avatar", m.avatar ?: JSONObject.NULL)
-        put("online", m.online)
-        put("latest_seq", m.latestSeq)
-    }
-
-    private fun groupToJson(g: GroupItem) = JSONObject().apply {
-        put("group_id", g.groupId)
-        g.groupName?.let { put("group_name", it) }
-        g.remark?.let { put("remark", it) }
-        g.avatar?.let { put("avatar", it) }
-        g.memberCount?.let { put("member_count", it) }
-        g.lastMessageAt?.let { put("last_message_at", it) }
-        g.lastSeq?.let { put("last_seq", it) }
-        g.lastText?.let { put("last_text", it) }
-        g.lastSenderName?.let { put("last_sender_name", it) }
-        g.lastFromSelf?.let { put("last_from_self", it) }
-    }
-
-    private fun friendToJson(f: FriendItem) = JSONObject().apply {
-        put("user_id", f.userId)
-        f.nickname?.let { put("nickname", it) }
-        f.remark?.let { put("remark", it) }
-        f.avatar?.let { put("avatar", it) }
-        f.lastMessageAt?.let { put("last_message_at", it) }
-        f.lastSeq?.let { put("last_seq", it) }
-        f.lastText?.let { put("last_text", it) }
-        f.lastSenderName?.let { put("last_sender_name", it) }
-        f.lastFromSelf?.let { put("last_from_self", it) }
-    }
-
-    private fun messageToJson(m: ChatMessage) = JSONObject().apply {
-        m.seq?.let { put("seq", it) }
-        m.messageId?.let { put("message_id", it) }
-        m.messageType?.let { put("message_type", it) }
-        m.groupId?.let { put("group_id", it) }
-        m.userId?.let { put("user_id", it) }
-        m.selfId?.let { put("self_id", it) }
-        m.peerId?.let { put("peer_id", it) }
-        m.sender?.let { s ->
-            put("sender", JSONObject().apply {
-                s.userId?.let { put("user_id", it) }
-                s.nickname?.let { put("nickname", it) }
-                s.avatar?.let { put("avatar", it) }
-            })
-        }
-        m.isSelfHint?.let { put("is_self", it) }
-        put("time", m.time)
-        m.rawText?.let { put("text", it) }
-        m.rawMessage?.let { put("raw_message", it) }
-        put("segments", JSONArray().apply {
-            m.segments.forEach { seg ->
-                put(JSONObject().apply {
-                    put("type", seg.type)
-                    put("data", seg.data)
-                })
-            }
-        })
-        m.replyTo?.let { put("reply_to", it) }
-        m.systemEventIcon?.let { put("system_event_icon", it) }
+        cache.saveMessages(key, list, hasMore)
     }
 
     // MARK: - 页面数据
@@ -334,9 +174,6 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(loadingConversations = it.loadingConversations + key) }
         try {
             val page = withContext(Dispatchers.IO) { ApiClient.messages(target, limit = 100) }
-            if (page.messages.isEmpty() && _state.value.messages[key] == null) {
-                // 空会话也记录下来，避免重复请求动画
-            }
             val fresh = dedupeSort(page.messages)
             val old = _state.value.messages[key]
             val changed = old == null || old.size != fresh.size ||
@@ -385,6 +222,36 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     // MARK: - 发送 / 撤回 / 转发
 
+    private fun currentSender(): MessageSender? = _state.value.me?.let {
+        MessageSender(it.userId, it.displayName, it.avatar)
+    }
+
+    private fun failSending(e: Exception) {
+        _state.update {
+            it.copy(
+                sending = false,
+                offlineError = if (e is ApiException && e.offline) "网络不可用，请检查网络连接" else it.offlineError
+            )
+        }
+    }
+
+    private suspend fun uploadAndSendFile(target: ChatTarget, bytes: ByteArray, filename: String, mime: String): SendResult =
+        withContext(Dispatchers.IO) {
+            val uploaded = ApiClient.uploadMedia(bytes, filename, mime)
+            ApiClient.sendFile(target, uploaded, filename)
+        }
+
+    private fun fallbackFileMessage(target: ChatTarget, filename: String, result: SendResult): ChatMessage {
+        val segments = listOf(MessageSegment("file", JSONObject().apply {
+            put("name", filename)
+            put("file", "cpmedia:local")
+        }))
+        return result.message ?: localMessage(
+            target, text = "[文件] $filename", messageId = result.messageId, seq = result.seq,
+            sender = currentSender(), segments = segments
+        )
+    }
+
     fun sendText(target: ChatTarget, text: String, replyToMessageId: Long? = null) {
         val trimmed = text.trim()
         if (trimmed.isEmpty() || _state.value.sending) return
@@ -392,21 +259,15 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val result = withContext(Dispatchers.IO) { ApiClient.sendText(target, trimmed, replyToMessageId) }
-                val me = _state.value.me
                 val returned = result.message?.takeIf { it.displayText.isNotBlank() || it.segments.isNotEmpty() }
                 val msg = returned ?: localMessage(
                     target, text = trimmed, messageId = result.messageId, seq = result.seq,
-                    sender = MessageSender(me?.userId, me?.displayName, me?.avatar)
+                    sender = currentSender()
                 )
                 ingest(msg, replay = false, targetOverride = target)
                 _state.update { it.copy(sending = false, offlineError = null) }
             } catch (e: Exception) {
-                _state.update {
-                    it.copy(
-                        sending = false,
-                        offlineError = if (e is ApiException && e.offline) "网络不可用，请检查网络连接" else it.offlineError
-                    )
-                }
+                failSending(e)
             }
         }
     }
@@ -420,52 +281,32 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     val up = ApiClient.uploadMedia(bytes, filename, mime)
                     ApiClient.sendImage(target, up)
                 }
-                val me = _state.value.me
-                val returnedImg = result.message?.takeIf { it.imageUrl != null || it.segments.isNotEmpty() || it.displayText.isNotBlank() }
+                val returnedImg = result.message?.takeIf {
+                    it.imageUrl != null || it.segments.isNotEmpty() || it.displayText.isNotBlank()
+                }
                 val msg = returnedImg ?: localMessage(
                     target, text = "[图片]", messageId = result.messageId, seq = result.seq,
-                    sender = MessageSender(me?.userId, me?.displayName, me?.avatar),
+                    sender = currentSender(),
                     segments = listOf(MessageSegment("image", JSONObject().put("file", "cpmedia:${UUID.randomUUID()}")))
                 )
                 ingest(msg, replay = false, targetOverride = target)
                 _state.update { it.copy(sending = false, offlineError = null) }
                 reloadConversation(target)
             } catch (e: Exception) {
-                _state.update {
-                    it.copy(
-                        sending = false,
-                        offlineError = if (e is ApiException && e.offline) "网络不可用，请检查网络连接" else it.offlineError
-                    )
-                }
+                failSending(e)
             }
-        }
-    }
-
-    fun sendContactCard(target: ChatTarget, type: String, id: String) {
-        viewModelScope.launch {
-            try {
-                val result = withContext(Dispatchers.IO) { ApiClient.sendContact(target, type, id) }
-                result.message?.let { ingest(it, replay = false, targetOverride = target) }
-            } catch (_: Exception) {}
         }
     }
 
     suspend fun sendFileAwait(target: ChatTarget, bytes: ByteArray, filename: String, mime: String): Boolean {
         return try {
-            val result = withContext(Dispatchers.IO) {
-                val up = ApiClient.uploadMedia(bytes, filename, mime)
-                ApiClient.sendFile(target, up, filename)
-            }
-            val me = _state.value.me
-            val out = result.message ?: localMessage(
-                target, text = "[文件] $filename", messageId = result.messageId, seq = result.seq,
-                sender = MessageSender(me?.userId, me?.displayName, me?.avatar),
-                segments = listOf(MessageSegment("file", JSONObject().apply { put("name", filename); put("file", "cpmedia:local") }))
-            )
-            ingest(out, replay = false, targetOverride = target)
+            val result = uploadAndSendFile(target, bytes, filename, mime)
+            ingest(fallbackFileMessage(target, filename, result), replay = false, targetOverride = target)
             reloadConversation(target)
             true
-        } catch (_: Exception) { false }
+        } catch (_: Exception) {
+            false
+        }
     }
 
     fun sendFile(target: ChatTarget, bytes: ByteArray, filename: String, mime: String) {
@@ -473,26 +314,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(sending = true) }
         viewModelScope.launch {
             try {
-                val result = withContext(Dispatchers.IO) {
-                    val up = ApiClient.uploadMedia(bytes, filename, mime)
-                    ApiClient.sendFile(target, up, filename)
-                }
-                val me = _state.value.me
-                val out = result.message ?: localMessage(
-                    target, text = "[文件] $filename", messageId = result.messageId, seq = result.seq,
-                    sender = MessageSender(me?.userId, me?.displayName, me?.avatar),
-                    segments = listOf(MessageSegment("file", JSONObject().apply { put("name", filename); put("file", "cpmedia:local") }))
-                )
-                ingest(out, replay = false, targetOverride = target)
+                val result = uploadAndSendFile(target, bytes, filename, mime)
+                ingest(fallbackFileMessage(target, filename, result), replay = false, targetOverride = target)
                 _state.update { it.copy(sending = false, offlineError = null) }
                 reloadConversation(target)
             } catch (e: Exception) {
-                _state.update {
-                    it.copy(
-                        sending = false,
-                        offlineError = if (e is ApiException && e.offline) "网络不可用，请检查网络连接" else it.offlineError
-                    )
-                }
+                failSending(e)
             }
         }
     }
@@ -501,11 +328,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val sent = withContext(Dispatchers.IO) { ApiClient.sendContact(target, cardType, cardId) }
-                val me = _state.value.me
                 val out = sent.message ?: localMessage(
                     target, text = if (cardType == "group") "[群名片]" else "[个人名片]",
                     messageId = sent.messageId, seq = sent.seq,
-                    sender = MessageSender(me?.userId, me?.displayName, me?.avatar),
+                    sender = currentSender(),
                     segments = listOf(
                         MessageSegment("contact", JSONObject().apply { put("type", cardType); put("id", cardId) })
                     )
@@ -551,11 +377,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                         }
                     }
                 }
-                val me = _state.value.me
                 val out = sent.message ?: localMessage(
                     target, text = msg.displayText.ifBlank { "[消息]" },
                     messageId = sent.messageId, seq = sent.seq,
-                    sender = MessageSender(me?.userId, me?.displayName, me?.avatar)
+                    sender = currentSender()
                 )
                 ingest(out, replay = false, targetOverride = target)
                 reloadConversation(target)
@@ -582,7 +407,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     fun togglePin(key: String) {
         val cur = _state.value.pinnedKeys
         val next = if (cur.contains(key)) cur - key else cur + key
-        prefs.edit().putStringSet("pinned_keys", next).apply()
+        cache.savePinned(next)
         _state.update { s ->
             s.copy(
                 pinnedKeys = next,
@@ -594,7 +419,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     fun toggleMute(key: String) {
         val cur = _state.value.mutedKeys
         val next = if (cur.contains(key)) cur - key else cur + key
-        prefs.edit().putStringSet("muted_keys", next).apply()
+        cache.saveMuted(next)
         _state.update { it.copy(mutedKeys = next) }
     }
 
@@ -1034,10 +859,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val target = conversationKeyFor(msg, targetOverride) ?: return
         val key = target.key()
         val list = _state.value.messages[key] ?: emptyList()
-        val merged = dedupeSort(list + msg).let { deduped ->
-            // 本地消息被服务器回执替换时保持一份
-            deduped
-        }
+        val merged = dedupeSort(list + msg)
         _state.update { s ->
             val newMessages = s.messages + (key to merged)
             val meId = s.me?.userId ?: 0

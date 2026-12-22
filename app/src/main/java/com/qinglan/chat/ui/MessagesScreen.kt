@@ -171,7 +171,7 @@ fun MessagesScreen(
                         LazyColumn(modifier = Modifier.fillMaxSize()) {
                             items(state.conversations, key = { it.target.key() }) { item ->
                                 ConversationRow(item = item, onClick = { onOpen(item.target) })
-                                ChatRowDivider()
+                                ChatRowDivider(startPadding = 79.dp)
                             }
                         }
                     }
@@ -192,36 +192,26 @@ fun MessagesScreen(
 private fun ConversationRow(item: ConversationItem, onClick: () -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 11.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Avatar(item.avatar, item.title, 48.dp)
-        Spacer(Modifier.width(12.dp))
+        Avatar(item.avatar, item.title, 50.dp)
+        Spacer(Modifier.width(13.dp))
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = item.title,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 17.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                item.memberCount?.let { count ->
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        "($count)",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
                 if (item.lastAt > 0) {
                     Spacer(Modifier.width(8.dp))
                     Text(
                         text = formatChatTime(item.lastAt),
-                        fontSize = 11.sp,
+                        fontSize = 12.5.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         softWrap = false,
@@ -229,7 +219,7 @@ private fun ConversationRow(item: ConversationItem, onClick: () -> Unit) {
                     )
                 }
             }
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(3.dp))
             val preview = buildString {
                 if (item.lastFromSelf && item.lastText != "暂无消息") append("我：")
                 else if (item.target.kind == com.qinglan.chat.data.TargetKind.GROUP && !item.lastSenderName.isNullOrBlank() && item.lastText != "暂无消息") {
@@ -239,7 +229,7 @@ private fun ConversationRow(item: ConversationItem, onClick: () -> Unit) {
             }
             Text(
                 text = preview,
-                fontSize = 13.5.sp,
+                fontSize = 14.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis

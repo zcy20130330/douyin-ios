@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -199,11 +200,16 @@ fun SubPageHeader(title: String, onBack: () -> Unit) {
 }
 
 @Composable
-private fun PageTitle(title: String, onClose: () -> Unit) {
+private fun PageTitle(
+    title: String,
+    onClose: () -> Unit,
+    leading: (@Composable () -> Unit)? = null
+) {
     Row(
-        Modifier.fillMaxWidth().padding(start = 18.dp, end = 6.dp, top = 2.dp, bottom = 4.dp),
+        Modifier.fillMaxWidth().padding(start = if (leading != null) 6.dp else 18.dp, end = 6.dp, top = 2.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        if (leading != null) leading()
         Text(title, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, modifier = Modifier.weight(1f))
         IconButton(onClick = onClose) {
             Icon(Icons.Filled.Close, contentDescription = "关闭")
@@ -288,7 +294,11 @@ private fun ColumnScope.GroupInfoMain(
     }
 
     Column(Modifier.fillMaxWidth().weight(1f)) {
-        PageTitle("群聊信息", onClose)
+        PageTitle("聊天信息", onClose, leading = {
+            IconButton(onClick = onSendCard) {
+                Icon(Icons.Filled.Share, contentDescription = "发送群名片")
+            }
+        })
         LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
             item {
                 // 群头部（左对齐：64dp 头像 + 群名 + 群号，与 iOS 一致）
@@ -355,7 +365,7 @@ private fun ColumnScope.GroupInfoMain(
                             }
                         } else {
                             BoxWithConstraints(Modifier.fillMaxWidth()) {
-                                val columns = (((maxWidth - 24.dp + 6.dp) / 58.dp).toInt()).coerceIn(3, 10)
+                                val columns = (((maxWidth - 24.dp + 6.dp) / 62.dp).toInt()).coerceIn(3, 8)
                                 val visibleMembers = remember(members, actionTileCount, columns) {
                                     if (members.isEmpty()) emptyList()
                                     else {
@@ -480,7 +490,6 @@ private fun ColumnScope.GroupInfoMain(
                         meMember?.card?.ifBlank { meMember.nickname }.orEmpty().ifBlank { state.me?.displayName ?: "未设置" },
                         onClick = { editKind = "card" }
                     )
-                    ActionRow("发送群名片", "把本群推荐给好友或其他群", onClick = onSendCard)
                 }
             }
             if (myRole != "owner") {
@@ -578,6 +587,7 @@ private fun ColumnScope.GroupInfoMain(
 private fun MemberActionTile(label: String, icon: ImageVector, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Column(
         modifier = modifier.clickable(onClick = onClick),
+        verticalArrangement = Arrangement.Top,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
@@ -587,7 +597,15 @@ private fun MemberActionTile(label: String, icon: ImageVector, modifier: Modifie
             Icon(icon, contentDescription = label, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Spacer(Modifier.height(5.dp))
-        Text(label, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        Text(
+            label,
+            fontSize = 11.5.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }
 

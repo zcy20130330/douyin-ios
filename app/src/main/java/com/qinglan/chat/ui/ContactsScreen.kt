@@ -94,17 +94,25 @@ private fun FriendRow(friend: FriendItem, onClick: () -> Unit) {
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(Modifier.height(2.dp))
-            Text(
-                if (!friend.remark.isNullOrBlank() && !friend.nickname.isNullOrBlank()) {
-                    "${friend.nickname} · QQ ${friend.userId}"
-                } else {
-                    "QQ ${friend.userId}"
-                },
-                fontSize = 12.5.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "QQ ${friend.userId}",
+                    fontSize = 12.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false
+                )
+                if (!friend.nickname.isNullOrBlank() && friend.nickname != friend.displayName) {
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        "· ${friend.nickname}",
+                        fontSize = 12.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
         Text("›", fontSize = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }

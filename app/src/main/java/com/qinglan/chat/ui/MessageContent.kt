@@ -31,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BrokenImage
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.VerticalAlignTop
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -189,7 +190,8 @@ fun MessageRow(
     state: UiState,
     onLongPress: () -> Unit,
     onImageClick: (String) -> Unit,
-    onOpenTarget: (com.qinglan.chat.data.ChatTarget) -> Unit
+    onOpenTarget: (com.qinglan.chat.data.ChatTarget) -> Unit,
+    onTapQuote: (ChatMessage) -> Unit = {}
 ) {
     val mine = msg.isSelf(meId)
     val context = LocalContext.current
@@ -388,13 +390,13 @@ fun MessageRow(
                             modifier = Modifier
                                 .combinedClickable(onClick = {}, onLongClick = onLongPress)
                                 .padding(
-                                    horizontal = if (singleFace != null) 7.dp else 11.dp,
-                                    vertical = if (singleFace != null) 6.dp else 7.dp
+                                    horizontal = if (singleFace != null) 7.dp else if (replyMsg != null) 9.dp else 11.dp,
+                                    vertical = if (singleFace != null) 6.dp else if (replyMsg != null) 9.dp else 7.dp
                                 )
                         ) {
                             if (replyMsg != null && singleFace == null) {
-                                ReplyQuote(reply = replyMsg, mine = mine)
-                                Spacer(Modifier.height(4.dp))
+                                ReplyQuote(reply = replyMsg, mine = mine, meId = meId, onClick = { onTapQuote(replyMsg) })
+                                Spacer(Modifier.height(5.dp))
                             }
                             if (singleFace != null) {
                                 val faceDp = with(LocalDensity.current) { 19.sp.toDp() }
@@ -428,18 +430,55 @@ fun MessageRow(
 }
 
 @Composable
-private fun ReplyQuote(reply: ChatMessage, mine: Boolean) {
-    val bg = if (mine) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.06f)
-    val fg = if (mine) Color.White.copy(alpha = 0.92f) else MaterialTheme.colorScheme.onSurfaceVariant
-    val barColor = if (mine) Color.White.copy(alpha = 0.75f) else MaterialTheme.colorScheme.primary
-    Surface(color = bg, shape = RoundedCornerShape(8.dp), modifier = Modifier.widthIn(max = 250.dp)) {
-        Row(modifier = Modifier.padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.width(3.dp).height(28.dp).background(barColor, RoundedCornerShape(2.dp)))
-            Spacer(Modifier.width(6.dp))
-            Column {
-                Text("回复 ${reply.senderName}", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(reply.displayText.ifBlank { "[消息]" }, fontSize = 11.5.sp, color = fg.copy(alpha = 0.85f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+private fun ReplyQuote(reply: ChatMessage, mine: Boolean, meId: Long, onClick: () -> Unit) {
+    val cardFill = if (mine) Color.White.copy(alpha = 0.18f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
+    val nameColor = if (mine) Color.White.copy(alpha = 0.95f) else MaterialTheme.colorScheme.onSurface
+    val metaColor = if (mine) Color.White.copy(alpha = 0.68f) else MaterialTheme.colorScheme.onSurfaceVariant
+    val bodyColor = if (mine) Color.White.copy(alpha = 0.92f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f)
+    val sender = reply.senderName.ifBlank { if (reply.isSelf(meId)) "我" else "对方" }
+    val timeText = formatChatTime(reply.time)
+    val quoteText = reply.displayText.ifBlank { "[消息]" }
+    // 对齐 iOS：圆角引用卡片（无左侧竖条），姓名 + 时间 + 跳转图标，正文最多 2 行并支持 QQ 表情
+    Surface(
+        color = cardFill,
+        shape = RoundedCornerShape(9.dp),
+        modifier = Modifier.widthIn(max = 270.dp).clickable(onClick = onClick)
+    ) {
+        Column(
+            Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        sender,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = nameColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (timeText.isNotBlank()) {
+                        Spacer(Modifier.width(4.dp))
+                        Text(timeText, fontSize = 12.5.sp, color = metaColor, maxLines = 1, softWrap = false)
+                    }
+                }
+                Spacer(Modifier.width(4.dp))
+                Icon(
+                    Icons.Filled.VerticalAlignTop,
+                    contentDescription = "跳转到原消息",
+                    tint = metaColor,
+                    modifier = Modifier.size(13.dp)
+                )
             }
+            QQFaceText(
+                text = quoteText,
+                fontSize = 14.5.sp,
+                color = bodyColor,
+                maxLines = 2,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }

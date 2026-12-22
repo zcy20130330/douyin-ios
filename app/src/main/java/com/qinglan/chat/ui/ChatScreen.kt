@@ -367,7 +367,11 @@ fun ChatScreen(
                                         state = state,
                                         onLongPress = { menuMsg = msg },
                                         onImageClick = { url -> previewUrl = url },
-                                        onOpenTarget = { t -> vm.openConversation(t) }
+                                        onOpenTarget = { t -> vm.openConversation(t) },
+                                        onTapQuote = { quoted ->
+                                            val idx = messages.asReversed().indexOfFirst { it.key == quoted.key }
+                                            if (idx >= 0) scope.launch { listState.animateScrollToItem(idx) }
+                                        }
                                     )
                                 }
                             }

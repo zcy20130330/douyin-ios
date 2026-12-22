@@ -11,72 +11,90 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 
-private val Purple = Color(0xFF6D4AFF)
-private val PurpleDark = Color(0xFFC9BCFF)
+private val Blue = Color(0xFF1565C0)
+private val BlueDark = Color(0xFFA6C8FF)
 
-private val LightColors = lightColorScheme(
-    primary = Purple,
+/** 回退浅色方案：系统不支持动态取色时使用的蓝色主题。 */
+private val LightFallbackColors = lightColorScheme(
+    primary = Blue,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFE8E0FF),
-    onPrimaryContainer = Color(0xFF21005D),
-    secondary = Color(0xFF625B71),
-    secondaryContainer = Color(0xFFEAE0FF),
-    background = Color(0xFFF6F5FA),
+    primaryContainer = Color(0xFFD6E3FF),
+    onPrimaryContainer = Color(0xFF001B3D),
+    secondary = Color(0xFF565E71),
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFDAE2F9),
+    onSecondaryContainer = Color(0xFF131C2B),
+    tertiary = Color(0xFF00639B),
+    onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFCDE5FF),
+    onTertiaryContainer = Color(0xFF001D33),
+    background = Color(0xFFF7F9FF),
+    onBackground = Color(0xFF181C20),
     surface = Color.White,
-    surfaceVariant = Color(0xFFF2F1F7),
-    onSurfaceVariant = Color(0xFF5D5A66),
-    outline = Color(0xFFD5D3DD)
+    onSurface = Color(0xFF181C20),
+    surfaceVariant = Color(0xFFE0E2EC),
+    onSurfaceVariant = Color(0xFF44474E),
+    outline = Color(0xFF74777F),
+    outlineVariant = Color(0xFFC4C6D0),
+    inverseSurface = Color(0xFF2D3136),
+    inverseOnSurface = Color(0xFFEFF1F7),
+    inversePrimary = BlueDark,
+    surfaceDim = Color(0xFFD8DAE0),
+    surfaceBright = Color(0xFFF7F9FF),
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Color(0xFFF1F4FA),
+    surfaceContainer = Color(0xFFEBEEF4),
+    surfaceContainerHigh = Color(0xFFE5E8EE),
+    surfaceContainerHighest = Color(0xFFDFE3E9),
+    scrim = Color(0xFF000000)
 )
 
-/**
- * 深色方案：使用 Material 3 深色色调阶梯（surfaceContainerLowest → Highest），
- * 压低纯黑与高饱和紫色，提升卡片、弹层、输入框与消息气泡的层次和文字对比度。
- */
-private val DarkColors = darkColorScheme(
-    primary = PurpleDark,
-    onPrimary = Color(0xFF2B1A63),
-    primaryContainer = Color(0xFF433187),
-    onPrimaryContainer = Color(0xFFE9DFFF),
-    secondary = Color(0xFFCBC2DB),
-    onSecondary = Color(0xFF332D41),
-    secondaryContainer = Color(0xFF4A4359),
-    onSecondaryContainer = Color(0xFFE8DFF5),
-    tertiary = Color(0xFFE5B9D5),
-    onTertiary = Color(0xFF44263B),
-    tertiaryContainer = Color(0xFF5C3C52),
-    onTertiaryContainer = Color(0xFFFFD8EC),
+/** 回退深色方案：系统不支持动态取色时使用的蓝色深色主题。 */
+private val DarkFallbackColors = darkColorScheme(
+    primary = BlueDark,
+    onPrimary = Color(0xFF00315F),
+    primaryContainer = Color(0xFF004781),
+    onPrimaryContainer = Color(0xFFD4E3FF),
+    secondary = Color(0xFFBFC6DC),
+    onSecondary = Color(0xFF293041),
+    secondaryContainer = Color(0xFF3F4759),
+    onSecondaryContainer = Color(0xFFDBE2F9),
+    tertiary = Color(0xFF8FCDFF),
+    onTertiary = Color(0xFF003353),
+    tertiaryContainer = Color(0xFF004B75),
+    onTertiaryContainer = Color(0xFFCDE5FF),
     error = Color(0xFFFFB4AB),
     onError = Color(0xFF690005),
     errorContainer = Color(0xFF93000A),
     onErrorContainer = Color(0xFFFFDAD6),
-    background = Color(0xFF101014),
-    onBackground = Color(0xFFE7E1EC),
-    surface = Color(0xFF17161D),
-    onSurface = Color(0xFFE7E1EC),
-    surfaceVariant = Color(0xFF35323E),
-    onSurfaceVariant = Color(0xFFCAC4D4),
-    outline = Color(0xFF938F9E),
-    outlineVariant = Color(0xFF45424E),
-    inverseSurface = Color(0xFFE7E1EC),
-    inverseOnSurface = Color(0xFF312F36),
-    inversePrimary = Purple,
-    surfaceDim = Color(0xFF101014),
-    surfaceBright = Color(0xFF36343F),
-    surfaceContainerLowest = Color(0xFF0B0A0F),
-    surfaceContainerLow = Color(0xFF1B1A21),
-    surfaceContainer = Color(0xFF201F27),
-    surfaceContainerHigh = Color(0xFF292832),
-    surfaceContainerHighest = Color(0xFF34323D),
+    background = Color(0xFF0F141A),
+    onBackground = Color(0xFFDFE3EA),
+    surface = Color(0xFF141A21),
+    onSurface = Color(0xFFDFE3EA),
+    surfaceVariant = Color(0xFF42474F),
+    onSurfaceVariant = Color(0xFFC2C7D0),
+    outline = Color(0xFF8C919A),
+    outlineVariant = Color(0xFF42474F),
+    inverseSurface = Color(0xFFDFE3EA),
+    inverseOnSurface = Color(0xFF2D3136),
+    inversePrimary = Blue,
+    surfaceDim = Color(0xFF0F141A),
+    surfaceBright = Color(0xFF363B42),
+    surfaceContainerLowest = Color(0xFF0A0E13),
+    surfaceContainerLow = Color(0xFF181D23),
+    surfaceContainer = Color(0xFF1C2127),
+    surfaceContainerHigh = Color(0xFF262B32),
+    surfaceContainerHighest = Color(0xFF31363D),
     scrim = Color(0xFF000000)
 )
 
 /**
- * Material 3 主题：默认使用青岚品牌配色（浅色/深色两套），
- * 需要跟随系统壁纸动态取色时可显式传入 dynamicColor = true（Android 12+）。
+ * Material 3 主题：Android 12+ 优先使用系统动态取色（Material You），
+ * 系统不支持时回退到蓝色主题；需要固定蓝色时可显式传入 dynamicColor = false。
  */
 @Composable
 fun QinglanTheme(
-    dynamicColor: Boolean = false,
+    dynamicColor: Boolean = true,
     content: @Composable () -> Unit
 ) {
     val dark = isSystemInDarkTheme()
@@ -84,8 +102,8 @@ fun QinglanTheme(
     val colorScheme = when {
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
             if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        dark -> DarkColors
-        else -> LightColors
+        dark -> DarkFallbackColors
+        else -> LightFallbackColors
     }
     MaterialTheme(
         colorScheme = colorScheme,

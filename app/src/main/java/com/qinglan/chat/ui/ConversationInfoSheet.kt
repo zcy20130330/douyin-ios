@@ -331,19 +331,6 @@ private fun ColumnScope.GroupInfoMain(
                     }
                 }
             }
-            item { SectionTitle("群资料") }
-            item {
-                CardBox {
-                    ActionRow("群名称", group?.groupName ?: "—", onClick = if (canManage) ({ editKind = "name" }) else null)
-                    ActionRow("群备注", remark.ifBlank { "未设置" }, onClick = { editKind = "remark" })
-                    ActionRow(
-                        "群公告",
-                        notices.firstOrNull()?.text?.lineSequence()?.firstOrNull()?.takeIf { it.isNotBlank() } ?: "暂无公告",
-                        onClick = { onPage(InfoPage.NOTICES) }
-                    )
-                    ActionRow("我在本群的昵称", meMember?.card?.ifBlank { meMember.nickname }.orEmpty().ifBlank { state.me?.displayName ?: "未设置" }, onClick = { editKind = "card" })
-                }
-            }
             item {
                 Row(
                     Modifier.fillMaxWidth().clickable { onPage(InfoPage.MEMBERS) }
@@ -420,9 +407,26 @@ private fun ColumnScope.GroupInfoMain(
                     }
                 }
             }
+            // 群资料（位置对齐 iOS：紧跟在群成员预览之后）
+            item {
+                CardBox {
+                    ActionRow("群名称", group?.groupName ?: "—", onClick = if (canManage) ({ editKind = "name" }) else null)
+                    ActionRow("群备注", remark.ifBlank { "未设置" }, onClick = { editKind = "remark" })
+                    ActionRow(
+                        "群公告",
+                        notices.firstOrNull()?.text?.lineSequence()?.firstOrNull()?.takeIf { it.isNotBlank() } ?: "暂无公告",
+                        onClick = { onPage(InfoPage.NOTICES) }
+                    )
+                    if (canManage) {
+                        ActionRow("群管理", "全员禁言、成员管理", onClick = { onPage(InfoPage.GROUP_ADMIN) })
+                        ActionRow("进群申请", "审核新成员申请", onClick = { onPage(InfoPage.JOIN_REQUESTS) })
+                    }
+                }
+            }
+            item { SectionTitle("群应用") }
             item {
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     GroupAppTile("文件", Icons.Filled.Folder, Modifier.weight(1f)) { onPage(InfoPage.FILES) }
@@ -430,7 +434,6 @@ private fun ColumnScope.GroupInfoMain(
                     GroupAppTile("精华消息", Icons.Filled.Star, Modifier.weight(1f)) { onPage(InfoPage.ESSENCE) }
                 }
             }
-            item { SectionTitle("群聊设置") }
             item {
                 CardBox {
                     ActionRow(
@@ -438,10 +441,10 @@ private fun ColumnScope.GroupInfoMain(
                         trailing = { Icon(Icons.Filled.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
                         onClick = { onPage(InfoPage.SEARCH) }
                     )
-                    if (canManage) {
-                        ActionRow("进群申请", "审核新成员申请", onClick = { onPage(InfoPage.JOIN_REQUESTS) })
-                        ActionRow("群管理", "全员禁言、成员管理", onClick = { onPage(InfoPage.GROUP_ADMIN) })
-                    }
+                }
+            }
+            item {
+                CardBox {
                     ActionRow("设为置顶", trailing = {
                         Switch(
                             checked = state.pinnedKeys.contains("group:$groupId"),
@@ -454,15 +457,26 @@ private fun ColumnScope.GroupInfoMain(
                             onCheckedChange = { vm.toggleMute("group:$groupId") }
                         )
                     })
-                    ActionRow("发送群名片", "把本群推荐给好友或其他群", onClick = onSendCard)
                 }
             }
             item {
-                TextButton(
-                    onClick = { confirmLeave = true },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)
-                ) {
-                    Text("退出群聊", color = MaterialTheme.colorScheme.error)
+                CardBox {
+                    ActionRow(
+                        "我在本群的昵称",
+                        meMember?.card?.ifBlank { meMember.nickname }.orEmpty().ifBlank { state.me?.displayName ?: "未设置" },
+                        onClick = { editKind = "card" }
+                    )
+                    ActionRow("发送群名片", "把本群推荐给好友或其他群", onClick = onSendCard)
+                }
+            }
+            if (myRole != "owner") {
+                item {
+                    TextButton(
+                        onClick = { confirmLeave = true },
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)
+                    ) {
+                        Text("退出群聊", color = MaterialTheme.colorScheme.error)
+                    }
                 }
             }
         }

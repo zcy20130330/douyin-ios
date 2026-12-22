@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -272,19 +274,6 @@ private fun ColumnScope.GroupInfoMain(
     val myRole = meMember?.role ?: "member"
     val canManage = myRole == "owner" || myRole == "admin"
     val actionTileCount = if (canManage) 2 else 1
-    val visibleMembers = remember(members, actionTileCount) {
-        if (members.isEmpty()) emptyList()
-        else {
-            val columns = 5
-            val total = members.size + actionTileCount
-            if (total <= columns) members
-            else {
-                val targetSlots = minOf((total / columns) * columns, columns * 3)
-                val memberSlots = maxOf(0, targetSlots - actionTileCount)
-                members.take(memberSlots)
-            }
-        }
-    }
     val prefs = remember { context.getSharedPreferences("qinglan_android_cache", android.content.Context.MODE_PRIVATE) }
     var remark by remember(groupId) { mutableStateOf(prefs.getString("group_remark_$groupId", "") ?: "") }
     var notices by remember(groupId) { mutableStateOf<List<GroupNoticeItem>>(emptyList()) }
@@ -331,78 +320,103 @@ private fun ColumnScope.GroupInfoMain(
                     }
                 }
             }
+            // 群成员预览：与 iOS 一样包在一个圆角分组卡片里，列数根据屏幕宽度自适应
             item {
-                Row(
-                    Modifier.fillMaxWidth().clickable { onPage(InfoPage.MEMBERS) }
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)
                 ) {
-                    Text("群成员", fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface)
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        "${members.size.takeIf { it > 0 } ?: group?.memberCount ?: 0}人",
-                        fontSize = 14.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Icon(
-                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = "查看全部群成员",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-            item {
-                if (state.memberLoading.contains(groupId) && members.isEmpty()) {
-                    Row(Modifier.fillMaxWidth().padding(20.dp), horizontalArrangement = Arrangement.Center) { LoadingCenter() }
-                } else {
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-                        maxItemsInEachRow = 5,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        visibleMembers.forEach { m ->
-                            Column(
-                                Modifier.weight(1f).clickable {
-                                    if (m.userId == meId) {
-                                        editKind = "card"
-                                    } else if (canManage) {
-                                        onMemberManage(m)
-                                    } else {
-                                        Toast.makeText(context, "${m.displayName}（QQ ${m.userId}）", Toast.LENGTH_SHORT).show()
-                                    }
-                                },
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Box {
-                                    Avatar(m.avatar, m.displayName, 48.dp)
-                                    if (m.role == "owner" || m.role == "admin") {
-                                        Surface(
-                                            color = if (m.role == "owner") Color(0xFFF5A623) else MaterialTheme.colorScheme.primary,
-                                            shape = RoundedCornerShape(3.dp),
-                                            modifier = Modifier.align(Alignment.BottomCenter)
-                                        ) {
-                                            Text(
-                                                if (m.role == "owner") "群主" else "管理",
-                                                fontSize = 8.5.sp,
-                                                lineHeight = 10.sp,
-                                                color = Color.White,
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                modifier = Modifier.padding(horizontal = 3.dp, vertical = 0.dp)
-                                            )
+                    Column(Modifier.fillMaxWidth()) {
+                        Row(
+                            Modifier.fillMaxWidth().clickable { onPage(InfoPage.MEMBERS) }
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("群成员", fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface)
+                            Spacer(Modifier.weight(1f))
+                            Text(
+                                "${members.size.takeIf { it > 0 } ?: group?.memberCount ?: 0}人",
+                                fontSize = 14.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Icon(
+                                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = "查看全部群成员",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        ChatRowDivider(startPadding = 16.dp)
+                        if (state.memberLoading.contains(groupId) && members.isEmpty()) {
+                            Row(Modifier.fillMaxWidth().padding(20.dp), horizontalArrangement = Arrangement.Center) {
+                                CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.5.dp)
+                            }
+                        } else {
+                            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                                val columns = (((maxWidth - 24.dp + 6.dp) / 58.dp).toInt()).coerceIn(3, 10)
+                                val visibleMembers = remember(members, actionTileCount, columns) {
+                                    if (members.isEmpty()) emptyList()
+                                    else {
+                                        val total = members.size + actionTileCount
+                                        if (total <= columns) members
+                                        else {
+                                            val targetSlots = minOf((total / columns) * columns, columns * 3)
+                                            val memberSlots = maxOf(0, targetSlots - actionTileCount)
+                                            members.take(memberSlots)
                                         }
                                     }
                                 }
-                                Spacer(Modifier.height(5.dp))
-                                Text(m.displayName, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                    maxItemsInEachRow = columns,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    visibleMembers.forEach { m ->
+                                        Column(
+                                            Modifier.weight(1f).clickable {
+                                                if (m.userId == meId) {
+                                                    editKind = "card"
+                                                } else if (canManage) {
+                                                    onMemberManage(m)
+                                                } else {
+                                                    Toast.makeText(context, "${m.displayName}（QQ ${m.userId}）", Toast.LENGTH_SHORT).show()
+                                                }
+                                            },
+                                            horizontalAlignment = Alignment.CenterHorizontally
+                                        ) {
+                                            Box {
+                                                Avatar(m.avatar, m.displayName, 48.dp)
+                                                if (m.role == "owner" || m.role == "admin") {
+                                                    Surface(
+                                                        color = if (m.role == "owner") Color(0xFFF5A623) else MaterialTheme.colorScheme.primary,
+                                                        shape = RoundedCornerShape(3.dp),
+                                                        modifier = Modifier.align(Alignment.BottomCenter)
+                                                    ) {
+                                                        Text(
+                                                            if (m.role == "owner") "群主" else "管理",
+                                                            fontSize = 8.5.sp,
+                                                            lineHeight = 10.sp,
+                                                            color = Color.White,
+                                                            maxLines = 1,
+                                                            softWrap = false,
+                                                            modifier = Modifier.padding(horizontal = 3.dp, vertical = 0.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            Spacer(Modifier.height(5.dp))
+                                            Text(m.displayName, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                    MemberActionTile(label = "邀请", icon = Icons.Filled.Add, modifier = Modifier.weight(1f)) { showInvite = true }
+                                    if (canManage) {
+                                        MemberActionTile(label = "移除", icon = Icons.Filled.Remove, modifier = Modifier.weight(1f)) { showRemove = true }
+                                    }
+                                }
                             }
-                        }
-                        MemberActionTile(label = "邀请", icon = Icons.Filled.Add, modifier = Modifier.weight(1f)) { showInvite = true }
-                        if (canManage) {
-                            MemberActionTile(label = "移除", icon = Icons.Filled.Remove, modifier = Modifier.weight(1f)) { showRemove = true }
                         }
                     }
                 }

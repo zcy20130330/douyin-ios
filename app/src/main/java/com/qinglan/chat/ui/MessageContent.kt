@@ -216,7 +216,7 @@ fun MessageRow(
         horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
         verticalAlignment = Alignment.Top
     ) {
-        if (!mine) {
+        if (isIncomingGroup) {
             if (isRunStart) {
                 Avatar(msg.senderAvatar, msg.senderName, avatarSize)
             } else {
@@ -458,15 +458,7 @@ fun MessageRow(
                 }
             }
         }
-        if (mine) {
-            Spacer(Modifier.width(8.dp))
-            if (isRunStart) {
-                Avatar(state.me?.avatar, "我", avatarSize)
-            } else {
-                Spacer(Modifier.width(avatarSize))
-            }
         }
-    }
 }
 
 @Composable

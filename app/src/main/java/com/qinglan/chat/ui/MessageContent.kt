@@ -375,8 +375,10 @@ fun MessageRow(
                         bottomStart = if (mine) 18.dp else 5.dp,
                         bottomEnd = if (mine) 5.dp else 18.dp
                     )
-                    val bg = if (mine) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface
-                    val fg = if (mine) Color.White else MaterialTheme.colorScheme.onSurface
+                    val bg = if (mine) MaterialTheme.colorScheme.primary
+                        else if (androidx.compose.foundation.isSystemInDarkTheme()) MaterialTheme.colorScheme.surfaceContainerHigh
+                        else MaterialTheme.colorScheme.surface
+                    val fg = if (mine) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
                     val replyMsg = msg.replyMessageId?.let { rid ->
                         state.messages.values.flatten().firstOrNull { it.messageId == rid }
                     }
@@ -431,10 +433,10 @@ fun MessageRow(
 
 @Composable
 private fun ReplyQuote(reply: ChatMessage, mine: Boolean, meId: Long, onClick: () -> Unit) {
-    val cardFill = if (mine) Color.White.copy(alpha = 0.18f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
-    val nameColor = if (mine) Color.White.copy(alpha = 0.95f) else MaterialTheme.colorScheme.onSurface
-    val metaColor = if (mine) Color.White.copy(alpha = 0.68f) else MaterialTheme.colorScheme.onSurfaceVariant
-    val bodyColor = if (mine) Color.White.copy(alpha = 0.92f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f)
+    val cardFill = if (mine) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
+    val nameColor = if (mine) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.95f) else MaterialTheme.colorScheme.onSurface
+    val metaColor = if (mine) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.68f) else MaterialTheme.colorScheme.onSurfaceVariant
+    val bodyColor = if (mine) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.92f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f)
     val sender = reply.senderName.ifBlank { if (reply.isSelf(meId)) "我" else "对方" }
     val timeText = formatChatTime(reply.time)
     val quoteText = reply.displayText.ifBlank { "[消息]" }

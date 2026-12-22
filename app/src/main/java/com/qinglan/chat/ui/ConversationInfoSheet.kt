@@ -399,7 +399,7 @@ private fun ColumnScope.GroupInfoMain(
                                                             if (m.role == "owner") "群主" else "管理",
                                                             fontSize = 8.5.sp,
                                                             lineHeight = 10.sp,
-                                                            color = Color.White,
+                                                            color = if (m.role == "owner") Color(0xFF3B2600) else MaterialTheme.colorScheme.onPrimary,
                                                             maxLines = 1,
                                                             softWrap = false,
                                                             modifier = Modifier.padding(horizontal = 3.dp, vertical = 0.dp)

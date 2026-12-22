@@ -155,7 +155,7 @@ fun ColumnScope.GroupMembersPage(
                                 color = if (m.role == "owner") Color(0xFFF5A623) else MaterialTheme.colorScheme.primary,
                                 shape = RoundedCornerShape(4.dp)
                             ) {
-                                Text(badge, color = Color.White, fontSize = 9.5.sp, modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp))
+                                Text(badge, color = if (m.role == "owner") Color(0xFF3B2600) else MaterialTheme.colorScheme.onPrimary, fontSize = 9.5.sp, modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp))
                             }
                         }
                         if (!m.title.isNullOrBlank()) {

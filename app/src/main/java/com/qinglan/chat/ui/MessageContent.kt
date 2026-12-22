@@ -77,7 +77,9 @@ import coil.compose.AsyncImage
 import coil.compose.SubcomposeAsyncImage
 import com.qinglan.chat.data.ApiClient
 import com.qinglan.chat.data.ChatMessage
+import com.qinglan.chat.data.ChatTarget
 import com.qinglan.chat.data.HttpClient
+import com.qinglan.chat.data.TargetKind
 import com.qinglan.chat.data.MessageSegment
 import com.qinglan.chat.data.QQCard
 import com.qinglan.chat.data.QQContactCard
@@ -412,7 +414,14 @@ fun MessageRow(
                     }
                 }
                 fileSeg != null -> {
-                    FileBubble(fileSeg = fileSeg, mine = mine, onLongPress = onLongPress)
+                    val fileTarget = if (isGroup) {
+                        msg.groupId?.takeIf { it > 0 }?.let { ChatTarget(TargetKind.GROUP, it) }
+                    } else {
+                        (msg.peerId ?: msg.sender?.userId ?: msg.userId)
+                            ?.takeIf { it > 0 && it != meId }
+                            ?.let { ChatTarget(TargetKind.FRIEND, it) }
+                    }
+                    FileBubble(fileSeg = fileSeg, mine = mine, target = fileTarget, onLongPress = onLongPress)
                 }
                 else -> {
                     val singleFace = msg.singleFaceName
@@ -516,11 +525,12 @@ private fun ReplyQuote(reply: ChatMessage, quoteText: String, mine: Boolean, meI
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun FileBubble(fileSeg: MessageSegment, mine: Boolean, onLongPress: () -> Unit) {
+private fun FileBubble(fileSeg: MessageSegment, mine: Boolean, target: ChatTarget?, onLongPress: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val fileName = fileSeg.str("name") ?: fileSeg.str("file")?.substringAfterLast('/') ?: "文件"
     val fileUrl = HttpClient.normalizeUrl(fileSeg.str("url") ?: fileSeg.str("file"))
+    val fileId = fileSeg.str("file_id") ?: fileSeg.str("id")
     val fileSize = fileSeg.str("size")?.toLongOrNull()
     var downloading by remember(fileUrl, fileName) { mutableStateOf(false) }
     val bubble = messageBubbleColors(mine)
@@ -529,7 +539,8 @@ private fun FileBubble(fileSeg: MessageSegment, mine: Boolean, onLongPress: () -
 
     val openLocalFile: () -> Unit = {
         if (!downloading) {
-            if (fileUrl.isNullOrBlank()) {
+            val canFetchRemote = !fileUrl.isNullOrBlank() || (!fileId.isNullOrBlank() && target != null)
+            if (!canFetchRemote) {
                 Toast.makeText(context, "文件地址不可用", Toast.LENGTH_SHORT).show()
             } else {
                 downloading = true
@@ -540,7 +551,12 @@ private fun FileBubble(fileSeg: MessageSegment, mine: Boolean, onLongPress: () -
                             val dir = File(context.cacheDir, "downloads").apply { mkdirs() }
                             val out = File(dir, safeName)
                             if (!out.exists() || out.length() <= 0L) {
-                                val bytes = ApiClient.downloadBytes(fileUrl)
+                                var bytes = fileUrl?.let { ApiClient.downloadBytes(it) }
+                                if ((bytes == null || bytes.isEmpty()) && !fileId.isNullOrBlank() && target != null) {
+                                    // 原始直链过期或端口被重置时，向 relay 要一条新的下载地址再试
+                                    val fresh = try { ApiClient.fileDownloadUrl(target, fileId) } catch (_: Exception) { null }
+                                    if (!fresh.isNullOrBlank()) bytes = ApiClient.downloadBytes(fresh)
+                                }
                                 if (bytes == null || bytes.isEmpty()) throw IllegalStateException("下载失败")
                                 out.writeBytes(bytes)
                             }
@@ -562,7 +578,8 @@ private fun FileBubble(fileSeg: MessageSegment, mine: Boolean, onLongPress: () -
                         } catch (_: ActivityNotFoundException) {
                             Toast.makeText(context, "没有可用于打开该文件的应用", Toast.LENGTH_SHORT).show()
                         }
-                    } catch (_: Exception) {
+                    } catch (e: Exception) {
+                        android.util.Log.w("QinglanFile", "open file failed: ${e.javaClass.simpleName}")
                         Toast.makeText(context, "文件下载失败", Toast.LENGTH_SHORT).show()
                     } finally {
                         downloading = false

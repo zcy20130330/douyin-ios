@@ -2,6 +2,7 @@ package com.qinglan.chat.data
 
 import android.util.Base64
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.Request
@@ -274,13 +275,54 @@ object ApiClient {
         }
     }
 
+    /**
+     * 通过 212 relay 刷新 QQ 文件下载地址（rkey 会过期，且直接下发的 http 地址在部分网络会被重置）。
+     * 群文件走 get_group_file_url，私聊文件走 get_private_file_url。
+     */
+    suspend fun fileDownloadUrl(target: ChatTarget, fileId: String): String? = withRetry {
+        val params = JSONObject().apply {
+            when (target.kind) {
+                TargetKind.GROUP -> {
+                    put("group_id", target.id)
+                    put("file_id", fileId)
+                }
+                TargetKind.FRIEND -> {
+                    put("user_id", target.id)
+                    put("file_id", fileId)
+                }
+            }
+        }
+        val action = if (target.kind == TargetKind.GROUP) "get_group_file_url" else "get_private_file_url"
+        val data = relayOnce(action, params) as? JSONObject
+        data?.optStringOrNull("url")?.takeIf { it.isNotBlank() }
+    }
+
     fun downloadBytes(url: String): ByteArray? {
+        val first = downloadOnce(url)
+        if (first != null && first.isNotEmpty()) return first
+        // QQ 文件直链常见为 http://ip:80/asn.com/...，部分网络对 80 端口连接重置，换同一地址的 HTTPS(443) 再试
+        val parsed = url.toHttpUrlOrNull()
+        if (parsed != null && parsed.scheme == "http" && parsed.port == 80) {
+            val https = parsed.newBuilder().scheme("https").port(443).build().toString()
+            val retry = downloadOnce(https)
+            if (retry != null && retry.isNotEmpty()) return retry
+        }
+        return null
+    }
+
+    private fun downloadOnce(url: String): ByteArray? {
         return try {
             val req = Request.Builder().url(url).get().build()
             HttpClient.client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) null else resp.body?.bytes()
+                if (!resp.isSuccessful) {
+                    android.util.Log.w("QinglanFile", "download HTTP ${resp.code} host=${resp.request.url.host}")
+                    null
+                } else resp.body?.bytes()
             }
-        } catch (_: Exception) { null }
+        } catch (e: Exception) {
+            android.util.Log.w("QinglanFile", "download failed: ${e.javaClass.simpleName} host=${url.substringAfter("://").substringBefore('/')}")
+            null
+        }
     }
 
     // MARK: - 212 Relay（群管理 / 群详情 / 公告 / 文件 / 精华）

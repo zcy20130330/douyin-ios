@@ -542,7 +542,6 @@ private fun CardBubble(card: QQCard, onLongPress: () -> Unit) {
                     )
                 }
                 Spacer(Modifier.weight(1f))
-                Text("查看 ›", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
             }
         }
     }

@@ -346,9 +346,15 @@ fun MessageRow(
                     ImageBubble(url = imageUrl, onClick = { onImageClick(imageUrl) }, onLongPress = onLongPress)
                 }
                 videoUrl != null -> {
+                    val videoBg = if (mine) MaterialTheme.colorScheme.primary
+                        else if (androidx.compose.foundation.isSystemInDarkTheme()) MaterialTheme.colorScheme.surfaceContainerHigh
+                        else MaterialTheme.colorScheme.surface
+                    val videoFg = if (mine) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
                     Surface(
                         shape = MessageBubbleShape,
-                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        color = videoBg,
+                        border = if (mine) null else BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)),
+                        shadowElevation = if (mine) 0.dp else 0.5.dp,
                         modifier = Modifier.combinedClickable(
                             onClick = {
                                 try {
@@ -365,10 +371,10 @@ fun MessageRow(
                             androidx.compose.material3.Icon(
                                 Icons.Filled.PlayArrow,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary
+                                tint = if (mine) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary
                             )
                             Spacer(Modifier.width(6.dp))
-                            Text("视频", fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface)
+                            Text("视频", fontSize = 15.sp, color = videoFg)
                         }
                     }
                 }

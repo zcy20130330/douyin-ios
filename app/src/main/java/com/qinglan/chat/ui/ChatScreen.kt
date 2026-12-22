@@ -631,7 +631,7 @@ fun ChatScreen(
                 }
                 val saveUrl = msg.videoUrl ?: msg.imageUrl
                 if (!saveUrl.isNullOrBlank() && !savingMedia) {
-                    ActionRow(Icons.Filled.Download, "保存到相册") {
+                    ActionRow(Icons.Filled.Download, "保存") {
                         menuMsg = null
                         savingMedia = true
                         scope.launch {

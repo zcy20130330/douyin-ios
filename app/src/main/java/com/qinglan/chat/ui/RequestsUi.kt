@@ -77,25 +77,13 @@ fun FriendRequestsSheet(vm: ChatViewModel, onDismiss: () -> Unit) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         modifier = Modifier.statusBarsPadding(),
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        dragHandle = null
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ) {
         Column(
             Modifier.fillMaxWidth().fillMaxHeight().padding(bottom = 18.dp)
         ) {
             val d = detail
             if (d == null) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("好友申请", fontWeight = FontWeight.SemiBold, fontSize = 19.sp)
-                    Spacer(Modifier.weight(1f))
-                    if (items.isNotEmpty()) Text("${items.size} 条", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Filled.Close, contentDescription = "关闭")
-                    }
-                }
                 if (loaded && items.isEmpty()) {
                     Box(Modifier.fillMaxWidth().height(280.dp), contentAlignment = Alignment.Center) {
                         Text("暂无好友申请", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -228,24 +216,11 @@ fun GroupJoinRequestsSheet(groupId: Long, groupName: String, vm: ChatViewModel, 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         modifier = Modifier.statusBarsPadding(),
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        dragHandle = null
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ) {
         Column(Modifier.fillMaxWidth().fillMaxHeight().padding(bottom = 18.dp)) {
             val d = detail
             if (d == null) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("入群申请", fontWeight = FontWeight.SemiBold, fontSize = 19.sp)
-                    Spacer(Modifier.width(8.dp))
-                    Text(groupName, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    if (items.isNotEmpty()) Text("${items.size} 条", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Filled.Close, contentDescription = "关闭")
-                    }
-                }
                 if (loaded && items.isEmpty()) {
                     Box(Modifier.fillMaxWidth().height(280.dp), contentAlignment = Alignment.Center) {
                         Text("暂无入群申请", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)

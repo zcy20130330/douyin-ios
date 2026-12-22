@@ -23,7 +23,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Refresh
@@ -105,8 +104,7 @@ fun ProfileSheet(state: UiState, vm: ChatViewModel, onDismiss: () -> Unit) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         modifier = Modifier.statusBarsPadding(),
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        dragHandle = null
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ) {
         if (page == 1) {
             AstrabotConfigContent(
@@ -196,9 +194,6 @@ fun ProfileSheet(state: UiState, vm: ChatViewModel, onDismiss: () -> Unit) {
                             Text(if (refreshing) "刷新中…" else "刷新数据")
                         }
                     }
-                }
-                IconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.TopEnd)) {
-                    Icon(Icons.Filled.Close, contentDescription = "关闭")
                 }
                 }
             }

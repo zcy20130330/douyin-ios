@@ -253,10 +253,21 @@ object ExtraParser {
         requestId = objStr(o, "request_id") ?: objStr(o, "requestId")
     )
 
-    private fun decodeHtml(s: String): String = s
-        .replace("&#10;", "\n").replace("&#13;", "")
-        .replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
-        .replace("&quot;", "\"").replace("&apos;", "'")
+    private fun decodeHtml(s: String): String {
+        var out = s
+            .replace("&#10;", "\n").replace("&#13;", "")
+            .replace("&lt;", "<").replace("&gt;", ">")
+            .replace("&quot;", "\"").replace("&apos;", "'")
+            .replace("&nbsp;", " ")
+            .replace('\u00A0', ' ')
+        out = Regex("&#(\\d+);").replace(out) { m ->
+            m.groupValues[1].toIntOrNull()?.let { String(Character.toChars(it)) } ?: m.value
+        }
+        out = Regex("&#[xX]([0-9a-fA-F]+);").replace(out) { m ->
+            m.groupValues[1].toIntOrNull(16)?.let { String(Character.toChars(it)) } ?: m.value
+        }
+        return out.replace("&amp;", "&")
+    }
 
     fun parseNotices(arr: JSONArray?): List<GroupNoticeItem> {
         val out = ArrayList<GroupNoticeItem>()

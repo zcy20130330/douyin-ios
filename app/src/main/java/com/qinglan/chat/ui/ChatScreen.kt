@@ -66,7 +66,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -78,6 +77,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -201,6 +201,18 @@ fun ChatScreen(
 
     // 新消息仅在原本靠近底部时才自动贴底（reverseLayout 下 index 0 即最底部）
     val nearBottom by remember { derivedStateOf { listState.firstVisibleItemIndex <= 2 } }
+    // 滑到顶部时自动加载更早的消息（reverseLayout 下最后一项即最旧消息）
+    LaunchedEffect(key, state.hasMore[key]) {
+        snapshotFlow {
+            val info = listState.layoutInfo
+            val total = info.totalItemsCount
+            total > 0 && (info.visibleItemsInfo.lastOrNull()?.index ?: -1) >= total - 3
+        }.collect { nearTop ->
+            if (nearTop && state.hasMore[key] == true && !state.loadingOlder) {
+                vm.loadOlder(target)
+            }
+        }
+    }
     var prevCount by remember(key) { mutableIntStateOf(messages.size) }
     var newAnchorKey by remember(key) { mutableStateOf<String?>(null) }
     LaunchedEffect(messages.size) {
@@ -420,19 +432,13 @@ fun ChatScreen(
                                     )
                                 }
                             }
-                            if (state.hasMore[key] == true) {
-                                item(key = "load-older") {
+                            if (state.loadingOlder) {
+                                item(key = "load-older-progress") {
                                     Box(
                                         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        if (state.loadingOlder) {
-                                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                                        } else {
-                                            TextButton(onClick = { scope.launch { vm.loadOlder(target) } }) {
-                                                Text("查看更早的消息", fontSize = 13.sp)
-                                            }
-                                        }
+                                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                                     }
                                 }
                             }

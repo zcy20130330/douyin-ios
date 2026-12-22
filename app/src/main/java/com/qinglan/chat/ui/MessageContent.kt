@@ -411,8 +411,8 @@ fun MessageRow(
                             modifier = Modifier
                                 .combinedClickable(onClick = {}, onLongClick = onLongPress)
                                 .padding(
-                                    horizontal = if (singleFace != null) 7.dp else if (replyMsg != null) 9.dp else 11.dp,
-                                    vertical = if (singleFace != null) 6.dp else if (replyMsg != null) 9.dp else 7.dp
+                                    horizontal = if (singleFace != null) 10.dp else if (replyMsg != null) 9.dp else 11.dp,
+                                    vertical = if (singleFace != null) 10.dp else if (replyMsg != null) 9.dp else 7.dp
                                 )
                         ) {
                             if (replyMsg != null && singleFace == null) {
@@ -426,7 +426,7 @@ fun MessageRow(
                                 Spacer(Modifier.height(5.dp))
                             }
                             if (singleFace != null) {
-                                val faceDp = with(LocalDensity.current) { 19.sp.toDp() }
+                                val faceDp = with(LocalDensity.current) { 30.sp.toDp() }
                                 QQFaceImage(name = singleFace, size = faceDp)
                             } else if (msg.systemEventIcon != null) {
                                 Text(

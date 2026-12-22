@@ -29,7 +29,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Remove
@@ -100,8 +99,7 @@ fun ConversationInfoSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         modifier = Modifier.statusBarsPadding(),
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        dragHandle = null
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ) {
         Column(
             Modifier.fillMaxWidth().fillMaxHeight().padding(bottom = 14.dp)
@@ -195,24 +193,6 @@ fun SubPageHeader(title: String, onBack: () -> Unit) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
         }
         Text(title, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
-    }
-}
-
-@Composable
-private fun PageTitle(
-    title: String,
-    onClose: () -> Unit,
-    actions: (@Composable () -> Unit)? = null
-) {
-    Row(
-        Modifier.fillMaxWidth().padding(start = 18.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(title, fontWeight = FontWeight.SemiBold, fontSize = 20.sp, modifier = Modifier.weight(1f))
-        if (actions != null) actions()
-        IconButton(onClick = onClose) {
-            Icon(Icons.Filled.Close, contentDescription = "关闭")
-        }
     }
 }
 
@@ -312,14 +292,9 @@ private fun ColumnScope.GroupInfoMain(
     }
 
     Column(Modifier.fillMaxWidth().weight(1f)) {
-        PageTitle("聊天信息", onClose, actions = {
-            IconButton(onClick = onSendCard) {
-                Icon(Icons.Filled.Share, contentDescription = "发送群名片")
-            }
-        })
         LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
             item {
-                // 群头部（左对齐：64dp 头像 + 群名 + 群号）
+                // 群头部（左对齐：64dp 头像 + 群名 + 群号，分享入口放在这一行右侧）
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -345,6 +320,9 @@ private fun ColumnScope.GroupInfoMain(
                                 Toast.makeText(context, "已复制群号", Toast.LENGTH_SHORT).show()
                             }
                         )
+                    }
+                    IconButton(onClick = onSendCard) {
+                        Icon(Icons.Filled.Share, contentDescription = "发送群名片")
                     }
                 }
             }
@@ -667,11 +645,10 @@ private fun ColumnScope.FriendInfoMain(
     }
 
     Column(Modifier.fillMaxWidth().weight(1f)) {
-        PageTitle("个人资料", onClose)
         LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
             item {
                 Column(
-                    Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 18.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Avatar(profile?.avatar ?: friend?.avatar, friend?.displayName ?: "QQ $userId", 72.dp)

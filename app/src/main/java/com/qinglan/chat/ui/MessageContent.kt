@@ -1,8 +1,10 @@
 package com.qinglan.chat.ui
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.core.content.FileProvider
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -44,6 +46,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,7 +73,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.compose.SubcomposeAsyncImage
+import com.qinglan.chat.data.ApiClient
 import com.qinglan.chat.data.ChatMessage
+import com.qinglan.chat.data.HttpClient
+import com.qinglan.chat.data.MessageSegment
 import com.qinglan.chat.data.QQCard
 import com.qinglan.chat.data.QQContactCard
 import com.qinglan.chat.data.QQFace
@@ -78,6 +84,10 @@ import com.qinglan.chat.data.QQFaceCatalog
 import com.qinglan.chat.data.QQMarkdownCard
 import com.qinglan.chat.data.QQTextResolver
 import com.qinglan.chat.data.UiState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 
 enum class MessageRunPosition { SINGLE, FIRST, MIDDLE, LAST }
 
@@ -379,66 +389,7 @@ fun MessageRow(
                     }
                 }
                 fileSeg != null -> {
-                    val fileName = fileSeg.str("name") ?: fileSeg.str("file")?.substringAfterLast('/') ?: "文件"
-                    val fileUrl = com.qinglan.chat.data.HttpClient.normalizeUrl(
-                        fileSeg.str("url") ?: fileSeg.str("file")
-                    )
-                    val fileSize = fileSeg.str("size")?.toLongOrNull()
-                    val fileBg = if (mine) MaterialTheme.colorScheme.primary
-                        else if (androidx.compose.foundation.isSystemInDarkTheme()) MaterialTheme.colorScheme.surfaceContainerHigh
-                        else MaterialTheme.colorScheme.surface
-                    val fileFg = if (mine) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-                    val fileSub = if (mine) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.76f) else MaterialTheme.colorScheme.onSurfaceVariant
-                    Surface(
-                        shape = MessageBubbleShape,
-                        color = fileBg,
-                        border = if (mine) null else BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)),
-                        shadowElevation = if (mine) 0.dp else 0.5.dp,
-                        modifier = Modifier.widthIn(max = 240.dp).combinedClickable(
-                            onClick = {
-                                if (!fileUrl.isNullOrBlank()) {
-                                    try {
-                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(fileUrl)))
-                                    } catch (_: Exception) {
-                                        Toast.makeText(context, "无法打开文件", Toast.LENGTH_SHORT).show()
-                                    }
-                                } else {
-                                    Toast.makeText(context, "文件地址不可用", Toast.LENGTH_SHORT).show()
-                                }
-                            },
-                            onLongClick = onLongPress
-                        )
-                    ) {
-                        Row(
-                            Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Icons.Filled.Description, contentDescription = null, tint = fileSub, modifier = Modifier.size(24.dp))
-                            Spacer(Modifier.width(10.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(fileName, fontWeight = FontWeight.Medium, fontSize = 14.5.sp, color = fileFg, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                Spacer(Modifier.height(2.dp))
-                                Text(
-                                    buildString {
-                                        append("文件")
-                                        if (fileSize != null && fileSize > 0) {
-                                            val kb = fileSize / 1024.0
-                                            append(" · ")
-                                            append(
-                                                when {
-                                                    kb < 1024 -> "%.1f KB".format(kb)
-                                                    kb < 1024 * 1024 -> "%.1f MB".format(kb / 1024.0)
-                                                    else -> "%.2f GB".format(kb / 1024.0 / 1024.0)
-                                                }
-                                            )
-                                        }
-                                    },
-                                    fontSize = 11.5.sp,
-                                    color = fileSub
-                                )
-                            }
-                        }
-                    }
+                    FileBubble(fileSeg = fileSeg, mine = mine, onLongPress = onLongPress)
                 }
                 else -> {
                     val singleFace = msg.singleFaceName
@@ -545,6 +496,164 @@ private fun ReplyQuote(reply: ChatMessage, quoteText: String, mine: Boolean, meI
                 modifier = Modifier.fillMaxWidth()
             )
         }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun FileBubble(fileSeg: MessageSegment, mine: Boolean, onLongPress: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val fileName = fileSeg.str("name") ?: fileSeg.str("file")?.substringAfterLast('/') ?: "文件"
+    val fileUrl = HttpClient.normalizeUrl(fileSeg.str("url") ?: fileSeg.str("file"))
+    val fileSize = fileSeg.str("size")?.toLongOrNull()
+    var downloading by remember(fileUrl, fileName) { mutableStateOf(false) }
+    val fileBg = if (mine) MaterialTheme.colorScheme.primary
+        else if (androidx.compose.foundation.isSystemInDarkTheme()) MaterialTheme.colorScheme.surfaceContainerHigh
+        else MaterialTheme.colorScheme.surface
+    val fileFg = if (mine) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    val fileSub = if (mine) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.76f) else MaterialTheme.colorScheme.onSurfaceVariant
+
+    val openLocalFile: () -> Unit = {
+        if (!downloading) {
+            if (fileUrl.isNullOrBlank()) {
+                Toast.makeText(context, "文件地址不可用", Toast.LENGTH_SHORT).show()
+            } else {
+                downloading = true
+                scope.launch {
+                    try {
+                        val file = withContext(Dispatchers.IO) {
+                            val safeName = sanitizeFileName(fileName)
+                            val dir = File(context.cacheDir, "downloads").apply { mkdirs() }
+                            val out = File(dir, safeName)
+                            if (!out.exists() || out.length() <= 0L) {
+                                val bytes = ApiClient.downloadBytes(fileUrl)
+                                if (bytes == null || bytes.isEmpty()) throw IllegalStateException("下载失败")
+                                out.writeBytes(bytes)
+                            }
+                            out
+                        }
+                        val mime = resolveFileMime(fileSeg.str("mime") ?: fileSeg.str("mime_type"), fileName)
+                        val uri = FileProvider.getUriForFile(
+                            context,
+                            "${context.packageName}.fileprovider",
+                            file
+                        )
+                        val intent = Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(uri, mime)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        try {
+                            // 有默认软件时系统直接打开默认软件；多个候选且未设默认时系统会自动弹出选择器
+                            context.startActivity(intent)
+                        } catch (_: ActivityNotFoundException) {
+                            Toast.makeText(context, "没有可用于打开该文件的应用", Toast.LENGTH_SHORT).show()
+                        }
+                    } catch (_: Exception) {
+                        Toast.makeText(context, "文件下载失败", Toast.LENGTH_SHORT).show()
+                    } finally {
+                        downloading = false
+                    }
+                }
+            }
+        }
+    }
+
+    Surface(
+        shape = MessageBubbleShape,
+        color = fileBg,
+        border = if (mine) null else BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)),
+        shadowElevation = if (mine) 0.dp else 0.5.dp,
+        modifier = Modifier.widthIn(max = 240.dp).combinedClickable(
+            onClick = openLocalFile,
+            onLongClick = onLongPress
+        )
+    ) {
+        Row(
+            Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (downloading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(22.dp),
+                    strokeWidth = 2.dp,
+                    color = fileSub
+                )
+            } else {
+                Icon(Icons.Filled.Description, contentDescription = null, tint = fileSub, modifier = Modifier.size(24.dp))
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(fileName, fontWeight = FontWeight.Medium, fontSize = 14.5.sp, color = fileFg, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    buildString {
+                        if (downloading) {
+                            append("下载中…")
+                        } else {
+                            append("文件")
+                            if (fileSize != null && fileSize > 0) {
+                                val kb = fileSize / 1024.0
+                                append(" · ")
+                                append(
+                                    when {
+                                        kb < 1024 -> "%.1f KB".format(kb)
+                                        kb < 1024 * 1024 -> "%.1f MB".format(kb / 1024.0)
+                                        else -> "%.2f GB".format(kb / 1024.0 / 1024.0)
+                                    }
+                                )
+                            }
+                        }
+                    },
+                    fontSize = 11.5.sp,
+                    color = fileSub
+                )
+            }
+        }
+    }
+}
+
+private fun sanitizeFileName(raw: String): String {
+    val cleaned = raw.substringAfterLast('/').substringAfterLast('\\')
+        .replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_")
+        .trim()
+        .trim('.')
+    return cleaned.takeLast(120).ifBlank { "download_${System.currentTimeMillis()}" }
+}
+
+private fun resolveFileMime(provided: String?, fileName: String): String {
+    val explicit = provided?.trim()?.takeIf { it.contains('/') }
+    if (explicit != null) return explicit
+    return when (fileName.substringAfterLast('.', "").lowercase()) {
+        "mp4" -> "video/mp4"
+        "mkv" -> "video/x-matroska"
+        "webm" -> "video/webm"
+        "mov" -> "video/quicktime"
+        "3gp" -> "video/3gpp"
+        "mp3" -> "audio/mpeg"
+        "m4a" -> "audio/mp4"
+        "wav" -> "audio/wav"
+        "ogg" -> "audio/ogg"
+        "flac" -> "audio/flac"
+        "jpg", "jpeg" -> "image/jpeg"
+        "png" -> "image/png"
+        "gif" -> "image/gif"
+        "webp" -> "image/webp"
+        "pdf" -> "application/pdf"
+        "zip" -> "application/zip"
+        "rar" -> "application/vnd.rar"
+        "7z" -> "application/x-7z-compressed"
+        "txt", "log", "md" -> "text/plain"
+        "json" -> "application/json"
+        "html", "htm" -> "text/html"
+        "apk" -> "application/vnd.android.package-archive"
+        "doc" -> "application/msword"
+        "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        "xls" -> "application/vnd.ms-excel"
+        "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        "ppt" -> "application/vnd.ms-powerpoint"
+        "pptx" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        else -> "*/*"
     }
 }
 

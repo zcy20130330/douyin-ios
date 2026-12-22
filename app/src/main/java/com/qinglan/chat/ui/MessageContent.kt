@@ -464,13 +464,6 @@ private fun ReplyQuote(reply: ChatMessage, mine: Boolean, meId: Long, onClick: (
                         Text(timeText, fontSize = 12.5.sp, color = metaColor, maxLines = 1, softWrap = false)
                     }
                 }
-                Spacer(Modifier.width(4.dp))
-                Icon(
-                    Icons.Filled.VerticalAlignTop,
-                    contentDescription = "跳转到原消息",
-                    tint = metaColor,
-                    modifier = Modifier.size(13.dp)
-                )
             }
             QQFaceText(
                 text = quoteText,

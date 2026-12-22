@@ -167,8 +167,17 @@ data class ChatMessage(
         get() = sender?.nickname?.takeIf { it.isNotBlank() } ?: if (isSelfHint == true) "我" else (userId?.let { "QQ $it" } ?: "对方")
     val senderAvatar: String? get() = sender?.avatar
 
-    fun isSelf(meId: Long): Boolean =
-        isSelfHint == true || (isSelfHint == null && meId > 0 && ((sender?.userId ?: userId) == meId))
+    /**
+     * 是否属于当前登录账号。
+     * 注意不能只信 is_self：AI / 其他客户端用同一个 QQ 号通过 OneBot 自动发出消息时，
+     * 网关可能把 is_self 标成 false，但 sender.user_id（或 self_id）仍是当前账号，必须按自己消息展示。
+     */
+    fun isSelf(meId: Long): Boolean {
+        val senderId = sender?.userId ?: userId
+        return isSelfHint == true ||
+            (meId > 0 && senderId == meId) ||
+            (selfId != null && selfId > 0 && senderId == selfId)
+    }
 
     val faceSegment: MessageSegment? get() = segments.firstOrNull { it.type == "face" }
     val imageSegment: MessageSegment? get() = segments.firstOrNull { it.type == "image" }
@@ -280,7 +289,8 @@ object MessageParser {
     }
 
     fun parseMessage(obj: JSONObject, targetHint: ChatTarget? = null): ChatMessage {
-        val segments = parseSegments(obj.optJSONArray("segments"))
+        // 网关正常消息用 segments；OneBot 原始 message_sent 事件用 message 数组，两种都兼容
+        val segments = parseSegments(obj.optJSONArray("segments") ?: obj.optJSONArray("message"))
         val senderObj = obj.optJSONObject("sender")
         val sender = if (senderObj != null) {
             MessageSender(
@@ -290,7 +300,11 @@ object MessageParser {
             )
         } else null
         val faceIds = segments.filter { it.type == "face" }.mapNotNull { it.str("id") }
+        val segmentText = segments.filter { it.type == "text" }
+            .mapNotNull { it.str("text") }
+            .joinToString("")
         val rawText = obj.optStringOrNull("text")
+            ?: segmentText.ifBlank { obj.optStringOrNull("raw_message") }
         val normalizedText = QQFaceCatalog.normalizeFaceTokens(rawText.orEmpty(), faceIds)
         val groupId = obj.optLongFlex("group_id") ?: obj.optLongFlex("groupId")
             ?: targetHint?.id?.takeIf { targetHint.kind == TargetKind.GROUP }
@@ -343,7 +357,7 @@ object MessageParser {
             groupId = groupId,
             userId = userId,
             selfId = obj.optLongFlex("self_id"),
-            peerId = obj.optLongFlex("peer_id") ?: obj.optLongFlex("peerId"),
+            peerId = obj.optLongFlex("peer_id") ?: obj.optLongFlex("peerId") ?: obj.optLongFlex("target_id"),
             sender = sender,
             isSelfHint = isSelfHint,
             time = time,

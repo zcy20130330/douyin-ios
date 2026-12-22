@@ -786,8 +786,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     s.copy(connected = true, onlineClients = count, onlineClientList = clients)
                 }
             }
-            "message" -> {
+            "message", "message_sent" -> {
                 val data = root.optJSONObject("data") ?: return
+                if (root.optStringOrNull("type") == "message_sent") data.put("is_self", true)
                 val msg = MessageParser.parseMessage(data)
                 ingest(msg, replay = root.optBoolean("replay", false))
             }
@@ -823,6 +824,20 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun handleEvent(ev: JSONObject) {
+        val postType = ev.optStringOrNull("post_type") ?: ev.optStringOrNull("postType")
+        // AI / 其他客户端用同一账号自动发出的消息会以 OneBot message_sent 事件广播，按自己消息入列
+        if (postType.equals("message_sent", ignoreCase = true)) {
+            ev.put("is_self", true)
+            val msg = MessageParser.parseMessage(ev)
+            val target = when {
+                msg.groupId != null && msg.groupId > 0 -> ChatTarget(TargetKind.GROUP, msg.groupId)
+                msg.messageType.equals("private", ignoreCase = true) && (msg.peerId ?: msg.userId) != null ->
+                    ChatTarget(TargetKind.FRIEND, msg.peerId ?: msg.userId!!)
+                else -> null
+            }
+            if (target != null) ingest(msg, replay = false, targetOverride = target)
+            return
+        }
         val noticeType = ev.optStringOrNull("notice_type") ?: ev.optStringOrNull("noticeType") ?: return
         if (noticeType.contains("recall", ignoreCase = true)) {
             val mid = ev.optLongFlex("message_id") ?: return
@@ -906,7 +921,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         for (m in list) {
             val dedupeKey = when {
                 m.messageId != null -> "id:${m.messageId}"
-                m.seq != null -> "seq:${m.seq}-${m.isSelfHint ?: false}"
+                m.seq != null -> "seq:${m.seq}"
                 else -> m.key
             }
             map[dedupeKey] = m

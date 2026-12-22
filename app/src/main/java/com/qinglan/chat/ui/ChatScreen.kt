@@ -553,16 +553,15 @@ fun ChatScreen(
                                     )
                                 }
                             } else {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center
+                                Box(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
                                         Icons.AutoMirrored.Filled.Send,
                                         contentDescription = "发送",
-                                        modifier = Modifier.size(20.dp)
+                                        modifier = Modifier.size(22.dp)
                                     )
-                                    Text("发送", fontSize = 10.sp, lineHeight = 11.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -760,17 +759,10 @@ fun ChatScreen(
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ) {
             Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("QQ 表情", fontWeight = FontWeight.SemiBold, fontSize = 17.sp, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { showFacePanel = false }) { Text("完成") }
-                }
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(6),
                     modifier = Modifier.fillMaxWidth().height(340.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
                 ) {
                     items(QQFaceCatalog.quickFaces, key = { it }) { name ->
                         Column(

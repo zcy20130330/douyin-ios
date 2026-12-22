@@ -66,7 +66,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -161,11 +161,20 @@ fun ChatScreen(
 
     val group = if (target.kind == TargetKind.GROUP) state.groups.firstOrNull { it.groupId == target.id } else null
     val friend = if (target.kind == TargetKind.FRIEND) state.friends.firstOrNull { it.userId == target.id } else null
-    val title = group?.displayName ?: friend?.displayName ?: if (target.kind == TargetKind.GROUP) "群 ${target.id}" else "QQ ${target.id}"
-    val avatar = group?.avatar ?: friend?.avatar
-    val subtitle = if (target.kind == TargetKind.GROUP) {
-        group?.memberCount?.let { "$it 人" } ?: "群聊"
-    } else "QQ ${target.id}"
+    val selfMember = if (target.kind == TargetKind.GROUP) {
+        state.groupMembers[target.id]?.firstOrNull { it.userId == meId }
+    } else null
+    val title = if (target.kind == TargetKind.GROUP) {
+        group?.remark?.takeIf { it.isNotBlank() }
+            ?: group?.groupName?.takeIf { it.isNotBlank() }
+            ?: selfMember?.card?.takeIf { it.isNotBlank() }
+            ?: selfMember?.nickname?.takeIf { it.isNotBlank() }
+            ?: "群聊"
+    } else {
+        friend?.remark?.takeIf { it.isNotBlank() }
+            ?: friend?.nickname?.takeIf { it.isNotBlank() }
+            ?: "好友"
+    }
 
     var input by remember(key) { mutableStateOf(TextFieldValue("")) }
     var replyTarget by remember(key) { mutableStateOf<ChatMessage?>(null) }
@@ -309,27 +318,21 @@ fun ChatScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            CenterAlignedTopAppBar(
                 navigationIcon = {
                     IconButton(onClick = { vm.closeConversation() }) {
                         Icon(Icons.Filled.ArrowBack, contentDescription = "返回")
                     }
                 },
                 title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Avatar(avatar, title, 32.dp)
-                        Spacer(Modifier.width(9.dp))
-                        Column {
-                            Text(
-                                title,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 16.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(subtitle, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
+                    Text(
+                        text = title,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 17.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center
+                    )
                 },
                 actions = {
                     IconButton(onClick = { showChatInfo = true }) {

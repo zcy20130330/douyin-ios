@@ -303,7 +303,7 @@ fun MessageRow(
                     )
                 }
                 card != null -> {
-                    CardBubble(card = card, onLongPress = onLongPress)
+                    CardBubble(card = card, mine = mine, onLongPress = onLongPress)
                 }
                 md != null -> {
                     MarkdownBubble(md = md, onLongPress = onLongPress)
@@ -545,12 +545,24 @@ private fun ImageBubble(url: String, onClick: () -> Unit, onLongPress: () -> Uni
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun CardBubble(card: QQCard, onLongPress: () -> Unit) {
+private fun CardBubble(card: QQCard, mine: Boolean, onLongPress: () -> Unit) {
     val context = LocalContext.current
+    val shape = RoundedCornerShape(
+        topStart = 18.dp, topEnd = 18.dp,
+        bottomStart = if (mine) 18.dp else 5.dp,
+        bottomEnd = if (mine) 5.dp else 18.dp
+    )
+    val bg = if (mine) MaterialTheme.colorScheme.primary
+        else if (androidx.compose.foundation.isSystemInDarkTheme()) MaterialTheme.colorScheme.surfaceContainerHigh
+        else MaterialTheme.colorScheme.surface
+    val fg = if (mine) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    val sub = if (mine) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.76f) else MaterialTheme.colorScheme.onSurfaceVariant
+    val dividerColor = if (mine) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.18f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+        shape = shape,
+        color = bg,
+        border = if (mine) null else BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)),
+        shadowElevation = if (mine) 0.dp else 0.5.dp,
         modifier = Modifier.width(250.dp).combinedClickable(
             onClick = {
                 val jump = card.jumpUrl
@@ -578,6 +590,7 @@ private fun CardBubble(card: QQCard, onLongPress: () -> Unit) {
                     card.headline,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 15.sp,
+                    color = fg,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -586,26 +599,21 @@ private fun CardBubble(card: QQCard, onLongPress: () -> Unit) {
                     Text(
                         card.desc,
                         fontSize = 12.5.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = sub,
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
             }
-            Surface(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f), modifier = Modifier.fillMaxWidth().height(0.5.dp)) {}
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(6.dp)) {
-                    Text(
-                        card.tag ?: "卡片",
-                        fontSize = 10.5.sp,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
+            if (!card.jumpUrl.isNullOrBlank()) {
+                Surface(color = dividerColor, modifier = Modifier.fillMaxWidth().height(0.5.dp)) {}
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    Text("查看 ›", fontSize = 11.5.sp, color = sub)
                 }
-                Spacer(Modifier.weight(1f))
             }
         }
     }

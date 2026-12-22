@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -24,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Folder
@@ -247,6 +250,7 @@ private fun CardBox(content: @Composable () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ColumnScope.GroupInfoMain(
     groupId: Long,
@@ -267,6 +271,20 @@ private fun ColumnScope.GroupInfoMain(
     val meMember = members.firstOrNull { it.userId == meId }
     val myRole = meMember?.role ?: "member"
     val canManage = myRole == "owner" || myRole == "admin"
+    val actionTileCount = if (canManage) 2 else 1
+    val visibleMembers = remember(members, actionTileCount) {
+        if (members.isEmpty()) emptyList()
+        else {
+            val columns = 5
+            val total = members.size + actionTileCount
+            if (total <= columns) members
+            else {
+                val targetSlots = minOf((total / columns) * columns, columns * 3)
+                val memberSlots = maxOf(0, targetSlots - actionTileCount)
+                members.take(memberSlots)
+            }
+        }
+    }
     val prefs = remember { context.getSharedPreferences("qinglan_android_cache", android.content.Context.MODE_PRIVATE) }
     var remark by remember(groupId) { mutableStateOf(prefs.getString("group_remark_$groupId", "") ?: "") }
     var notices by remember(groupId) { mutableStateOf<List<GroupNoticeItem>>(emptyList()) }
@@ -284,24 +302,33 @@ private fun ColumnScope.GroupInfoMain(
         PageTitle("群聊信息", onClose)
         LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
             item {
-                // 群头部
-                Column(
-                    Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                // 群头部（左对齐：64dp 头像 + 群名 + 群号，与 iOS 一致）
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Avatar(group?.avatar, group?.displayName ?: "群", 68.dp)
-                    Spacer(Modifier.height(8.dp))
-                    Text(group?.displayName ?: "群聊", fontWeight = FontWeight.SemiBold, fontSize = 19.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "群号 $groupId" + (group?.memberCount?.takeIf { it > 0 }?.let { " · $it 人" } ?: ""),
-                        fontSize = 12.5.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.clickable {
-                            clipboard.setText(AnnotatedString(groupId.toString()))
-                            Toast.makeText(context, "已复制群号", Toast.LENGTH_SHORT).show()
-                        }
-                    )
+                    Avatar(group?.avatar, group?.displayName ?: "群", 64.dp)
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            group?.displayName ?: "群聊",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 22.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = if (canManage) Modifier.clickable { editKind = "name" } else Modifier
+                        )
+                        Spacer(Modifier.height(5.dp))
+                        Text(
+                            "群号 $groupId",
+                            fontSize = 14.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.clickable {
+                                clipboard.setText(AnnotatedString(groupId.toString()))
+                                Toast.makeText(context, "已复制群号", Toast.LENGTH_SHORT).show()
+                            }
+                        )
+                    }
                 }
             }
             item { SectionTitle("群资料") }
@@ -319,27 +346,39 @@ private fun ColumnScope.GroupInfoMain(
             }
             item {
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp),
+                    Modifier.fillMaxWidth().clickable { onPage(InfoPage.MEMBERS) }
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("群成员", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                    Spacer(Modifier.width(6.dp))
-                    Text("${members.size.takeIf { it > 0 } ?: group?.memberCount ?: 0} 人", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("群成员", fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface)
                     Spacer(Modifier.weight(1f))
-                    Text("查看全部 ›", fontSize = 13.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.clickable { onPage(InfoPage.MEMBERS) })
+                    Text(
+                        "${members.size.takeIf { it > 0 } ?: group?.memberCount ?: 0}人",
+                        fontSize = 14.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Icon(
+                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = "查看全部群成员",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
             }
             item {
                 if (state.memberLoading.contains(groupId) && members.isEmpty()) {
                     Row(Modifier.fillMaxWidth().padding(20.dp), horizontalArrangement = Arrangement.Center) { LoadingCenter() }
                 } else {
-                    Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                        maxItemsInEachRow = 5,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        members.take(16).forEach { m ->
+                        visibleMembers.forEach { m ->
                             Column(
-                                Modifier.width(58.dp).clickable {
+                                Modifier.weight(1f).clickable {
                                     if (m.userId == meId) {
                                         editKind = "card"
                                     } else if (canManage) {
@@ -351,7 +390,7 @@ private fun ColumnScope.GroupInfoMain(
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 Box {
-                                    Avatar(m.avatar, m.displayName, 44.dp)
+                                    Avatar(m.avatar, m.displayName, 48.dp)
                                     if (m.role == "owner" || m.role == "admin") {
                                         Surface(
                                             color = if (m.role == "owner") Color(0xFFF5A623) else MaterialTheme.colorScheme.primary,
@@ -370,13 +409,13 @@ private fun ColumnScope.GroupInfoMain(
                                         }
                                     }
                                 }
-                                Spacer(Modifier.height(3.dp))
-                                Text(m.displayName, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Spacer(Modifier.height(5.dp))
+                                Text(m.displayName, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
-                        MemberActionTile(label = "邀请", icon = Icons.Filled.Add) { showInvite = true }
+                        MemberActionTile(label = "邀请", icon = Icons.Filled.Add, modifier = Modifier.weight(1f)) { showInvite = true }
                         if (canManage) {
-                            MemberActionTile(label = "移除", icon = Icons.Filled.Remove) { showRemove = true }
+                            MemberActionTile(label = "移除", icon = Icons.Filled.Remove, modifier = Modifier.weight(1f)) { showRemove = true }
                         }
                     }
                 }
@@ -508,19 +547,19 @@ private fun ColumnScope.GroupInfoMain(
 }
 
 @Composable
-private fun MemberActionTile(label: String, icon: ImageVector, onClick: () -> Unit) {
+private fun MemberActionTile(label: String, icon: ImageVector, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Column(
-        Modifier.width(58.dp).clickable(onClick = onClick),
+        modifier = modifier.clickable(onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
-            Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant),
+            Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center
         ) {
             Icon(icon, contentDescription = label, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Spacer(Modifier.height(3.dp))
-        Text(label, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        Spacer(Modifier.height(5.dp))
+        Text(label, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
     }
 }
 

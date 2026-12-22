@@ -183,11 +183,13 @@ fun MessagesScreen(
                     ) {
                         LazyColumn(modifier = Modifier.fillMaxSize()) {
                             items(state.conversations, key = { it.target.key() }) { item ->
+                                val cleanedLastText = com.qinglan.chat.data.AstrbotMessageParser.displayText(item.lastText)
+                                    ?.takeIf { it.isNotBlank() } ?: item.lastText
                                 ConversationRow(
                                     item = item,
                                     previewText = if (item.target.kind == com.qinglan.chat.data.TargetKind.GROUP) {
-                                        com.qinglan.chat.data.QQTextResolver.resolveGroupText(item.lastText, item.target.id, state)
-                                    } else item.lastText,
+                                        com.qinglan.chat.data.QQTextResolver.resolveGroupText(cleanedLastText, item.target.id, state)
+                                    } else cleanedLastText,
                                     onClick = { onOpen(item.target) }
                                 )
                             }

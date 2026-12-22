@@ -64,10 +64,11 @@ object QQTextResolver {
         return resolveMentions(text) { uid -> groupDisplayName(uid, groupId, state) }
     }
 
-    /** 完整消息展示文本：群聊解析 @，系统事件额外解析 “QQ 号码” 占位符。 */
+    /** 完整消息展示文本：解析 AstrBot 结构化输出，群聊解析 @，系统事件额外解析 “QQ 号码” 占位符。 */
     fun resolveDisplayText(message: ChatMessage, state: UiState): String {
-        val gid = message.groupId ?: return message.displayText
-        var out = resolveGroupText(message.displayText, gid, state)
+        val base = AstrbotMessageParser.displayText(message.displayText) ?: message.displayText
+        val gid = message.groupId ?: return base
+        var out = resolveGroupText(base, gid, state)
         if (message.systemEventIcon != null && out.contains("QQ", ignoreCase = true)) {
             out = resolveQQPlaceholders(out) { uid -> groupDisplayName(uid, gid, state) }
         }

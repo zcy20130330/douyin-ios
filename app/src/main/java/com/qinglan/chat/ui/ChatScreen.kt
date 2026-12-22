@@ -121,26 +121,28 @@ fun ChatScreen(
     val key = target.key()
     val messages = state.messages[key] ?: emptyList()
     val meId = state.me?.userId ?: 0
-    val groupRunInfo: Map<String, Pair<MessageRunPosition, Boolean>> = remember(messages, target.kind, target.id, meId) {
-        fun uidOf(m: ChatMessage): Long? = m.sender?.userId ?: m.userId
-        fun sameSender(a: ChatMessage, b: ChatMessage): Boolean {
-            val aMine = a.isSelf(meId)
-            val bMine = b.isSelf(meId)
-            if (aMine != bMine) return false
-            if (aMine) return true
-            if (target.kind == TargetKind.FRIEND) return true
-            val ua = uidOf(a)
-            val ub = uidOf(b)
-            return ua != null && ua == ub
-        }
+    fun sameSender(a: ChatMessage, b: ChatMessage): Boolean {
+        val aMine = a.isSelf(meId)
+        val bMine = b.isSelf(meId)
+        if (aMine != bMine) return false
+        if (aMine) return true
+        if (target.kind == TargetKind.FRIEND) return true
+        val ua = a.sender?.userId ?: a.userId
+        val ub = b.sender?.userId ?: b.userId
+        return ua != null && ua == ub
+    }
+    val displayMessages = remember(messages, target.kind, target.id, meId) {
+        com.qinglan.chat.data.AstrbotMessageParser.mergeMessages(messages) { a, b -> sameSender(a, b) }
+    }
+    val groupRunInfo: Map<String, Pair<MessageRunPosition, Boolean>> = remember(displayMessages, target.kind, target.id, meId) {
         val out = HashMap<String, Pair<MessageRunPosition, Boolean>>()
-        messages.forEachIndexed { idx, cur ->
+        displayMessages.forEachIndexed { idx, cur ->
             val isEvent = cur.systemEventIcon != null
             val pos = if (isEvent) {
                 MessageRunPosition.SINGLE
             } else {
-                val prevSame = idx > 0 && messages[idx - 1].systemEventIcon == null && sameSender(messages[idx - 1], cur)
-                val nextSame = idx + 1 < messages.size && messages[idx + 1].systemEventIcon == null && sameSender(cur, messages[idx + 1])
+                val prevSame = idx > 0 && displayMessages[idx - 1].systemEventIcon == null && sameSender(displayMessages[idx - 1], cur)
+                val nextSame = idx + 1 < displayMessages.size && displayMessages[idx + 1].systemEventIcon == null && sameSender(cur, displayMessages[idx + 1])
                 when {
                     !prevSame && !nextSame -> MessageRunPosition.SINGLE
                     !prevSame -> MessageRunPosition.FIRST
@@ -389,7 +391,7 @@ fun ChatScreen(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(vertical = 6.dp)
                         ) {
-                            items(messages.asReversed(), key = { it.key }) { msg ->
+                            items(displayMessages.asReversed(), key = { it.key }) { msg ->
                                 Column {
                                     if (msg.key == newAnchorKey) {
                                         Text(
@@ -410,7 +412,7 @@ fun ChatScreen(
                                         onImageClick = { url -> previewUrl = url },
                                         onOpenTarget = { t -> vm.openConversation(t) },
                                         onTapQuote = { quoted ->
-                                            val idx = messages.asReversed().indexOfFirst { it.key == quoted.key }
+                                            val idx = displayMessages.asReversed().indexOfFirst { it.key == quoted.key }
                                             if (idx >= 0) scope.launch { listState.animateScrollToItem(idx) }
                                         },
                                         runPosition = groupRunInfo[msg.key]?.first ?: MessageRunPosition.SINGLE,

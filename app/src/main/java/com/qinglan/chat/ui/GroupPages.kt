@@ -68,6 +68,7 @@ import com.qinglan.chat.data.GroupFilesPage
 import com.qinglan.chat.data.GroupJoinRequestItem
 import com.qinglan.chat.data.GroupNoticeItem
 import com.qinglan.chat.data.MemberItem
+import com.qinglan.chat.data.QQTextResolver
 import com.qinglan.chat.data.TargetKind
 import com.qinglan.chat.data.UiState
 import kotlinx.coroutines.launch
@@ -843,7 +844,7 @@ fun ColumnScope.ChatHistorySearchPage(
     var query by remember { mutableStateOf("") }
     val all = state.messages[target.key()].orEmpty()
     val results = if (query.isBlank()) all else all.filter { m ->
-        m.displayText.contains(query, ignoreCase = true) || m.senderName.contains(query, ignoreCase = true)
+        QQTextResolver.resolveDisplayText(m, state).contains(query, ignoreCase = true) || m.senderName.contains(query, ignoreCase = true)
     }
     Column(Modifier.fillMaxWidth().weight(1f)) {
         OutlinedTextField(
@@ -872,7 +873,7 @@ fun ColumnScope.ChatHistorySearchPage(
                                 Text(formatChatTime(m.time), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Spacer(Modifier.height(2.dp))
-                            Text(m.displayText.ifBlank { "[消息]" }, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(QQTextResolver.resolveDisplayText(m, state).ifBlank { "[消息]" }, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                     }
                     ChatRowDivider(startPadding = 16.dp)

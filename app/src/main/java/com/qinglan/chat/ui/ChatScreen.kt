@@ -72,7 +72,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -214,19 +213,22 @@ fun ChatScreen(
             }
         }
     }
-    var prevCount by remember(key) { mutableIntStateOf(messages.size) }
+    var lastNewestKey by remember(key) { mutableStateOf(messages.lastOrNull()?.key) }
     var newAnchorKey by remember(key) { mutableStateOf<String?>(null) }
-    LaunchedEffect(messages.size) {
-        if (messages.size > prevCount) {
-            if (prevCount == 0 || nearBottom) {
+    LaunchedEffect(messages) {
+        val currentNewest = messages.lastOrNull()?.key
+        if (currentNewest != null && currentNewest != lastNewestKey) {
+            if (lastNewestKey == null || nearBottom) {
                 listState.scrollToItem(0)
                 newAnchorKey = null
             } else if (newAnchorKey == null) {
-                // 原本停在上面看旧消息时来了新消息：记录第一条新消息，在它上方显示「以下为新消息」分隔
-                newAnchorKey = messages.getOrNull(prevCount)?.key
+                // 原本停在上面看旧消息时来了新消息：记录第一条新消息，在它上方显示「以下为新消息」分隔。
+                // 只比较最新消息 key，向上加载更早消息不会改变最新消息，因此不会误显示该分隔。
+                val oldIdx = lastNewestKey?.let { key0 -> messages.indexOfFirst { it.key == key0 } } ?: -1
+                newAnchorKey = messages.getOrNull(oldIdx + 1)?.key
             }
+            lastNewestKey = currentNewest
         }
-        prevCount = messages.size
     }
     LaunchedEffect(nearBottom) {
         if (nearBottom) newAnchorKey = null

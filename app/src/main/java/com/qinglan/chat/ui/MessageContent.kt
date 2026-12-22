@@ -378,10 +378,16 @@ fun MessageRow(
                         fileSeg.str("url") ?: fileSeg.str("file")
                     )
                     val fileSize = fileSeg.str("size")?.toLongOrNull()
+                    val fileBg = if (mine) MaterialTheme.colorScheme.primary
+                        else if (androidx.compose.foundation.isSystemInDarkTheme()) MaterialTheme.colorScheme.surfaceContainerHigh
+                        else MaterialTheme.colorScheme.surface
+                    val fileFg = if (mine) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                    val fileSub = if (mine) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.76f) else MaterialTheme.colorScheme.onSurfaceVariant
                     Surface(
                         shape = MessageBubbleShape,
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+                        color = fileBg,
+                        border = if (mine) null else BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)),
+                        shadowElevation = if (mine) 0.dp else 0.5.dp,
                         modifier = Modifier.widthIn(max = 240.dp).combinedClickable(
                             onClick = {
                                 if (!fileUrl.isNullOrBlank()) {
@@ -401,10 +407,10 @@ fun MessageRow(
                             Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Filled.Description, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(24.dp))
+                            Icon(Icons.Filled.Description, contentDescription = null, tint = fileSub, modifier = Modifier.size(24.dp))
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(fileName, fontWeight = FontWeight.Medium, fontSize = 14.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(fileName, fontWeight = FontWeight.Medium, fontSize = 14.5.sp, color = fileFg, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 Spacer(Modifier.height(2.dp))
                                 Text(
                                     buildString {
@@ -422,11 +428,9 @@ fun MessageRow(
                                         }
                                     },
                                     fontSize = 11.5.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = fileSub
                                 )
                             }
-                            Spacer(Modifier.width(6.dp))
-                            Text("打开 ›", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }
@@ -581,7 +585,6 @@ private fun ForwardBubble(mine: Boolean, onLongPress: () -> Unit, onClick: () ->
         else if (androidx.compose.foundation.isSystemInDarkTheme()) MaterialTheme.colorScheme.surfaceContainerHigh
         else MaterialTheme.colorScheme.surface
     val fg = if (mine) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-    val sub = if (mine) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.76f) else MaterialTheme.colorScheme.onSurfaceVariant
     Surface(
         shape = shape,
         color = bg,
@@ -600,10 +603,7 @@ private fun ForwardBubble(mine: Boolean, onLongPress: () -> Unit, onClick: () ->
                 modifier = Modifier.size(18.dp)
             )
             Spacer(Modifier.width(7.dp))
-            Column {
-                Text("聊天记录", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = fg)
-                Text("点击查看", fontSize = 11.5.sp, color = sub)
-            }
+            Text("聊天记录", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = fg)
         }
     }
 }
@@ -618,7 +618,6 @@ private fun CardBubble(card: QQCard, mine: Boolean, onLongPress: () -> Unit) {
         else MaterialTheme.colorScheme.surface
     val fg = if (mine) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
     val sub = if (mine) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.76f) else MaterialTheme.colorScheme.onSurfaceVariant
-    val dividerColor = if (mine) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.18f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
     Surface(
         shape = shape,
         color = bg,
@@ -666,16 +665,6 @@ private fun CardBubble(card: QQCard, mine: Boolean, onLongPress: () -> Unit) {
                     )
                 }
             }
-            if (!card.jumpUrl.isNullOrBlank()) {
-                Surface(color = dividerColor, modifier = Modifier.fillMaxWidth().height(0.5.dp)) {}
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    Text("查看 ›", fontSize = 11.5.sp, color = sub)
-                }
-            }
         }
     }
 }
@@ -713,8 +702,6 @@ private fun ContactCardBubble(contact: QQContactCard, state: UiState, onLongPres
                     Text(subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            Text("点击查看名片", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.primary)
         }
     }
 }

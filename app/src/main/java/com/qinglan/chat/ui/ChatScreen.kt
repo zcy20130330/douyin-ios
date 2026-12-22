@@ -119,42 +119,39 @@ fun ChatScreen(
     val key = target.key()
     val messages = state.messages[key] ?: emptyList()
     val meId = state.me?.userId ?: 0
-    val groupRunInfo: Map<String, Pair<MessageRunPosition, Boolean>> = remember(messages, target.kind, meId) {
-        if (target.kind != TargetKind.GROUP) emptyMap()
-        else {
-            fun uidOf(m: ChatMessage): Long? = m.sender?.userId ?: m.userId
-            fun sameSender(a: ChatMessage, b: ChatMessage): Boolean {
-                val aMine = a.isSelf(meId)
-                val bMine = b.isSelf(meId)
-                if (aMine != bMine) return false
-                if (aMine) return true
-                val ua = uidOf(a)
-                val ub = uidOf(b)
-                return ua != null && ua == ub
-            }
-            val out = HashMap<String, Pair<MessageRunPosition, Boolean>>()
-            messages.forEachIndexed { idx, cur ->
-                val isEvent = cur.systemEventIcon != null
-                val pos = if (cur.isSelf(meId) || isEvent) {
-                    MessageRunPosition.SINGLE
-                } else {
-                    val prevSame = idx > 0 && messages[idx - 1].systemEventIcon == null && sameSender(messages[idx - 1], cur)
-                    val nextSame = idx + 1 < messages.size && messages[idx + 1].systemEventIcon == null && sameSender(cur, messages[idx + 1])
-                    when {
-                        !prevSame && !nextSame -> MessageRunPosition.SINGLE
-                        !prevSame -> MessageRunPosition.FIRST
-                        nextSame -> MessageRunPosition.MIDDLE
-                        else -> MessageRunPosition.LAST
-                    }
-                }
-                val compactTop = idx > 0 && (
-                    pos == MessageRunPosition.MIDDLE || pos == MessageRunPosition.LAST ||
-                        (cur.isSelf(meId) && messages[idx - 1].isSelf(meId))
-                    )
-                out[cur.key] = pos to compactTop
-            }
-            out
+    val groupRunInfo: Map<String, Pair<MessageRunPosition, Boolean>> = remember(messages, target.kind, target.id, meId) {
+        fun uidOf(m: ChatMessage): Long? = m.sender?.userId ?: m.userId
+        fun sameSender(a: ChatMessage, b: ChatMessage): Boolean {
+            val aMine = a.isSelf(meId)
+            val bMine = b.isSelf(meId)
+            if (aMine != bMine) return false
+            if (aMine) return true
+            if (target.kind == TargetKind.FRIEND) return true
+            val ua = uidOf(a)
+            val ub = uidOf(b)
+            return ua != null && ua == ub
         }
+        val out = HashMap<String, Pair<MessageRunPosition, Boolean>>()
+        messages.forEachIndexed { idx, cur ->
+            val isEvent = cur.systemEventIcon != null
+            val pos = if (isEvent) {
+                MessageRunPosition.SINGLE
+            } else {
+                val prevSame = idx > 0 && messages[idx - 1].systemEventIcon == null && sameSender(messages[idx - 1], cur)
+                val nextSame = idx + 1 < messages.size && messages[idx + 1].systemEventIcon == null && sameSender(cur, messages[idx + 1])
+                when {
+                    !prevSame && !nextSame -> MessageRunPosition.SINGLE
+                    !prevSame -> MessageRunPosition.FIRST
+                    nextSame -> MessageRunPosition.MIDDLE
+                    else -> MessageRunPosition.LAST
+                }
+            }
+            val compactTop = idx > 0 && (
+                pos == MessageRunPosition.MIDDLE || pos == MessageRunPosition.LAST
+                )
+            out[cur.key] = pos to compactTop
+        }
+        out
     }
 
     val group = if (target.kind == TargetKind.GROUP) state.groups.firstOrNull { it.groupId == target.id } else null

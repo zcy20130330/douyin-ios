@@ -200,7 +200,7 @@ fun MessageRow(
 ) {
     val mine = msg.isSelf(meId)
     val isIncomingGroup = isGroup && !mine
-    val isRunStart = !isIncomingGroup || runPosition == MessageRunPosition.SINGLE || runPosition == MessageRunPosition.FIRST
+    val isRunStart = runPosition == MessageRunPosition.SINGLE || runPosition == MessageRunPosition.FIRST
     val resolvedDisplay = remember(msg.displayText, state.groupMembers, state.friends, state.me) {
         QQTextResolver.resolveDisplayText(msg, state)
     }
@@ -217,10 +217,10 @@ fun MessageRow(
         verticalAlignment = Alignment.Top
     ) {
         if (!mine) {
-            if (isIncomingGroup && !isRunStart) {
-                Spacer(Modifier.width(avatarSize))
-            } else {
+            if (isRunStart) {
                 Avatar(msg.senderAvatar, msg.senderName, avatarSize)
+            } else {
+                Spacer(Modifier.width(avatarSize))
             }
             Spacer(Modifier.width(8.dp))
         }
@@ -460,7 +460,11 @@ fun MessageRow(
         }
         if (mine) {
             Spacer(Modifier.width(8.dp))
-            Avatar(state.me?.avatar, "我", avatarSize)
+            if (isRunStart) {
+                Avatar(state.me?.avatar, "我", avatarSize)
+            } else {
+                Spacer(Modifier.width(avatarSize))
+            }
         }
     }
 }

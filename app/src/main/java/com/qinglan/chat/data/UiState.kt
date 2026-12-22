@@ -29,6 +29,7 @@ data class UiState(
     val friends: List<FriendItem> = emptyList(),
     val conversations: List<ConversationItem> = emptyList(),
     val messages: Map<String, List<ChatMessage>> = emptyMap(),
+    val eventMessages: Map<String, List<ChatMessage>> = emptyMap(),
     val hasMore: Map<String, Boolean> = emptyMap(),
     val latestSeq: Int = 0,
     val connected: Boolean = false,

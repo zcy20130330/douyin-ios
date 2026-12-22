@@ -393,7 +393,14 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) { ApiClient.deleteMessage(mid) }
-                removeMessage(target.key(), msg)
+                val meId = _state.value.me?.userId
+                removeMessageForRecall(
+                    mid = mid,
+                    keyHint = target.key(),
+                    actorId = meId,
+                    operatorId = meId,
+                    time = (System.currentTimeMillis() / 1000).toInt()
+                )
             } catch (_: Exception) {}
         }
     }
@@ -652,6 +659,88 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         saveMessages(key, _state.value.messages[key] ?: emptyList(), _state.value.hasMore[key] == true)
     }
 
+    private fun eventActorName(uid: Long?, groupId: Long?, meId: Long): String {
+        if (uid == null) return "有人"
+        if (meId > 0 && uid == meId) return "你"
+        val s = _state.value
+        val member = groupId?.let { gid -> s.groupMembers[gid]?.firstOrNull { it.userId == uid } }
+        if (member != null) return member.displayName
+        val friend = s.friends.firstOrNull { it.userId == uid }
+        if (friend != null) {
+            return friend.remark?.takeIf { it.isNotBlank() }
+                ?: friend.nickname?.takeIf { it.isNotBlank() }
+                ?: "QQ $uid"
+        }
+        return "QQ $uid"
+    }
+
+    /**
+     * 撤回消息：从会话里移除原消息，并在同一位置追加一条居中的系统事件条。
+     * 本地撤回和后端 notice 共用同一事件 key，避免自己撤回时出现两条。
+     */
+    private fun removeMessageForRecall(
+        mid: Long,
+        keyHint: String?,
+        actorId: Long?,
+        operatorId: Long?,
+        time: Int
+    ) {
+        val s = _state.value
+        val meId = s.me?.userId ?: 0
+        val newMessages = HashMap(s.messages)
+        var changedKey: String? = keyHint
+        val keysToScan = if (keyHint != null) setOf(keyHint) + s.messages.keys else s.messages.keys
+        keysToScan.forEach { k ->
+            val list = newMessages[k] ?: return@forEach
+            val filtered = list.filterNot { it.messageId == mid || it.seq?.toLong() == mid }
+            if (filtered.size != list.size) {
+                newMessages[k] = filtered
+                if (changedKey == null) changedKey = k
+                saveMessages(k, filtered, s.hasMore[k] == true)
+            }
+        }
+        val targetKey = changedKey ?: keyHint ?: return
+        val isGroup = targetKey.startsWith("g-")
+        val targetId = targetKey.removePrefix("g-").removePrefix("f-").toLongOrNull()
+        val gid = if (isGroup) targetId else null
+        val actor = eventActorName(actorId, gid, meId)
+        val op = eventActorName(operatorId, gid, meId)
+        val text = when {
+            operatorId != null && operatorId != 0L && operatorId != actorId ->
+                if (op == "你") "你撤回了${if (actor == "你") "自己" else actor}的一条消息"
+                else "$op 撤回了 ${actor} 的一条消息"
+            actor == "你" -> "你撤回了一条消息"
+            else -> "$actor 撤回了一条消息"
+        }
+        val eventKey = "event-recall-$mid"
+        val eventMsg = ChatMessage(
+            key = eventKey,
+            seq = null,
+            messageId = null,
+            messageType = if (isGroup) "group" else "private",
+            groupId = gid,
+            userId = actorId,
+            selfId = s.me?.userId,
+            peerId = if (!isGroup) targetId else null,
+            sender = actorId?.let { MessageSender(it, actor, null) },
+            isSelfHint = actor == "你",
+            time = time,
+            rawText = text,
+            displayText = text,
+            rawMessage = null,
+            segments = emptyList(),
+            replyTo = null,
+            systemEventIcon = "recall"
+        )
+        val events = (s.eventMessages[targetKey].orEmpty().filterNot { it.key == eventKey } + eventMsg).takeLast(100)
+        _state.update {
+            it.copy(
+                messages = newMessages,
+                eventMessages = it.eventMessages + (targetKey to events)
+            )
+        }
+    }
+
     private fun localMessage(
         target: ChatTarget, text: String, messageId: Long?, seq: Int?,
         sender: MessageSender?, segments: List<MessageSegment>? = null
@@ -841,19 +930,24 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val noticeType = ev.optStringOrNull("notice_type") ?: ev.optStringOrNull("noticeType") ?: return
         if (noticeType.contains("recall", ignoreCase = true)) {
             val mid = ev.optLongFlex("message_id") ?: return
-            _state.update { s ->
-                val newMessages = HashMap<String, List<ChatMessage>>()
-                var changedKey: String? = null
-                s.messages.forEach { (key, list) ->
-                    val filtered = list.filterNot { it.messageId == mid }
-                    newMessages[key] = filtered
-                    if (filtered.size != list.size) changedKey = key
-                }
-                if (changedKey != null && newMessages[changedKey] != null) {
-                    saveMessages(changedKey, newMessages[changedKey]!!, s.hasMore[changedKey] == true)
-                }
-                s.copy(messages = newMessages)
+            val gid = ev.optLongFlex("group_id")
+            val uid = ev.optLongFlex("user_id")
+            val opId = ev.optLongFlex("operator_id") ?: ev.optLongFlex("operatorId")
+            val peerId = ev.optLongFlex("peer_id") ?: ev.optLongFlex("target_id")
+            val meId = _state.value.me?.userId
+            val keyHint = when {
+                gid != null && gid > 0 -> ChatTarget(TargetKind.GROUP, gid).key()
+                peerId != null && peerId > 0 -> ChatTarget(TargetKind.FRIEND, peerId).key()
+                uid != null && uid != meId -> ChatTarget(TargetKind.FRIEND, uid).key()
+                else -> null
             }
+            removeMessageForRecall(
+                mid = mid,
+                keyHint = keyHint,
+                actorId = uid,
+                operatorId = opId,
+                time = ev.optIntFlex("time") ?: (System.currentTimeMillis() / 1000).toInt()
+            )
         }
     }
 

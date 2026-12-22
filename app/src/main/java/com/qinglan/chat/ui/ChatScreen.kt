@@ -130,8 +130,15 @@ fun ChatScreen(
         val ub = b.sender?.userId ?: b.userId
         return ua != null && ua == ub
     }
-    val displayMessages = remember(messages, target.kind, target.id, meId) {
-        com.qinglan.chat.data.AstrbotMessageParser.mergeMessages(messages) { a, b -> sameSender(a, b) }
+    val eventMessages = state.eventMessages[key].orEmpty()
+    val allMessages = remember(messages, eventMessages) {
+        if (eventMessages.isEmpty()) messages
+        else (messages + eventMessages).sortedWith(
+            compareBy<ChatMessage> { it.time }.thenBy { it.seq ?: Int.MAX_VALUE }
+        )
+    }
+    val displayMessages = remember(allMessages, target.kind, target.id, meId) {
+        com.qinglan.chat.data.AstrbotMessageParser.mergeMessages(allMessages) { a, b -> sameSender(a, b) }
     }
     val groupRunInfo: Map<String, Pair<MessageRunPosition, Boolean>> = remember(displayMessages, target.kind, target.id, meId) {
         val out = HashMap<String, Pair<MessageRunPosition, Boolean>>()

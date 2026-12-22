@@ -32,6 +32,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BrokenImage
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.VerticalAlignTop
@@ -63,6 +64,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.font.FontWeight
@@ -193,6 +195,40 @@ fun QQFaceText(
     )
 }
 
+@Composable
+private fun SystemEventRow(text: String) {
+    Box(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 5.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            shape = RoundedCornerShape(50),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.18f))
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Icon(
+                    Icons.Filled.Info,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(13.dp)
+                )
+                Text(
+                    text = text,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+    }
+}
+
 // MARK: - 消息气泡
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -210,12 +246,16 @@ fun MessageRow(
     runPosition: MessageRunPosition = MessageRunPosition.SINGLE,
     compactTop: Boolean = false
 ) {
-    val mine = msg.isSelf(meId)
-    val isIncomingGroup = isGroup && !mine
-    val isRunStart = runPosition == MessageRunPosition.SINGLE || runPosition == MessageRunPosition.FIRST
     val resolvedDisplay = remember(msg.displayText, state.groupMembers, state.friends, state.me) {
         QQTextResolver.resolveDisplayText(msg, state)
     }
+    if (msg.systemEventIcon != null) {
+        SystemEventRow(resolvedDisplay.ifEmpty { msg.displayText })
+        return
+    }
+    val mine = msg.isSelf(meId)
+    val isIncomingGroup = isGroup && !mine
+    val isRunStart = runPosition == MessageRunPosition.SINGLE || runPosition == MessageRunPosition.FIRST
     val context = LocalContext.current
     val avatarSize = 36.dp
     Row(

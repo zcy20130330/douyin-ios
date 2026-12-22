@@ -83,6 +83,8 @@ enum class MessageRunPosition { SINGLE, FIRST, MIDDLE, LAST }
 
 // MARK: - QQ 小黄脸
 
+internal val MessageBubbleShape = RoundedCornerShape(18.dp)
+
 @Composable
 fun QQFaceImage(name: String, size: Dp, modifier: Modifier = Modifier) {
     val face = QQFaceCatalog.faceByName(name) ?: return
@@ -264,7 +266,7 @@ fun MessageRow(
                         },
                         error = {
                             Box(
-                                Modifier.size(64.dp).clip(RoundedCornerShape(12.dp))
+                                Modifier.size(64.dp).clip(MessageBubbleShape)
                                     .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -279,7 +281,7 @@ fun MessageRow(
                         modifier = Modifier
                             .widthIn(max = 150.dp)
                             .heightIn(max = 150.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(MessageBubbleShape)
                             .combinedClickable(onClick = { onImageClick(imageUrl) }, onLongClick = onLongPress)
                     )
                 }
@@ -320,11 +322,7 @@ fun MessageRow(
                     )
                 }
                 recordSeg != null -> {
-                    val shape = RoundedCornerShape(
-                        topStart = 18.dp, topEnd = 18.dp,
-                        bottomStart = if (mine) 18.dp else 5.dp,
-                        bottomEnd = if (mine) 5.dp else 18.dp
-                    )
+                    val shape = MessageBubbleShape
                     val bg = if (mine) MaterialTheme.colorScheme.primary
                         else if (androidx.compose.foundation.isSystemInDarkTheme()) MaterialTheme.colorScheme.surfaceContainerHigh
                         else MaterialTheme.colorScheme.surface
@@ -349,7 +347,7 @@ fun MessageRow(
                 }
                 videoUrl != null -> {
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
+                        shape = MessageBubbleShape,
                         color = MaterialTheme.colorScheme.surfaceVariant,
                         modifier = Modifier.combinedClickable(
                             onClick = {
@@ -381,7 +379,7 @@ fun MessageRow(
                     )
                     val fileSize = fileSeg.str("size")?.toLongOrNull()
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
+                        shape = MessageBubbleShape,
                         color = MaterialTheme.colorScheme.surface,
                         border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
                         modifier = Modifier.widthIn(max = 240.dp).combinedClickable(
@@ -434,11 +432,7 @@ fun MessageRow(
                 }
                 else -> {
                     val singleFace = msg.singleFaceName
-                    val shape = RoundedCornerShape(
-                        topStart = 18.dp, topEnd = 18.dp,
-                        bottomStart = if (mine) 18.dp else 5.dp,
-                        bottomEnd = if (mine) 5.dp else 18.dp
-                    )
+                    val shape = MessageBubbleShape
                     val bg = if (mine) MaterialTheme.colorScheme.primary
                         else if (androidx.compose.foundation.isSystemInDarkTheme()) MaterialTheme.colorScheme.surfaceContainerHigh
                         else MaterialTheme.colorScheme.surface
@@ -547,7 +541,7 @@ private fun ReplyQuote(reply: ChatMessage, quoteText: String, mine: Boolean, meI
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ImageBubble(url: String, onClick: () -> Unit, onLongPress: () -> Unit) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = MessageBubbleShape
     Box(
         modifier = Modifier
             .widthIn(max = 235.dp)
@@ -582,11 +576,7 @@ private fun ImageBubble(url: String, onClick: () -> Unit, onLongPress: () -> Uni
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ForwardBubble(mine: Boolean, onLongPress: () -> Unit, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(
-        topStart = 18.dp, topEnd = 18.dp,
-        bottomStart = if (mine) 18.dp else 5.dp,
-        bottomEnd = if (mine) 5.dp else 18.dp
-    )
+    val shape = MessageBubbleShape
     val bg = if (mine) MaterialTheme.colorScheme.primary
         else if (androidx.compose.foundation.isSystemInDarkTheme()) MaterialTheme.colorScheme.surfaceContainerHigh
         else MaterialTheme.colorScheme.surface
@@ -622,11 +612,7 @@ private fun ForwardBubble(mine: Boolean, onLongPress: () -> Unit, onClick: () ->
 @Composable
 private fun CardBubble(card: QQCard, mine: Boolean, onLongPress: () -> Unit) {
     val context = LocalContext.current
-    val shape = RoundedCornerShape(
-        topStart = 18.dp, topEnd = 18.dp,
-        bottomStart = if (mine) 18.dp else 5.dp,
-        bottomEnd = if (mine) 5.dp else 18.dp
-    )
+    val shape = MessageBubbleShape
     val bg = if (mine) MaterialTheme.colorScheme.primary
         else if (androidx.compose.foundation.isSystemInDarkTheme()) MaterialTheme.colorScheme.surfaceContainerHigh
         else MaterialTheme.colorScheme.surface
@@ -712,7 +698,7 @@ private fun ContactCardBubble(contact: QQContactCard, state: UiState, onLongPres
         subtitle = "个人名片 · ${contact.id}"
     }
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = MessageBubbleShape,
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
         modifier = Modifier.width(242.dp).combinedClickable(onClick = onOpen, onLongClick = onLongPress)
@@ -740,7 +726,7 @@ private fun MarkdownBubble(md: QQMarkdownCard, onLongPress: () -> Unit) {
     var expanded by remember(md) { mutableStateOf(false) }
     val longContent = md.content.length > 80 || md.content.count { it == '\n' } >= 4
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = MessageBubbleShape,
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
         modifier = Modifier.width(260.dp).combinedClickable(onClick = {}, onLongClick = onLongPress)

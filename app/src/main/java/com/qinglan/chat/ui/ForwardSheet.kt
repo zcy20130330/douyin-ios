@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -143,7 +142,7 @@ private fun ForwardNodeRow(node: QQForwardNode) {
         Spacer(Modifier.height(4.dp))
         Surface(
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            shape = RoundedCornerShape(12.dp),
+            shape = MessageBubbleShape,
             modifier = Modifier.padding(start = 31.dp)
         ) {
             Column(Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
@@ -166,7 +165,7 @@ private fun ForwardNodeRow(node: QQForwardNode) {
                         model = node.imageUrl,
                         contentDescription = "聊天记录图片",
                         contentScale = ContentScale.Crop,
-                        modifier = Modifier.size(96.dp).clip(RoundedCornerShape(8.dp))
+                        modifier = Modifier.size(96.dp).clip(MessageBubbleShape)
                     )
                 }
             }

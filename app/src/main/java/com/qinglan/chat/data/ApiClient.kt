@@ -1,5 +1,6 @@
 package com.qinglan.chat.data
 
+import android.util.Base64
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
@@ -151,6 +152,29 @@ object ApiClient {
             latestSeq = data.optIntFlex("latest_seq"),
             nextSeq = data.optIntFlex("next_seq")
         )
+    }
+
+    suspend fun forwardMessages(id: String): List<QQForwardNode> = withRetry {
+        val data = relayOnce("get_forward_msg", JSONObject().put("id", id)) as? JSONObject
+            ?: throw ApiException("转发消息加载失败")
+        MessageParser.parseForwardNodes(data)
+    }
+
+    suspend fun recordAudio(file: String?, url: String?): ByteArray? = withRetry {
+        val source = file?.takeIf { it.isNotBlank() } ?: url?.takeIf { it.isNotBlank() }
+            ?: throw ApiException("语音地址为空")
+        val params = JSONObject().apply {
+            put("file", source)
+            put("out_format", "wav")
+        }
+        val data = relayOnce("get_record", params) as? JSONObject
+        val b64 = data?.optStringOrNull("base64")
+        if (!b64.isNullOrBlank()) {
+            Base64.decode(b64, Base64.DEFAULT)
+        } else {
+            val fallback = data?.optStringOrNull("url") ?: data?.optStringOrNull("file")
+            fallback?.let { downloadBytes(it) }
+        }
     }
 
     suspend fun sendText(target: ChatTarget, text: String, replyToMessageId: Long? = null): SendResult {

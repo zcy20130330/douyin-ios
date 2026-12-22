@@ -31,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BrokenImage
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.VerticalAlignTop
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -195,6 +196,7 @@ fun MessageRow(
     onImageClick: (String) -> Unit,
     onOpenTarget: (com.qinglan.chat.data.ChatTarget) -> Unit,
     onTapQuote: (ChatMessage) -> Unit = {},
+    onOpenForward: (String) -> Unit = {},
     runPosition: MessageRunPosition = MessageRunPosition.SINGLE,
     compactTop: Boolean = false
 ) {
@@ -246,6 +248,8 @@ fun MessageRow(
             val md = msg.markdownCard
             val videoUrl = msg.videoUrl
             val fileSeg = msg.fileSegment
+            val recordSeg = msg.recordSegment
+            val forwardId = msg.forwardId
 
             when {
                 sticker && imageUrl != null -> {
@@ -307,6 +311,38 @@ fun MessageRow(
                 }
                 md != null -> {
                     MarkdownBubble(md = md, onLongPress = onLongPress)
+                }
+                forwardId != null -> {
+                    ForwardBubble(
+                        mine = mine,
+                        onLongPress = onLongPress,
+                        onClick = { onOpenForward(forwardId) }
+                    )
+                }
+                recordSeg != null -> {
+                    val shape = RoundedCornerShape(
+                        topStart = 18.dp, topEnd = 18.dp,
+                        bottomStart = if (mine) 18.dp else 5.dp,
+                        bottomEnd = if (mine) 5.dp else 18.dp
+                    )
+                    val bg = if (mine) MaterialTheme.colorScheme.primary
+                        else if (androidx.compose.foundation.isSystemInDarkTheme()) MaterialTheme.colorScheme.surfaceContainerHigh
+                        else MaterialTheme.colorScheme.surface
+                    val fg = if (mine) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                    Surface(
+                        shape = shape,
+                        color = bg,
+                        border = if (mine) null else BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)),
+                        shadowElevation = if (mine) 0.dp else 0.5.dp
+                    ) {
+                        VoicePlayContent(
+                            file = recordSeg.str("file"),
+                            url = msg.recordUrl,
+                            foreground = fg,
+                            onLongPress = onLongPress,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                        )
+                    }
                 }
                 imageUrl != null -> {
                     ImageBubble(url = imageUrl, onClick = { onImageClick(imageUrl) }, onLongPress = onLongPress)
@@ -540,6 +576,45 @@ private fun ImageBubble(url: String, onClick: () -> Unit, onLongPress: () -> Uni
             },
             modifier = Modifier.widthIn(max = 235.dp).heightIn(max = 300.dp)
         )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ForwardBubble(mine: Boolean, onLongPress: () -> Unit, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(
+        topStart = 18.dp, topEnd = 18.dp,
+        bottomStart = if (mine) 18.dp else 5.dp,
+        bottomEnd = if (mine) 5.dp else 18.dp
+    )
+    val bg = if (mine) MaterialTheme.colorScheme.primary
+        else if (androidx.compose.foundation.isSystemInDarkTheme()) MaterialTheme.colorScheme.surfaceContainerHigh
+        else MaterialTheme.colorScheme.surface
+    val fg = if (mine) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    val sub = if (mine) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.76f) else MaterialTheme.colorScheme.onSurfaceVariant
+    Surface(
+        shape = shape,
+        color = bg,
+        border = if (mine) null else BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)),
+        shadowElevation = if (mine) 0.dp else 0.5.dp,
+        modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = onLongPress)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                Icons.Filled.Share,
+                contentDescription = null,
+                tint = fg,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(Modifier.width(7.dp))
+            Column {
+                Text("聊天记录", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = fg)
+                Text("点击查看", fontSize = 11.5.sp, color = sub)
+            }
+        }
     }
 }
 

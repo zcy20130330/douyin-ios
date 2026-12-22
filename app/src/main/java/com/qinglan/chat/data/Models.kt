@@ -133,6 +133,16 @@ data class QQMarkdownCard(
             ?.take(40) ?: if (rows.isEmpty()) "[Markdown 卡片]" else "[机器人卡片]"
 }
 
+data class QQForwardNode(
+    val senderName: String,
+    val senderAvatar: String?,
+    val time: Int,
+    val text: String,
+    val imageUrl: String? = null,
+    val recordFile: String? = null,
+    val recordUrl: String? = null
+)
+
 data class ChatMessage(
     val key: String,
     val seq: Int?,
@@ -168,7 +178,17 @@ data class ChatMessage(
     val jsonSegment: MessageSegment? get() = segments.firstOrNull { it.type == "json" }
     val markdownSegment: MessageSegment? get() = segments.firstOrNull { it.type == "markdown" }
     val replySegment: MessageSegment? get() = segments.firstOrNull { it.type == "reply" }
+    val recordSegment: MessageSegment? get() = segments.firstOrNull { it.type == "record" }
+    val forwardSegment: MessageSegment? get() = segments.firstOrNull { it.type == "forward" }
     val replyMessageId: Long? get() = replyTo ?: replySegment?.str("id")?.toLongOrNull()
+    val recordUrl: String?
+        get() {
+            val seg = recordSegment ?: return null
+            return HttpClient.normalizeUrl(seg.str("url"))
+                ?: HttpClient.normalizeUrl(seg.str("file"))
+                ?: seg.str("url")?.takeIf { it.startsWith("http") }
+        }
+    val forwardId: String? get() = forwardSegment?.str("id")?.takeIf { it.isNotBlank() }
 
     val singleFaceName: String?
         get() {
@@ -293,11 +313,15 @@ object MessageParser {
         val file = segments.firstOrNull { it.type == "file" }
         val video = segments.firstOrNull { it.type == "video" }
         val face = segments.firstOrNull { it.type == "face" }
+        val record = segments.firstOrNull { it.type == "record" }
+        val forward = segments.firstOrNull { it.type == "forward" }
         val display = when {
             normalizedText.isNotEmpty() -> normalizedText
             card != null -> card.headline
             contact != null -> "[个人名片]"
             md != null -> md.previewText
+            forward != null -> "[合并转发]"
+            record != null -> "[语音]"
             image != null -> {
                 val summary = image.str("summary")
                 if (summary?.contains("表情") == true) "[动画表情]" else "[图片]"
@@ -435,6 +459,91 @@ object MessageParser {
             }
         }
         return QQMarkdownCard(content, imageUrl, rows)
+    }
+
+    fun parseForwardNodes(data: JSONObject): List<QQForwardNode> {
+        val arr = data.optJSONArray("messages") ?: data.optJSONArray("message") ?: return emptyList()
+        val out = ArrayList<QQForwardNode>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val sender = obj.optJSONObject("sender")
+            val senderName = sender?.optStringOrNull("card")?.takeIf { it.isNotBlank() }
+                ?: sender?.optStringOrNull("nickname")?.takeIf { it.isNotBlank() }
+                ?: sender?.optStringOrNull("user_id")?.let { "QQ $it" }
+                ?: "成员"
+            val avatar = HttpClient.normalizeUrl(sender?.optStringOrNull("avatar"))
+            val time = obj.optIntFlex("time") ?: 0
+            val sb = StringBuilder()
+            var imageUrl: String? = null
+            var recordFile: String? = null
+            var recordUrl: String? = null
+            fun append(s: String) {
+                if (s.isNotEmpty()) sb.append(s)
+            }
+            val segArr = obj.optJSONArray("message")
+            if (segArr != null) {
+                for (j in 0 until segArr.length()) {
+                    val seg = segArr.optJSONObject(j) ?: continue
+                    val type = seg.optStringOrNull("type").orEmpty()
+                    val d = seg.optJSONObject("data") ?: JSONObject()
+                    when (type) {
+                        "text" -> append(d.optStringOrNull("text").orEmpty())
+                        "face" -> {
+                            val id = d.optStringOrNull("id")
+                            val name = id?.let { QQFaceCatalog.faceById(it)?.name }
+                                ?: d.optStringOrNull("text")?.removeSurrounding("[", "]")
+                                ?: "表情"
+                            append("[$name]")
+                        }
+                        "image" -> {
+                            if (imageUrl == null) {
+                                imageUrl = HttpClient.normalizeUrl(d.optStringOrNull("url"))
+                                    ?: HttpClient.normalizeUrl(d.optStringOrNull("file"))
+                            }
+                            append("[图片]")
+                        }
+                        "record" -> {
+                            if (recordFile == null) recordFile = d.optStringOrNull("file")
+                            if (recordUrl == null) {
+                                recordUrl = HttpClient.normalizeUrl(d.optStringOrNull("url"))
+                                    ?: HttpClient.normalizeUrl(d.optStringOrNull("file"))
+                            }
+                            append("[语音]")
+                        }
+                        "video" -> append("[视频]")
+                        "file" -> {
+                            val name = d.optStringOrNull("name")
+                                ?: d.optStringOrNull("file")?.substringAfterLast('/')
+                                ?: ""
+                            append(if (name.isBlank()) "[文件]" else "[文件] $name")
+                        }
+                        "json", "markdown" -> append("[卡片消息]")
+                        "xml" -> {
+                            val raw = d.optStringOrNull("data").orEmpty()
+                            val brief = Regex("brief=\"([^\"]+)\"").find(raw)?.groupValues?.getOrNull(1)
+                            append(brief?.takeIf { it.isNotBlank() } ?: "[聊天记录]")
+                        }
+                        "forward" -> append("[聊天记录]")
+                        else -> {}
+                    }
+                }
+            } else {
+                val raw = obj.optStringOrNull("raw_message") ?: obj.optStringOrNull("content") ?: ""
+                if (raw.isNotBlank()) append(raw.replace(Regex("\\[CQ:[^\\]]*\\]"), "[消息]"))
+            }
+            out.add(
+                QQForwardNode(
+                    senderName = senderName,
+                    senderAvatar = avatar,
+                    time = time,
+                    text = sb.toString().trim().ifEmpty { "[消息]" },
+                    imageUrl = imageUrl,
+                    recordFile = recordFile,
+                    recordUrl = recordUrl
+                )
+            )
+        }
+        return out
     }
 
     private fun decodeMaybe(s: String?): String? {

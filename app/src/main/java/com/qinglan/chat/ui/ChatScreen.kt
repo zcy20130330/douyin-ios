@@ -179,6 +179,7 @@ fun ChatScreen(
     var replyTarget by remember(key) { mutableStateOf<ChatMessage?>(null) }
     var menuMsg by remember { mutableStateOf<ChatMessage?>(null) }
     var forwardMsg by remember { mutableStateOf<ChatMessage?>(null) }
+    var forwardViewId by remember { mutableStateOf<String?>(null) }
     var previewUrl by remember { mutableStateOf<String?>(null) }
     var showFacePanel by remember { mutableStateOf(false) }
     var showChatInfo by remember { mutableStateOf(false) }
@@ -423,6 +424,7 @@ fun ChatScreen(
                                         onLongPress = { menuMsg = msg },
                                         onImageClick = { url -> previewUrl = url },
                                         onOpenTarget = { t -> vm.openConversation(t) },
+                                        onOpenForward = { id -> forwardViewId = id },
                                         onTapQuote = { quoted ->
                                             val idx = displayMessages.asReversed().indexOfFirst { it.key == quoted.key }
                                             if (idx >= 0) scope.launch { listState.animateScrollToItem(idx) }
@@ -691,6 +693,14 @@ fun ChatScreen(
                 }
             }
         }
+    }
+
+    // 合并转发 / 聊天记录详情
+    forwardViewId?.let { id ->
+        ForwardMessagesSheet(
+            forwardId = id,
+            onDismiss = { forwardViewId = null }
+        )
     }
 
     // 转发会话选择

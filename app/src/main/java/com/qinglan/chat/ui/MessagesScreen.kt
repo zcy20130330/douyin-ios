@@ -171,7 +171,6 @@ fun MessagesScreen(
                         LazyColumn(modifier = Modifier.fillMaxSize()) {
                             items(state.conversations, key = { it.target.key() }) { item ->
                                 ConversationRow(item = item, onClick = { onOpen(item.target) })
-                                ChatRowDivider(startPadding = 79.dp)
                             }
                         }
                     }

@@ -240,8 +240,17 @@ fun MessageRow(
                             }
                         },
                         error = {
-                            Box(Modifier.size(90.dp), contentAlignment = Alignment.Center) {
-                                Text("[表情]", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Box(
+                                Modifier.size(64.dp).clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Filled.BrokenImage,
+                                    contentDescription = "表情加载失败",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(24.dp)
+                                )
                             }
                         },
                         modifier = Modifier

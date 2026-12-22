@@ -203,14 +203,14 @@ fun SubPageHeader(title: String, onBack: () -> Unit) {
 private fun PageTitle(
     title: String,
     onClose: () -> Unit,
-    leading: (@Composable () -> Unit)? = null
+    actions: (@Composable () -> Unit)? = null
 ) {
     Row(
-        Modifier.fillMaxWidth().padding(start = if (leading != null) 6.dp else 18.dp, end = 6.dp, top = 2.dp, bottom = 4.dp),
+        Modifier.fillMaxWidth().padding(start = 18.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (leading != null) leading()
-        Text(title, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, modifier = Modifier.weight(1f))
+        Text(title, fontWeight = FontWeight.SemiBold, fontSize = 20.sp, modifier = Modifier.weight(1f))
+        if (actions != null) actions()
         IconButton(onClick = onClose) {
             Icon(Icons.Filled.Close, contentDescription = "关闭")
         }
@@ -221,36 +221,56 @@ private fun PageTitle(
 private fun ActionRow(
     title: String,
     subtitle: String? = null,
+    value: String? = null,
     titleColor: Color = MaterialTheme.colorScheme.onSurface,
     trailing: (@Composable () -> Unit)? = null,
+    showDivider: Boolean = true,
     onClick: (() -> Unit)? = null
 ) {
     Row(
         modifier = Modifier.fillMaxWidth()
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 18.dp, vertical = 12.dp),
+            .padding(horizontal = 18.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 15.5.sp, color = titleColor)
+            Text(title, fontSize = 16.sp, color = titleColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (!subtitle.isNullOrBlank()) {
-                Text(subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+        }
+        if (!value.isNullOrBlank()) {
+            Spacer(Modifier.width(12.dp))
+            Text(
+                value,
+                fontSize = 15.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                modifier = Modifier.weight(1f, fill = false)
+            )
         }
         if (trailing != null) {
             Spacer(Modifier.width(10.dp))
             trailing()
         } else if (onClick != null) {
-            Text("›", fontSize = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.width(4.dp))
+            Icon(
+                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
+            )
         }
     }
-    ChatRowDivider(startPadding = 18.dp)
+    if (showDivider) ChatRowDivider(startPadding = 18.dp)
 }
 
 @Composable
 private fun CardBox(content: @Composable () -> Unit) {
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)
     ) {
@@ -294,16 +314,16 @@ private fun ColumnScope.GroupInfoMain(
     }
 
     Column(Modifier.fillMaxWidth().weight(1f)) {
-        PageTitle("聊天信息", onClose, leading = {
+        PageTitle("聊天信息", onClose, actions = {
             IconButton(onClick = onSendCard) {
                 Icon(Icons.Filled.Share, contentDescription = "发送群名片")
             }
         })
         LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
             item {
-                // 群头部（左对齐：64dp 头像 + 群名 + 群号，与 iOS 一致）
+                // 群头部（左对齐：64dp 头像 + 群名 + 群号）
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Avatar(group?.avatar, group?.displayName ?: "群", 64.dp)
@@ -311,7 +331,7 @@ private fun ColumnScope.GroupInfoMain(
                     Column(Modifier.weight(1f)) {
                         Text(
                             group?.displayName ?: "群聊",
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.SemiBold,
                             fontSize = 22.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -340,14 +360,14 @@ private fun ColumnScope.GroupInfoMain(
                     Column(Modifier.fillMaxWidth()) {
                         Row(
                             Modifier.fillMaxWidth().clickable { onPage(InfoPage.MEMBERS) }
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("群成员", fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface)
+                            Text("群成员", fontSize = 17.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
                             Spacer(Modifier.weight(1f))
                             Text(
                                 "${members.size.takeIf { it > 0 } ?: group?.memberCount ?: 0}人",
-                                fontSize = 14.sp,
+                                fontSize = 16.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Spacer(Modifier.width(4.dp))
@@ -379,10 +399,10 @@ private fun ColumnScope.GroupInfoMain(
                                     }
                                 }
                                 FlowRow(
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
                                     maxItemsInEachRow = columns,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     visibleMembers.forEach { m ->
                                         Column(
@@ -418,7 +438,7 @@ private fun ColumnScope.GroupInfoMain(
                                                 }
                                             }
                                             Spacer(Modifier.height(5.dp))
-                                            Text(m.displayName, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(m.displayName, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
                                     }
                                     MemberActionTile(label = "邀请", icon = Icons.Filled.Add, modifier = Modifier.weight(1f)) { showInvite = true }
@@ -431,37 +451,44 @@ private fun ColumnScope.GroupInfoMain(
                     }
                 }
             }
-            // 群资料（位置对齐 iOS：紧跟在群成员预览之后）
+            // 群资料（位置紧跟群成员预览）
             item {
                 CardBox {
-                    ActionRow("群名称", group?.groupName ?: "—", onClick = if (canManage) ({ editKind = "name" }) else null)
-                    ActionRow("群备注", remark.ifBlank { "未设置" }, onClick = { editKind = "remark" })
+                    ActionRow(
+                        "群名称", value = group?.groupName ?: "—",
+                        onClick = if (canManage) ({ editKind = "name" }) else null
+                    )
+                    ActionRow("群备注", value = remark.ifBlank { "未设置" }, onClick = { editKind = "remark" })
                     ActionRow(
                         "群公告",
-                        notices.firstOrNull()?.text?.lineSequence()?.firstOrNull()?.takeIf { it.isNotBlank() } ?: "暂无公告",
+                        value = notices.firstOrNull()?.text?.lineSequence()?.firstOrNull()?.takeIf { it.isNotBlank() } ?: "暂无公告",
+                        showDivider = canManage,
                         onClick = { onPage(InfoPage.NOTICES) }
                     )
                     if (canManage) {
-                        ActionRow("群管理", "全员禁言、成员管理", onClick = { onPage(InfoPage.GROUP_ADMIN) })
-                        ActionRow("进群申请", "审核新成员申请", onClick = { onPage(InfoPage.JOIN_REQUESTS) })
+                        ActionRow("群管理", value = "全员禁言、成员管理", onClick = { onPage(InfoPage.GROUP_ADMIN) })
+                        ActionRow("进群申请", value = "审核新成员申请", showDivider = false, onClick = { onPage(InfoPage.JOIN_REQUESTS) })
                     }
                 }
             }
             item { SectionTitle("群应用") }
             item {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    GroupAppTile("文件", Icons.Filled.Folder, Modifier.weight(1f)) { onPage(InfoPage.FILES) }
-                    GroupAppTile("相册", Icons.Filled.PhotoLibrary, Modifier.weight(1f)) { onPage(InfoPage.ALBUM) }
-                    GroupAppTile("精华消息", Icons.Filled.Star, Modifier.weight(1f)) { onPage(InfoPage.ESSENCE) }
+                CardBox {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        GroupAppTile("文件", Icons.Filled.Folder, Modifier.weight(1f)) { onPage(InfoPage.FILES) }
+                        GroupAppTile("相册", Icons.Filled.PhotoLibrary, Modifier.weight(1f)) { onPage(InfoPage.ALBUM) }
+                        GroupAppTile("精华消息", Icons.Filled.Star, Modifier.weight(1f)) { onPage(InfoPage.ESSENCE) }
+                    }
                 }
             }
             item {
                 CardBox {
                     ActionRow(
                         "查找聊天记录", "图片、视频、文件等",
+                        showDivider = false,
                         trailing = { Icon(Icons.Filled.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
                         onClick = { onPage(InfoPage.SEARCH) }
                     )
@@ -475,7 +502,7 @@ private fun ColumnScope.GroupInfoMain(
                             onCheckedChange = { vm.togglePin("group:$groupId") }
                         )
                     })
-                    ActionRow("消息免打扰", trailing = {
+                    ActionRow("消息免打扰", showDivider = false, trailing = {
                         Switch(
                             checked = state.mutedKeys.contains("group:$groupId"),
                             onCheckedChange = { vm.toggleMute("group:$groupId") }
@@ -487,7 +514,8 @@ private fun ColumnScope.GroupInfoMain(
                 CardBox {
                     ActionRow(
                         "我在本群的昵称",
-                        meMember?.card?.ifBlank { meMember.nickname }.orEmpty().ifBlank { state.me?.displayName ?: "未设置" },
+                        value = meMember?.card?.ifBlank { meMember.nickname }.orEmpty().ifBlank { state.me?.displayName ?: "未设置" },
+                        showDivider = false,
                         onClick = { editKind = "card" }
                     )
                 }
@@ -599,7 +627,7 @@ private fun MemberActionTile(label: String, icon: ImageVector, modifier: Modifie
         Spacer(Modifier.height(5.dp))
         Text(
             label,
-            fontSize = 11.5.sp,
+            fontSize = 12.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             softWrap = false,
@@ -611,19 +639,13 @@ private fun MemberActionTile(label: String, icon: ImageVector, modifier: Modifie
 
 @Composable
 private fun GroupAppTile(label: String, icon: ImageVector, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
-        modifier = modifier.clickable(onClick = onClick)
+    Column(
+        modifier = modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Column(
-            Modifier.fillMaxWidth().padding(vertical = 13.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
-            Spacer(Modifier.height(4.dp))
-            Text(label, fontSize = 13.sp)
-        }
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(26.dp))
+        Spacer(Modifier.height(5.dp))
+        Text(label, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurface)
     }
 }
 

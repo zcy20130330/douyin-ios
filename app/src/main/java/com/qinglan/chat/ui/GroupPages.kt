@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -170,7 +171,7 @@ fun ColumnScope.GroupMembersPage(
                         fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Text("›", fontSize = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
             }
             ChatRowDivider(startPadding = 70.dp)
         }
@@ -235,7 +236,8 @@ fun ColumnScope.MemberManagePage(
                         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("修改群名片", fontSize = 15.sp, modifier = Modifier.weight(1f))
                             Text(current.card?.ifBlank { "未设置" } ?: "未设置", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(" ›", fontSize = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.width(4.dp))
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
                         }
                     }
                 }
@@ -338,7 +340,8 @@ fun ColumnScope.MemberManagePage(
                             Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text("设置专属头衔", fontSize = 15.sp, modifier = Modifier.weight(1f))
                                 Text(current.title?.ifBlank { "未设置" } ?: "未设置", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(" ›", fontSize = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Spacer(Modifier.width(4.dp))
+                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
                             }
                         }
                     }
@@ -467,7 +470,8 @@ fun ColumnScope.GroupAdminPage(
                     ) {
                         Text("成员管理", fontSize = 15.sp, modifier = Modifier.weight(1f))
                         Text("禁言、管理员、头衔、移出", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(" ›", fontSize = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.width(4.dp))
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
                     }
                 }
             }
@@ -652,7 +656,7 @@ fun ColumnScope.GroupFilesContent(groupId: Long, vm: ChatViewModel) {
                         Text(f.name, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text("${f.totalFileCount} 个文件" + (if (f.creatorName.isNotBlank()) " · ${f.creatorName}" else ""), fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Text("›", fontSize = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
                 }
                 ChatRowDivider(startPadding = 48.dp)
             }

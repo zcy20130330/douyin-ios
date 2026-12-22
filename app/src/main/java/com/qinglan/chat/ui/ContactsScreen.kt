@@ -10,10 +10,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -65,7 +67,7 @@ fun ContactsScreen(
             LazyColumn(Modifier.fillMaxSize()) {
                 items(state.friends, key = { it.userId }) { f ->
                     FriendRow(friend = f, onClick = { onOpen(ChatTarget(TargetKind.FRIEND, f.userId)) })
-                    ChatRowDivider()
+                    ChatRowDivider(startPadding = 74.dp)
                 }
             }
         }
@@ -78,16 +80,21 @@ fun ContactsScreen(
 
 @Composable
 private fun FriendRow(friend: FriendItem, onClick: () -> Unit) {
+    val displayName = friend.displayName.takeIf {
+        it.replace("\u200B", "").replace("\uFEFF", "").isNotBlank()
+    } ?: friend.nickname?.takeIf {
+        it.replace("\u200B", "").replace("\uFEFF", "").isNotBlank()
+    } ?: "QQ ${friend.userId}"
     Row(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Avatar(friend.avatar, friend.displayName, 46.dp)
+        Avatar(friend.avatar, displayName, 46.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                friend.displayName,
+                displayName,
                 fontWeight = FontWeight.Medium,
                 fontSize = 16.sp,
                 maxLines = 1,
@@ -102,7 +109,7 @@ private fun FriendRow(friend: FriendItem, onClick: () -> Unit) {
                     maxLines = 1,
                     softWrap = false
                 )
-                if (!friend.nickname.isNullOrBlank() && friend.nickname != friend.displayName) {
+                if (!friend.nickname.isNullOrBlank() && friend.nickname != displayName) {
                     Spacer(Modifier.width(6.dp))
                     Text(
                         "· ${friend.nickname}",
@@ -114,6 +121,11 @@ private fun FriendRow(friend: FriendItem, onClick: () -> Unit) {
                 }
             }
         }
-        Text("›", fontSize = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(
+            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp)
+        )
     }
 }

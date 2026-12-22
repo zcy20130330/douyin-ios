@@ -60,7 +60,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -439,16 +440,26 @@ fun ChatScreen(
                         IconButton(onClick = { showAttachMenu = true }) {
                             Icon(Icons.Filled.Add, contentDescription = "更多")
                         }
-                        OutlinedTextField(
+                        TextField(
                             value = input,
                             onValueChange = {
                                 input = it
                                 mentionDismissedFor = null
                             },
-                            placeholder = { Text("发消息…") },
+                            placeholder = {
+                                Text("发消息…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            },
                             singleLine = false,
                             maxLines = 4,
-                            shape = RoundedCornerShape(22.dp),
+                            shape = RoundedCornerShape(24.dp),
+                            colors = TextFieldDefaults.colors(
+                                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                focusedIndicatorColor = Color.Transparent,
+                                unfocusedIndicatorColor = Color.Transparent,
+                                disabledIndicatorColor = Color.Transparent
+                            ),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                             keyboardActions = KeyboardActions(onSend = { doSend() }),
                             modifier = Modifier.weight(1f).heightIn(max = 120.dp)

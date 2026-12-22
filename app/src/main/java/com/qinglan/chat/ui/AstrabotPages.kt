@@ -301,7 +301,7 @@ fun AstrabotConfigContent(
                             label = { Text("配置文件") },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = profileExpanded) },
                             modifier = Modifier.fillMaxWidth()
-                                .menuAnchor()
+                                .menuAnchor(androidx.compose.material3.MenuAnchorType.PrimaryNotEditable, enabled = true)
                         )
                         ExposedDropdownMenu(
                             expanded = profileExpanded,
@@ -338,7 +338,7 @@ fun AstrabotConfigContent(
                             label = { Text("人格") },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = personaExpanded) },
                             modifier = Modifier.fillMaxWidth()
-                                .menuAnchor()
+                                .menuAnchor(androidx.compose.material3.MenuAnchorType.PrimaryNotEditable, enabled = true)
                         )
                         ExposedDropdownMenu(
                             expanded = personaExpanded,

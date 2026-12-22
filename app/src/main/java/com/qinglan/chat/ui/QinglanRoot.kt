@@ -6,7 +6,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Chat
+import androidx.activity.compose.BackHandler
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
@@ -30,6 +31,7 @@ fun QinglanRoot(vm: ChatViewModel = viewModel()) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
 
     val active = state.activeTarget
+    BackHandler(enabled = active == null && tab != 0) { tab = 0 }
     if (active != null) {
         ChatScreen(state = state, target = active, vm = vm)
         return
@@ -43,7 +45,7 @@ fun QinglanRoot(vm: ChatViewModel = viewModel()) {
                 NavigationBarItem(
                     selected = tab == 0,
                     onClick = { tab = 0 },
-                    icon = { Icon(Icons.Filled.Chat, contentDescription = null) },
+                    icon = { Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null) },
                     label = { Text("消息") }
                 )
                 NavigationBarItem(

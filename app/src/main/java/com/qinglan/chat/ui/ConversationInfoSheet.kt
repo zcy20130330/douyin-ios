@@ -63,7 +63,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -291,8 +290,7 @@ private fun ColumnScope.GroupInfoMain(
     onMemberManage: (MemberItem) -> Unit
 ) {
     val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
-    val scope = rememberCoroutineScope()
+        val scope = rememberCoroutineScope()
     val group = state.groups.firstOrNull { it.groupId == groupId }
     val meId = state.me?.userId ?: 0
     val members = state.groupMembers[groupId].orEmpty()
@@ -343,7 +341,7 @@ private fun ColumnScope.GroupInfoMain(
                             fontSize = 14.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.clickable {
-                                clipboard.setText(AnnotatedString(groupId.toString()))
+                                copyPlainText(context, groupId.toString(), "群号")
                                 Toast.makeText(context, "已复制群号", Toast.LENGTH_SHORT).show()
                             }
                         )
@@ -659,8 +657,7 @@ private fun ColumnScope.FriendInfoMain(
     onSendCard: () -> Unit
 ) {
     val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
-    val scope = rememberCoroutineScope()
+        val scope = rememberCoroutineScope()
     val friend = state.friends.firstOrNull { it.userId == userId }
     val profile = state.friendProfiles[userId]
     var editRemark by remember { mutableStateOf(false) }
@@ -690,7 +687,7 @@ private fun ColumnScope.FriendInfoMain(
                     ActionRow("昵称", profile?.nickname ?: friend?.displayName ?: "—")
                     ActionRow("备注", profile?.remark ?: friend?.remark ?: "未设置", onClick = { editRemark = true })
                     ActionRow("QQ 号", userId.toString(), onClick = {
-                        clipboard.setText(AnnotatedString(userId.toString()))
+                        copyPlainText(context, userId.toString(), "QQ号")
                         Toast.makeText(context, "已复制 QQ 号", Toast.LENGTH_SHORT).show()
                     })
                     profile?.sexText?.let { ActionRow("性别", it) }

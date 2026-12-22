@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -37,7 +38,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
@@ -48,8 +49,8 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OpenInBrowser
-import androidx.compose.material.icons.filled.Reply
-import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.automirrored.filled.Reply
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Button
@@ -83,9 +84,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -117,7 +116,6 @@ fun ChatScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val clipboard = LocalClipboardManager.current
     val key = target.key()
     val messages = state.messages[key] ?: emptyList()
     val meId = state.me?.userId ?: 0
@@ -317,11 +315,12 @@ fun ChatScreen(
         input.text.endsWith("@") && mentionTargets.isNotEmpty() && mentionDismissedFor != input.text
 
     Scaffold(
+        contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
         topBar = {
             CenterAlignedTopAppBar(
                 navigationIcon = {
                     IconButton(onClick = { vm.closeConversation() }) {
-                        Icon(Icons.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
                 },
                 title = {
@@ -346,6 +345,7 @@ fun ChatScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .navigationBarsPadding()
                 .imePadding()
         ) {
             state.offlineError?.let { err ->
@@ -516,7 +516,7 @@ fun ChatScreen(
                             }
                         } else if (input.text.isNotBlank()) {
                             IconButton(onClick = doSend) {
-                                Icon(Icons.Filled.Send, contentDescription = "发送", tint = MaterialTheme.colorScheme.primary)
+                                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "发送", tint = MaterialTheme.colorScheme.primary)
                             }
                         }
                     }
@@ -542,7 +542,7 @@ fun ChatScreen(
                     modifier = Modifier.padding(horizontal = 22.dp, vertical = 8.dp)
                 )
                 Surface(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f), modifier = Modifier.fillMaxWidth().height(0.5.dp)) {}
-                ActionRow(Icons.Filled.Reply, "回复") {
+                ActionRow(Icons.AutoMirrored.Filled.Reply, "回复") {
                     replyTarget = msg
                     menuMsg = null
                 }
@@ -551,8 +551,10 @@ fun ChatScreen(
                     menuMsg = null
                 }
                 ActionRow(Icons.Filled.ContentCopy, "复制") {
-                    clipboard.setText(AnnotatedString(QQTextResolver.resolveDisplayText(msg, state).ifEmpty { "[消息]" }))
-                    Toast.makeText(context, "已复制", Toast.LENGTH_SHORT).show()
+                    copyPlainText(context, QQTextResolver.resolveDisplayText(msg, state).ifEmpty { "[消息]" }, "消息")
+                    if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) {
+                        Toast.makeText(context, "已复制", Toast.LENGTH_SHORT).show()
+                    }
                     menuMsg = null
                 }
                 val messageLink = remember(msg) {
@@ -826,7 +828,7 @@ private fun queryPickedName(context: android.content.Context, uri: Uri, fallback
 @Composable
 private fun ActionRow(icon: ImageVector, label: String, tint: Color = MaterialTheme.colorScheme.onSurface, onClick: () -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = onClick)
             .padding(horizontal = 22.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

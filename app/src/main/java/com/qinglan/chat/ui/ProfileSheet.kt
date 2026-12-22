@@ -57,7 +57,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -83,8 +82,7 @@ import java.util.Locale
 @Composable
 fun ProfileSheet(state: UiState, vm: ChatViewModel, onDismiss: () -> Unit) {
     val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
-    val scope = rememberCoroutineScope()
+        val scope = rememberCoroutineScope()
     var overview by remember { mutableStateOf<ConsoleOverviewLite?>(null) }
     var refreshing by remember { mutableStateOf(false) }
     var page by remember { mutableStateOf(0) } // 0 主页，1 Astrabot 配置项，2 插件管理
@@ -170,7 +168,7 @@ fun ProfileSheet(state: UiState, vm: ChatViewModel, onDismiss: () -> Unit) {
                             fontSize = 13.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.clickable {
-                                clipboard.setText(AnnotatedString(me?.userId.toString()))
+                                copyPlainText(context, me?.userId.toString(), "QQ号")
                                 Toast.makeText(context, "已复制 QQ 号", Toast.LENGTH_SHORT).show()
                             }
                         )
@@ -180,7 +178,7 @@ fun ProfileSheet(state: UiState, vm: ChatViewModel, onDismiss: () -> Unit) {
                         OutlinedButton(onClick = {
                             me?.let {
                                 if (it.userId > 0) {
-                                    clipboard.setText(AnnotatedString(it.userId.toString()))
+                                    copyPlainText(context, it.userId.toString(), "QQ号")
                                     Toast.makeText(context, "已复制 QQ 号", Toast.LENGTH_SHORT).show()
                                 }
                             }

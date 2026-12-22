@@ -45,9 +45,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -87,8 +86,7 @@ private fun parseQrPerson(raw: String): String? {
 @Composable
 fun QRScannerScreen(onClose: () -> Unit) {
     val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
-    var scanned by remember { mutableStateOf<String?>(null) }
+        var scanned by remember { mutableStateOf<String?>(null) }
     var hasPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
@@ -153,7 +151,7 @@ fun QRScannerScreen(onClose: () -> Unit) {
                 }
                 OutlinedButton(
                     onClick = {
-                        clipboard.setText(AnnotatedString(result))
+                        copyPlainText(context, result, "扫码结果")
                         Toast.makeText(context, "已复制内容", Toast.LENGTH_SHORT).show()
                     },
                     modifier = Modifier.fillMaxWidth()

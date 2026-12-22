@@ -47,7 +47,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -69,8 +68,7 @@ fun GroupInviteSheet(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
-    var copied by remember { mutableStateOf(false) }
+        var copied by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -114,7 +112,7 @@ fun GroupInviteSheet(
                         },
                         headlineContent = { Text(if (copied) "已复制群号" else "复制群号") },
                         modifier = Modifier.clickable {
-                            clipboard.setText(AnnotatedString(groupId.toString()))
+                            copyPlainText(context, groupId.toString(), "群号")
                             copied = true
                             Toast.makeText(context, "已复制群号", Toast.LENGTH_SHORT).show()
                         }

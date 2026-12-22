@@ -13,7 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.PersonAdd
@@ -65,9 +65,13 @@ fun ContactsScreen(
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             LazyColumn(Modifier.fillMaxSize()) {
-                items(state.friends, key = { it.userId }) { f ->
-                    FriendRow(friend = f, onClick = { onOpen(ChatTarget(TargetKind.FRIEND, f.userId)) })
-                    ChatRowDivider(startPadding = 74.dp)
+                if (state.friends.isEmpty()) {
+                    item { EmptyHint("暂无联系人") }
+                } else {
+                    itemsIndexed(state.friends, key = { _, f -> f.userId }) { index, f ->
+                        FriendRow(friend = f, onClick = { onOpen(ChatTarget(TargetKind.FRIEND, f.userId)) })
+                        if (index < state.friends.lastIndex) ChatRowDivider(startPadding = 74.dp)
+                    }
                 }
             }
         }

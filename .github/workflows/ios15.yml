@@ -11,16 +11,19 @@ permissions:
 jobs:
   ipa-ios15:
     name: Build IPA (iPhone 6s / iOS 15)
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Select Xcode 16 and show SDK info
+      - name: Select Xcode and show SDK info
         run: |
           ls -d /Applications/Xcode*.app 2>/dev/null || true
-          X="$(ls -d /Applications/Xcode_16*.app 2>/dev/null | sort -V | tail -n 1 || true)"
+          X="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [ -z "$X" ]; then
+            X="$(ls -d /Applications/Xcode_16*.app 2>/dev/null | sort -V | tail -n 1 || true)"
+          fi
           if [ -n "$X" ]; then sudo xcode-select -s "$X"; fi
           xcodebuild -version
           echo "iOS SDK: $(xcrun --sdk iphoneos --show-sdk-version)"
@@ -66,7 +69,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          NOTES="专为 iPhone 6s / iOS 15 兼容构建：最低系统版本 15.0，arm64，未签名 IPA。使用 Xcode 16（iOS ${SDK_VERSION} SDK）编译，部署目标设为 iOS 15.0。"
+          NOTES="专为 iPhone 6s / iOS 15 兼容构建：最低系统版本 15.0，arm64，未签名 IPA。使用 Xcode $(xcodebuild -version | head -n 1 | awk '{print $2}')（iOS ${SDK_VERSION} SDK）编译，部署目标设为 iOS 15.0。"
           gh release delete ios15-latest --yes --cleanup-tag || true
           for i in 1 2 3 4 5; do
             CODE="$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$GH_REPO/git/ref/tags/ios15-latest" || true)"

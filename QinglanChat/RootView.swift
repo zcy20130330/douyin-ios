@@ -9,6 +9,7 @@ enum AppTab: Hashable {
 struct RootView: View {
     @EnvironmentObject var app: AppState
     @State private var selectedTab: AppTab
+    @ObservedObject private var quickActions = QLQuickActionCenter.shared
     private let initialMoreCategory: SearchCategory?
     private let initialThreadTarget: ChatTarget?
 
@@ -33,6 +34,35 @@ struct RootView: View {
 #endif
         }
         .task { await app.bootstrap() }
+        .onAppear { handlePendingQuickAction() }
+        .onChange(of: quickActions.pendingAction) { action in
+            handleQuickAction(action)
+        }
+    }
+
+    private func handlePendingQuickAction() {
+        if let action = quickActions.takePendingAction() {
+            handleQuickAction(action)
+        }
+    }
+
+    private func handleQuickAction(_ action: QLQuickAction?) {
+        guard let action else { return }
+        switch action {
+        case .search:
+            selectedTab = .search
+        case .contacts:
+            selectedTab = .contacts
+        case .scan:
+            selectedTab = .messages
+            quickActions.showScanner = true
+        case .transferFile:
+            selectedTab = .messages
+            quickActions.showFileTransfer = true
+        }
+        if quickActions.pendingAction == action {
+            quickActions.pendingAction = nil
+        }
     }
 
     private var legacyTabView: some View {

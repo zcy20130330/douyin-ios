@@ -2,8 +2,7 @@ import SwiftUI
 
 struct MessagesView: View {
     @EnvironmentObject var app: AppState
-    @State private var showFileTransfer = false
-    @State private var showScanner = false
+    @ObservedObject private var quickActions = QLQuickActionCenter.shared
     @State private var showProfile = false
 
     var body: some View {
@@ -27,8 +26,8 @@ struct MessagesView: View {
                 }
             }
         }
-        .sheet(isPresented: $showFileTransfer) { FileTransferSheet().sheetDismissScope() }
-        .fullScreenCover(isPresented: $showScanner) { QRScannerScreen() }
+        .sheet(isPresented: $quickActions.showFileTransfer) { FileTransferSheet().sheetDismissScope() }
+        .fullScreenCover(isPresented: $quickActions.showScanner) { QRScannerScreen() }
         .sheet(isPresented: $showProfile) { ProfileView().sheetDismissScope() }
     }
 
@@ -66,12 +65,12 @@ struct MessagesView: View {
     private var plusToolbarMenu: some View {
         Menu {
             Button {
-                showFileTransfer = true
+                quickActions.showFileTransfer = true
             } label: {
                 Label("传文件", systemImage: "folder")
             }
             Button {
-                showScanner = true
+                quickActions.showScanner = true
             } label: {
                 Label("扫一扫", systemImage: "qrcode.viewfinder")
             }

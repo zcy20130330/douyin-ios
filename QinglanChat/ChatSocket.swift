@@ -147,18 +147,35 @@ final class ChatSocket: ObservableObject {
             let count = asInt(d?["online_clients"]) ?? 1
             let clients = d?["clients"] as? [[String: Any]] ?? []
             onPresence?(max(1, count), clients)
-        case "message":
+        case "message", "message_sent":
             guard let d = obj["data"], JSONSerialization.isValidJSONObject(d),
                   let dd = try? JSONSerialization.data(withJSONObject: d) else { return }
+            let forcedSelf = (type == "message_sent")
             let decoder = JSONDecoder()
             decoder.keyDecodingStrategy = .convertFromSnakeCase
-            if let m = try? decoder.decode(ChatMessage.self, from: dd) {
+            if let decoded = try? decoder.decode(ChatMessage.self, from: dd) {
+                let m = forcedSelf ? decoded.copy(isSelf: true) : decoded
+                onMessage?(m, (obj["replay"] as? Bool) ?? false)
+            } else if let dict = d as? [String: Any],
+                      let m = ChatMessage.fromOneBotEvent(dict, forceSelf: forcedSelf) {
                 onMessage?(m, (obj["replay"] as? Bool) ?? false)
             }
         case "event":
             // 212 网关会把 OneBot 的 notice / request / message_sent 事件原样广播过来
             guard let d = obj["data"], JSONSerialization.isValidJSONObject(d),
                   let dd = try? JSONSerialization.data(withJSONObject: d) else { return }
+            if let dict = d as? [String: Any] {
+                let postType = (dict["post_type"] as? String) ?? ""
+                let msgType = (dict["message_type"] as? String) ?? ""
+                if postType == "message_sent"
+                    || (postType == "message" && (msgType == "group" || msgType == "private"))
+                    || dict["message_id"] != nil && (dict["message"] != nil || dict["raw_message"] != nil) {
+                    if let m = ChatMessage.fromOneBotEvent(dict, forceSelf: postType == "message_sent") {
+                        onMessage?(m, false)
+                        return
+                    }
+                }
+            }
             let decoder = JSONDecoder()
             decoder.keyDecodingStrategy = .convertFromSnakeCase
             if let ev = try? decoder.decode(OneBotEvent.self, from: dd) {

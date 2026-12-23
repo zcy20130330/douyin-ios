@@ -1,9 +1,188 @@
 import SwiftUI
 import UIKit
 import Photos
+import AVFoundation
+import UniformTypeIdentifiers
+import QuickLook
+
+struct FilePreviewItem: Identifiable {
+    let id = UUID()
+    let url: URL
+}
+
+struct FilePreviewController: UIViewControllerRepresentable {
+    let url: URL
+    func makeCoordinator() -> Coordinator { Coordinator(url: url) }
+    func makeUIViewController(context: Context) -> QLPreviewController {
+        let controller = QLPreviewController()
+        controller.dataSource = context.coordinator
+        return controller
+    }
+    func updateUIViewController(_ uiViewController: QLPreviewController, context: Context) {}
+
+    final class Coordinator: NSObject, QLPreviewControllerDataSource {
+        let url: URL
+        init(url: URL) { self.url = url }
+        func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }
+        func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem {
+            url as NSURL
+        }
+    }
+}
 
 enum BubbleRunPosition {
     case single, first, middle, last
+}
+
+extension Notification.Name {
+    static let qinglanVoiceStopped = Notification.Name("qinglanVoiceStopped")
+}
+
+/// 保存文件到“文件”App 时交给系统文件选择器的文档包装
+struct SaveFileDocument: FileDocument {
+    static var readableContentTypes: [UTType] { [.data] }
+    var data: Data
+
+    init(data: Data) { self.data = data }
+
+    init(configuration: ReadConfiguration) throws {
+        data = configuration.file.regularFileContents ?? Data()
+    }
+
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: data)
+    }
+}
+
+private func qlFormatFileSize(_ bytes: Int64) -> String {
+    if bytes < 1024 { return "\(bytes) B" }
+    let kb = Double(bytes) / 1024.0
+    if kb < 1024 { return String(format: "%.1f KB", kb) }
+    let mb = kb / 1024.0
+    if mb < 1024 { return String(format: "%.1f MB", mb) }
+    return String(format: "%.1f GB", mb / 1024.0)
+}
+
+final class VoicePlayerDelegate: NSObject, AVAudioPlayerDelegate {
+    var id = UUID()
+    func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        NotificationCenter.default.post(name: .qinglanVoiceStopped, object: id)
+    }
+}
+
+struct VoiceBubbleContent: View {
+    let message: ChatMessage
+    let seg: MessageSegment
+    let fg: Color
+    @EnvironmentObject var app: AppState
+    @State private var loading = false
+    @State private var playing = false
+    @State private var duration: TimeInterval = 0
+    @State private var player: AVAudioPlayer?
+    @State private var delegate = VoicePlayerDelegate()
+    @State private var playerId = UUID()
+
+    private var label: String {
+        if duration > 0 { return "\(max(1, Int(duration.rounded())))″" }
+        return "语音"
+    }
+
+    var body: some View {
+        Button {
+            toggle()
+        } label: {
+            HStack(spacing: 6) {
+                if loading {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .tint(fg)
+                        .frame(width: 14, height: 14)
+                } else {
+                    Image(systemName: playing ? "pause.fill" : "play.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(fg)
+                }
+                Text(label)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(fg)
+            }
+            .frame(minWidth: 46, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onReceive(NotificationCenter.default.publisher(for: .qinglanVoiceStopped)) { _ in
+            stopLocal()
+        }
+        .onDisappear {
+            stopLocal()
+        }
+    }
+
+    private func stopLocal() {
+        player?.stop()
+        player = nil
+        playing = false
+        delegate.id = UUID()
+    }
+
+    private func toggle() {
+        if let p = player {
+            if p.isPlaying {
+                p.pause()
+                playing = false
+            } else {
+                p.play()
+                playing = true
+            }
+            return
+        }
+        guard !loading else { return }
+        loading = true
+        let file = seg.data.values["file"]
+        let url = message.recordURL ?? ChatMessage.normalizedMediaURL(seg.data.values["url"])
+        Task {
+            do {
+                let data = try await app.api.recordAudio(file: file, url: url)
+                guard let data, !data.isEmpty else { throw NSError(domain: "Voice", code: -1) }
+                let key = Self.cacheKey(file ?? url ?? "")
+                let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+                let dest = caches.appendingPathComponent("voice_\(key).wav")
+                if !FileManager.default.fileExists(atPath: dest.path) {
+                    try data.write(to: dest, options: .atomic)
+                }
+                await MainActor.run {
+                    do {
+                        try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
+                        try AVAudioSession.sharedInstance().setActive(true)
+                        let p = try AVAudioPlayer(contentsOf: dest)
+                        p.prepareToPlay()
+                        duration = p.duration
+                        delegate.id = playerId
+                        p.delegate = delegate
+                        NotificationCenter.default.post(name: .qinglanVoiceStopped, object: playerId)
+                        player = p
+                        loading = false
+                        p.play()
+                        playing = true
+                    } catch {
+                        loading = false
+                        playing = false
+                    }
+                }
+            } catch {
+                await MainActor.run { loading = false }
+            }
+        }
+    }
+
+    private static func cacheKey(_ s: String) -> String {
+        var hash: UInt64 = 1469598103934665603
+        for b in s.utf8 {
+            hash ^= UInt64(b)
+            hash = hash &* 1099511628211
+        }
+        return String(hash, radix: 16)
+    }
 }
 
 /// 官方 contextMenu 使用的消息操作集合
@@ -44,6 +223,7 @@ struct MessageBubble: View {
     var contextActions: MessageContextMenuActions? = nil
     var onTapContact: ((QQContactCard) -> Void)? = nil
     var onTapQuote: ((ChatMessage) -> Void)? = nil
+    var onTapForward: ((String) -> Void)? = nil
     /// 点击图片/表情后打开全屏预览
     var onTapImage: ((UIImage) -> Void)? = nil
     @EnvironmentObject var app: AppState
@@ -52,6 +232,12 @@ struct MessageBubble: View {
     @ObservedObject private var faceStore = QQFaceImageStore.shared
     @State private var imageRetryToken = 0
     @State private var markdownExpanded = false
+    @State private var savingFile = false
+    @State private var downloadingFile = false
+    @State private var previewFileItem: FilePreviewItem?
+    @State private var fileExportDocument: SaveFileDocument?
+    @State private var fileExportName: String = "文件"
+    @State private var showFileExporter = false
 
     private var isIncomingGroup: Bool { !message.isMine && isGroup }
 
@@ -78,6 +264,19 @@ struct MessageBubble: View {
             systemEventRow
         } else {
             normalBody
+                .fileExporter(isPresented: $showFileExporter,
+                              document: fileExportDocument,
+                              contentType: .data,
+                              defaultFilename: fileExportName) { result in
+                    fileExportDocument = nil
+                    if case .failure = result {
+                        // 用户取消或写入失败时不额外打断
+                    }
+                }
+                .fullScreenCover(item: $previewFileItem) { item in
+                    FilePreviewController(url: item.url)
+                        .ignoresSafeArea()
+                }
         }
     }
 
@@ -148,7 +347,14 @@ struct MessageBubble: View {
                                 Button {
                                     saveCurrentMediaToAlbum()
                                 } label: {
-                                    Label("保存到相册", systemImage: "square.and.arrow.down")
+                                    Label("保存", systemImage: "square.and.arrow.down")
+                                }
+                            }
+                            if message.fileSegment != nil {
+                                Button {
+                                    saveCurrentFile()
+                                } label: {
+                                    Label("保存", systemImage: "square.and.arrow.down")
                                 }
                             }
                             if let recall = actions.onRecall {
@@ -238,6 +444,10 @@ struct MessageBubble: View {
             cardBubble(card)
         } else if let md = message.markdownCard {
             markdownBubble(md)
+        } else if let fid = message.forwardId {
+            forwardBubble(fid)
+        } else if let seg = message.recordSegment {
+            voiceBubble(seg)
         } else if let videoURL = primaryVideoURL {
             videoBubble(url: videoURL)
         } else if let url = primaryImageURL {
@@ -246,6 +456,111 @@ struct MessageBubble: View {
             fileBubble(seg)
         } else {
             textBubble(app.displayText(for: message))
+        }
+    }
+
+    private func forwardBubble(_ forwardId: String) -> some View {
+        let fg = message.isMine ? Color.white : Color.primary
+        return Button {
+            onTapForward?(forwardId)
+        } label: {
+            HStack(alignment: .bottom, spacing: 5) {
+                HStack(spacing: 8) {
+                    Image(systemName: "arrowshape.turn.up.right.fill")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(fg)
+                    Text("聊天记录")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(fg)
+                }
+                starBadge
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .background(bubbleBackground)
+            .overlay(alignment: message.isMine ? .bottomLeading : .bottomTrailing) {
+                reactionBadge
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func voiceBubble(_ seg: MessageSegment) -> some View {
+        let fg = message.isMine ? Color.white : Color.primary
+        return HStack(alignment: .bottom, spacing: 5) {
+            VoiceBubbleContent(message: message, seg: seg, fg: fg)
+            starBadge
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(bubbleBackground)
+        .overlay(alignment: message.isMine ? .bottomLeading : .bottomTrailing) {
+            reactionBadge
+        }
+    }
+
+    @MainActor
+    private func downloadCurrentFileData(_ seg: MessageSegment) async -> Data? {
+        let rawURL = seg.data.values["url"] ?? seg.data.values["file"]
+        let fileId = seg.data.values["file_id"] ?? seg.data.values["id"]
+        var data: Data?
+        if let rawURL, let normalized = ChatMessage.normalizedMediaURL(rawURL) {
+            data = try? await app.api.downloadBytes(urlString: normalized)
+        }
+        if data == nil, let fileId, !fileId.isEmpty {
+            if let gid = message.groupId {
+                if let fresh = try? await app.api.groupFileURL(groupId: gid, fileId: fileId) {
+                    data = try? await app.api.downloadBytes(urlString: fresh)
+                }
+            } else if let uid = message.peerId ?? message.userId, uid != app.selfUserId {
+                if let fresh = try? await app.api.privateFileURL(userId: uid, fileId: fileId) {
+                    data = try? await app.api.downloadBytes(urlString: fresh)
+                }
+            }
+        }
+        return (data?.isEmpty == false) ? data : nil
+    }
+
+    @MainActor
+    private func openCurrentFile(_ seg: MessageSegment) {
+        guard !downloadingFile else { return }
+        downloadingFile = true
+        let fileName = (seg.data.values["name"] ?? "文件").components(separatedBy: "/").last ?? "文件"
+        Task {
+            let data = await downloadCurrentFileData(seg)
+            let local: URL? = await Task.detached(priority: .userInitiated) {
+                guard let data else { return nil }
+                let dir = FileManager.default.temporaryDirectory.appendingPathComponent("qinglan_files", isDirectory: true)
+                try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                let dest = dir.appendingPathComponent(fileName.isEmpty ? "文件" : fileName)
+                do {
+                    try data.write(to: dest, options: .atomic)
+                    return dest
+                } catch {
+                    return nil
+                }
+            }.value
+            await MainActor.run {
+                downloadingFile = false
+                if let local { previewFileItem = FilePreviewItem(url: local) }
+            }
+        }
+    }
+
+    @MainActor
+    private func saveCurrentFile() {
+        guard !savingFile, let seg = message.fileSegment else { return }
+        savingFile = true
+        let fileName = seg.data.values["name"] ?? "文件"
+        Task {
+            let data = await downloadCurrentFileData(seg)
+            await MainActor.run {
+                savingFile = false
+                guard let data else { return }
+                fileExportName = fileName.components(separatedBy: "/").last ?? "文件"
+                fileExportDocument = SaveFileDocument(data: data)
+                showFileExporter = true
+            }
         }
     }
 
@@ -777,13 +1092,6 @@ struct MessageBubble: View {
                     Text(card.tag.isEmpty ? "卡片消息" : card.tag)
                         .font(.system(size: 11.5))
                         .lineLimit(1)
-                    Spacer(minLength: 4)
-                    if jump != nil {
-                        Text("查看")
-                            .font(.system(size: 11.5, weight: .medium))
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 9.5, weight: .semibold))
-                    }
                 }
                 .foregroundStyle(sub)
             }
@@ -808,7 +1116,7 @@ struct MessageBubble: View {
         let fg = message.isMine ? Color.white : Color.primary
         let sub = message.isMine ? Color.white.opacity(0.78) : Color.secondary
         return Button {
-            if let url = downloadURL(seg) { openExternal(url.absoluteString) }
+            openCurrentFile(seg)
         } label: {
             HStack(alignment: .bottom, spacing: 9) {
                 HStack(spacing: 10) {
@@ -817,7 +1125,8 @@ struct MessageBubble: View {
                         .foregroundStyle(message.isMine ? Color.white : Theme.brand)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(name).font(.system(size: 15, weight: .medium)).foregroundStyle(fg).lineLimit(2)
-                        Text("文件 · 点击下载").font(.system(size: 11.5)).foregroundStyle(sub)
+                        let size = seg.data.values["size"].flatMap { Int64($0) } ?? 0
+                        Text(size > 0 ? "文件 · \(qlFormatFileSize(size))" : "文件").font(.system(size: 11.5)).foregroundStyle(sub)
                     }
                 }
                 starBadge

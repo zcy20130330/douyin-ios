@@ -910,15 +910,26 @@ final class AppState: ObservableObject {
     func messages(for key: ConversationKey) -> [ChatMessage] {
         let normal = (messagesByConversation[key] ?? []).filter { !hiddenMessageIds.contains($0.id) }
         let events = (eventMessagesByConversation[key] ?? []).filter { !hiddenMessageIds.contains($0.id) }
-        guard !events.isEmpty else { return normal }
-        return (normal + events).sorted { a, b in
-            let ta = a.time ?? Int.max
-            let tb = b.time ?? Int.max
-            if ta != tb { return ta < tb }
-            let sa = a.seq ?? Int.max
-            let sb = b.seq ?? Int.max
-            if sa != sb { return sa < sb }
-            return a.id < b.id
+        let combined: [ChatMessage]
+        if events.isEmpty {
+            combined = normal
+        } else {
+            combined = (normal + events).sorted { a, b in
+                let ta = a.time ?? Int.max
+                let tb = b.time ?? Int.max
+                if ta != tb { return ta < tb }
+                let sa = a.seq ?? Int.max
+                let sb = b.seq ?? Int.max
+                if sa != sb { return sa < sb }
+                return a.id < b.id
+            }
+        }
+        return AstrbotMessageParser.mergeMessages(combined) { a, b in
+            if a.isMine != b.isMine { return false }
+            if a.isMine { return true }
+            let ua = a.sender?.userId ?? a.userId
+            let ub = b.sender?.userId ?? b.userId
+            return ua != nil && ua == ub
         }
     }
 
@@ -1160,7 +1171,7 @@ final class AppState: ObservableObject {
 
     /// 群聊文本展示：把 @QQ号 以及群事件中的 “QQ 123456” 替换为群昵称/QQ 昵称
     func displayText(for message: ChatMessage) -> String {
-        let raw = message.displayText
+        let raw = AstrbotMessageParser.displayText(message.displayText) ?? message.displayText
         guard let gid = message.groupId else { return raw }
         var out = raw
         if out.contains("@") {
@@ -1479,7 +1490,8 @@ final class AppState: ObservableObject {
         return !ptext.isEmpty && ptext == stext
     }
 
-    private func ingest(_ msg: ChatMessage, isReplay: Bool) {
+    private func ingest(_ incoming: ChatMessage, isReplay: Bool) {
+        let msg = incoming.markingSelf(meId: selfUserId ?? me?.userId)
         if let seq = msg.seq { latestSeq = max(latestSeq, seq) }
         updatePreview(msg)
         appendSearchIndex(msg)
@@ -1762,12 +1774,13 @@ final class AppState: ObservableObject {
 
     private func updatePreview(_ msg: ChatMessage) {
         let senderName = msg.sender?.displayName ?? ""
+        let previewText = AstrbotMessageParser.displayText(msg.displayText) ?? msg.displayText
         let t = msg.time ?? Int(Date().timeIntervalSince1970)
         if let gid = msg.groupId, let idx = groups.firstIndex(where: { $0.groupId == gid }) {
             if t >= (groups[idx].lastMessageAt ?? 0) {
                 groups[idx].lastMessageAt = t
                 groups[idx].lastSeq = msg.seq
-                groups[idx].lastText = msg.text
+                groups[idx].lastText = previewText
                 groups[idx].lastSenderName = senderName
                 groups[idx].lastFromSelf = msg.isMine
             }
@@ -1785,7 +1798,7 @@ final class AppState: ObservableObject {
         if t >= (friends[idx].lastMessageAt ?? 0) {
             friends[idx].lastMessageAt = t
             friends[idx].lastSeq = msg.seq
-            friends[idx].lastText = msg.text
+            friends[idx].lastText = previewText
             friends[idx].lastSenderName = senderName
             friends[idx].lastFromSelf = msg.isMine
         }

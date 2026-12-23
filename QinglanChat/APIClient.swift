@@ -360,6 +360,77 @@ final class APIClient {
         return comps.url
     }
 
+    // MARK: - 合并转发 / 语音解析
+
+    /// 拉取合并转发聊天记录节点（QQ `get_forward_msg`）
+    func forwardMessages(id: String) async throws -> [QQForwardNode] {
+        let data = try await relayRequest("get_forward_msg", params: ["id": id])
+        return QQForwardNode.parseList(from: data)
+    }
+
+    /// 语音消息通过 relay 的 `get_record` 转成 WAV 数据（多数情况返回 base64）
+    func recordAudio(file: String?, url: String?) async throws -> Data? {
+        let source = (file?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 }
+            ?? (url?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 }
+        guard let source else { throw APIError.decode("语音地址为空") }
+        let data = try await relayRequest("get_record", params: ["file": source, "out_format": "wav"])
+        if let dict = data as? [String: Any] {
+            if let b64 = dict["base64"] as? String, !b64.isEmpty {
+                if let decoded = Data(base64Encoded: b64, options: .ignoreUnknownCharacters) {
+                    return decoded
+                }
+            }
+            if let fallback = (dict["url"] as? String) ?? (dict["file"] as? String),
+               let url = Self.downloadURL(from: fallback) {
+                return try await downloadRaw(url)
+            }
+        }
+        if let b64 = data as? String, let decoded = Data(base64Encoded: b64, options: .ignoreUnknownCharacters) {
+            return decoded
+        }
+        return nil
+    }
+
+    func privateFileURL(userId: Int64, fileId: String) async throws -> String? {
+        let data = try await relayRequest("get_private_file_url", params: ["user_id": userId, "file_id": fileId])
+        return (data as? [String: Any])?["url"] as? String
+    }
+
+    func groupFileURL(groupId: Int64, fileId: String) async throws -> String? {
+        let data = try await relayRequest("get_group_file_url", params: ["group_id": groupId, "file_id": fileId])
+        return (data as? [String: Any])?["url"] as? String
+    }
+
+    /// 下载直链字节（供文件打开 / 另存为共用，自动处理 http:80 → https:443 回退）
+    func downloadBytes(urlString: String) async throws -> Data {
+        guard let url = Self.downloadURL(from: urlString) else { throw APIError.decode("文件地址不可用") }
+        return try await downloadRaw(url)
+    }
+
+    private static func downloadURL(from raw: String) -> URL? {
+        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !s.isEmpty else { return nil }
+        if s.hasPrefix("//") { s = "https:" + s }
+        if s.lowercased().hasPrefix("http://") { s = "https://" + String(s.dropFirst(7)) }
+        return URL(string: s)
+    }
+
+    /// 下载直链；原 http:80 连接被重置时回退到同域 https:443
+    private func downloadRaw(_ url: URL) async throws -> Data {
+        do {
+            let (data, _) = try await session.data(from: url)
+            return data
+        } catch {
+            guard var comps = URLComponents(url: url, resolvingAgainstBaseURL: false),
+                  comps.scheme?.lowercased() == "http", comps.port == 80 else { throw error }
+            comps.scheme = "https"
+            comps.port = 443
+            guard let fallback = comps.url else { throw error }
+            let (data, _) = try await session.data(from: fallback)
+            return data
+        }
+    }
+
     // MARK: - 控制台
 
     func consoleOverview() async throws -> ConsoleOverview {

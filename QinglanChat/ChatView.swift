@@ -3,6 +3,10 @@ import Combine
 import PhotosUI
 import UniformTypeIdentifiers
 
+private struct ForwardChatItem: Identifiable, Hashable {
+    let id: String
+}
+
 struct ChatView: View {
     let target: ChatTarget
     let initialMessageId: Int?
@@ -24,6 +28,7 @@ struct ChatView: View {
     @State private var contactSheetTarget: ChatTarget? = nil
     @State private var replyTarget: ChatMessage? = nil
     @State private var forwardMessageTarget: ChatMessage? = nil
+    @State private var forwardChatItem: ForwardChatItem? = nil
     @State private var previewImage: ImagePreviewItem? = nil
     @State private var entryAnimationEnabled = false
     @State private var rowFrames: [Int: CGRect] = [:]
@@ -291,6 +296,9 @@ struct ChatView: View {
                                           }
                                       }
                                   },
+                                  onTapForward: { fid in
+                                      forwardChatItem = ForwardChatItem(id: fid)
+                                  },
                                   onTapImage: { img in
                                       previewImage = ImagePreviewItem(image: img)
                                   })
@@ -490,6 +498,10 @@ struct ChatView: View {
         }
         .sheet(item: $forwardMessageTarget) { msg in
             ForwardMessageSheet(message: msg, sourceTitle: displayTitle)
+                .sheetDismissScope()
+        }
+        .sheet(item: $forwardChatItem) { item in
+            ForwardMessagesSheet(forwardId: item.id)
                 .sheetDismissScope()
         }
         .photosPicker(isPresented: $showPhotoPicker, selection: $photoItem,
@@ -936,6 +948,98 @@ struct ChatView: View {
 }
 
 /// 苹果「信息」式的新消息起始标记
+private struct ForwardMessagesSheet: View {
+    let forwardId: String
+    @Environment(\.dismiss) private var dismiss
+    @State private var nodes: [QQForwardNode] = []
+    @State private var loading = true
+    @State private var errorText: String?
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if loading {
+                    VStack(spacing: 10) {
+                        LoadingIndicator()
+                        Text("正在加载聊天记录").font(.footnote).foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if let errorText {
+                    VStack(spacing: 10) {
+                        Text(errorText).font(.footnote).foregroundStyle(.secondary)
+                        Button("重试") { Task { await load() } }
+                            .buttonStyle(.bordered)
+                            .tint(Theme.brand)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if nodes.isEmpty {
+                    Text("暂无聊天记录").font(.footnote).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 14) {
+                            ForEach(Array(nodes.enumerated()), id: \.offset) { _, node in
+                                VStack(alignment: .leading, spacing: 4) {
+                                    HStack(spacing: 6) {
+                                        if let avatar = node.senderAvatar, let url = URL(string: avatar) {
+                                            AsyncImage(url: url) { img in
+                                                img.resizable().scaledToFill()
+                                            } placeholder: {
+                                                Color.secondary.opacity(0.15)
+                                            }
+                                            .frame(width: 24, height: 24)
+                                            .clipShape(Circle())
+                                        }
+                                        Text(node.senderName)
+                                            .font(.system(size: 12.5, weight: .medium))
+                                            .foregroundStyle(.secondary)
+                                        if node.time > 0 {
+                                            Text(TimeFmt.chat(node.time))
+                                                .font(.system(size: 11.5))
+                                                .foregroundStyle(.tertiary)
+                                        }
+                                    }
+                                    Text(node.text)
+                                        .font(.system(size: 15))
+                                        .foregroundStyle(.primary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 8)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            }
+                        }
+                        .padding(14)
+                    }
+                }
+            }
+            .background(Theme.bg)
+            .navigationTitle("聊天记录")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("关闭") { dismiss() }
+                }
+            }
+            .task { await load() }
+        }
+    }
+
+    private func load() async {
+        loading = true
+        errorText = nil
+        do {
+            let list = try await APIClient.shared.forwardMessages(id: forwardId)
+            nodes = list
+            loading = false
+        } catch {
+            loading = false
+            errorText = error.localizedDescription
+        }
+    }
+}
+
 private struct NewMessagesMarker: View {
     var body: some View {
         Text("以下为新消息")

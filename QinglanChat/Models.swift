@@ -563,9 +563,40 @@ struct ChatMessage: Codable, Hashable, Identifiable {
     var isSystemEvent: Bool { systemEventIcon != nil }
     var isMine: Bool {
         if let isSelf = isSelf { return isSelf }
-        if let selfId = selfId, let userId = userId { return selfId == userId }
+        if let selfId = selfId {
+            if let userId = userId, userId == selfId { return true }
+            if let senderId = sender?.userId, senderId == selfId { return true }
+        }
         return false
     }
+
+    /// 服务端/OneBot 的 message_sent 或 AI 同账号自动消息可能把 is_self 标成 false，
+    /// 这里结合当前登录 QQ 号与 sender 再兜底判定为自己。
+    func markingSelf(meId: Int64?) -> ChatMessage {
+        guard let me = meId, me > 0 else { return self }
+        let senderId = sender?.userId ?? userId
+        let isMineNow = isSelf == true
+            || senderId == me
+            || userId == me
+            || (selfId != nil && selfId == senderId)
+        guard isMineNow, isSelf != true else { return self }
+        return copy(isSelf: true)
+    }
+
+    /// 保留全部字段生成副本（用于 AstrBot 合并、消息改写）
+    func copy(isSelf: Bool? = nil, text: String? = nil, rawMessage: String? = nil) -> ChatMessage {
+        ChatMessage(seq: seq, messageId: messageId, messageSeq: messageSeq, messageType: messageType,
+                    groupId: groupId, groupName: groupName, userId: userId, selfId: selfId,
+                    sender: sender, time: time, text: text ?? self.text,
+                    rawMessage: rawMessage ?? self.rawMessage,
+                    segments: segments, replyTo: replyTo, isSelf: isSelf ?? self.isSelf,
+                    peerId: peerId, systemEventIcon: systemEventIcon, localId: localId)
+    }
+
+    func withDisplayText(_ value: String) -> ChatMessage {
+        copy(text: value)
+    }
+
     private var baseDisplayText: String {
         if let contact = contactCard {
             return contact.kind == .group ? "[群名片]" : "[个人名片]"
@@ -576,8 +607,23 @@ struct ChatMessage: Codable, Hashable, Identifiable {
         if let md = markdownCard {
             return md.previewText
         }
+        if forwardSegment != nil {
+            return "[聊天记录]"
+        }
+        if recordSegment != nil {
+            return "[语音]"
+        }
         if videoSegment != nil {
             return "[视频]"
+        }
+        if imageSegment != nil {
+            return "[图片]"
+        }
+        if let seg = fileSegment {
+            let name = seg.data.values["name"]
+                ?? seg.data.values["file"].map { ($0 as NSString).lastPathComponent }
+                ?? ""
+            return name.isEmpty ? "[文件]" : "[文件] \(name)"
         }
         let raw = text ?? ""
         // 兜底：服务端只给了原始 CQ 码时，把 face 段转成占位符再交给表情目录规范化
@@ -648,9 +694,400 @@ struct ChatMessage: Codable, Hashable, Identifiable {
     var fileSegment: MessageSegment? {
         segments?.first(where: { $0.type == "file" })
     }
+    var recordSegment: MessageSegment? {
+        segments?.first(where: { $0.type == "record" || $0.type == "voice" })
+    }
+    var forwardSegment: MessageSegment? {
+        segments?.first(where: { $0.type == "forward" })
+    }
+    var replySegment: MessageSegment? {
+        segments?.first(where: { $0.type == "reply" })
+    }
+    var replyMessageId: Int64? {
+        if let r = replyTo { return r }
+        return replySegment?.data.values["id"].flatMap { Int64($0) }
+    }
+    var recordURL: String? {
+        guard let seg = recordSegment else { return nil }
+        return Self.normalizedMediaURL(seg.data.values["url"])
+            ?? Self.normalizedMediaURL(seg.data.values["file"])
+    }
+    var forwardId: String? {
+        guard let seg = forwardSegment else { return nil }
+        let id = (seg.data.values["id"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return id.isEmpty ? nil : id
+    }
     var card: QQCard? { QQCard.parse(from: self) }
     var contactCard: QQContactCard? { QQContactCard.parse(from: self) }
     var markdownCard: QQMarkdownCard? { QQMarkdownCard.parse(from: self) }
+
+    static func normalizedMediaURL(_ raw: String?) -> String? {
+        guard let s = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty else { return nil }
+        if s.hasPrefix("//") { return "https:" + s }
+        if s.lowercased().hasPrefix("http://") || s.lowercased().hasPrefix("https://") { return s }
+        if s.hasPrefix("cpmedia:") {
+            let id = String(s.dropFirst("cpmedia:".count))
+            let base = SettingsStore.shared.normalizedBase.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            return "\(base)/edge/v1/client/media/\(id)?key=\(SettingsStore.shared.edgeKey)"
+        }
+        if s.hasPrefix("/") {
+            let base = SettingsStore.shared.normalizedBase.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            return base + s
+        }
+        return nil
+    }
+}
+
+// MARK: - AstrBot 结构化输出解析
+
+/// 解析 AstrBot 的结构化输出协议（如 {"speak":true,"reply":{...},"text":"..."}）。
+/// 某些情况下协议 JSON 会被按换行拆成多条消息，这里支持把连续片段合并后再提取 text。
+enum AstrbotMessageParser {
+    struct Result {
+        let text: String
+        let complete: Bool
+    }
+
+    private static let fencePrefix = try! NSRegularExpression(pattern: "^```(?:json)?\\s*", options: [.caseInsensitive])
+
+    private static func normalize(_ raw: String) -> String {
+        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if s.hasPrefix("```") {
+            let ns = s as NSString
+            if let m = fencePrefix.firstMatch(in: s, options: [], range: NSRange(location: 0, length: ns.length)) {
+                s = ns.replacingCharacters(in: m.range, with: "")
+            }
+            if let end = s.range(of: "```", options: .backwards) {
+                s = String(s[..<end.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+        return s
+    }
+
+    private static func looksLikeAstrbot(_ s: String) -> Bool {
+        if !s.hasPrefix("{") && !s.contains("{\"speak\"") && !s.contains("{ \"speak\"") { return false }
+        return s.contains("\"speak\"")
+            || s.contains("\"mood_update\"")
+            || s.contains("\"personality_update\"")
+            || (s.contains("\"text\"") && s.contains("\"reply\""))
+    }
+
+    private static func isAstrbotObject(_ obj: [String: Any]) -> Bool {
+        if obj["speak"] != nil { return true }
+        return obj["text"] != nil && (
+            obj["reply"] != nil || obj["mood_update"] != nil
+                || obj["personality_update"] != nil || obj["target"] != nil
+        )
+    }
+
+    private static func cleanupText(_ s: String) -> String {
+        s.replacingOccurrences(of: "\r\n", with: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func parse(_ raw: String) -> Result? {
+        let normalized = normalize(raw)
+        guard looksLikeAstrbot(normalized) else { return nil }
+        guard let start = normalized.firstIndex(of: "{") else { return nil }
+        let body = String(normalized[start...]).trimmingCharacters(in: .whitespacesAndNewlines)
+        if let data = body.data(using: .utf8),
+           let obj = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) as? [String: Any],
+           isAstrbotObject(obj) {
+            let text = (obj["text"] as? String) ?? ""
+            return Result(text: cleanupText(text), complete: true)
+        }
+        guard let extracted = extractTextField(body) else { return nil }
+        return Result(text: cleanupText(extracted), complete: body.hasSuffix("}"))
+    }
+
+    static func displayText(_ raw: String) -> String? {
+        parse(raw)?.text
+    }
+
+    /// 从一个可能被截断的 JSON 字符串中尽量取出 "text" 字段内容
+    private static func extractTextField(_ s: String) -> String? {
+        guard let keyRange = s.range(of: "\"text\"") else { return nil }
+        guard let colon = s.range(of: ":", range: keyRange.upperBound..<s.endIndex) else { return nil }
+        var p = colon.upperBound
+        while p < s.endIndex, s[p].isWhitespace { p = s.index(after: p) }
+        guard p < s.endIndex, s[p] == "\"" else { return nil }
+        var out = ""
+        var i = s.index(after: p)
+        var escaped = false
+        while i < s.endIndex {
+            let c = s[i]
+            if escaped {
+                switch c {
+                case "n": out.append("\n")
+                case "r": out.append("\r")
+                case "t": out.append("\t")
+                case "\"": out.append("\"")
+                case "\\": out.append("\\")
+                case "/": out.append("/")
+                case "u":
+                    let next = s.index(i, offsetBy: 5, limitedBy: s.endIndex)
+                    if let next {
+                        let hex = String(s[s.index(after: i)..<next])
+                        if let code = UInt32(hex, radix: 16), let scalar = UnicodeScalar(code) {
+                            out.append(Character(scalar))
+                            i = next
+                        } else {
+                            out.append("u")
+                        }
+                    } else {
+                        out.append("u")
+                    }
+                default:
+                    out.append(c)
+                }
+                escaped = false
+            } else if c == "\\" {
+                escaped = true
+            } else if c == "\"" {
+                break
+            } else {
+                out.append(c)
+            }
+            i = s.index(after: i)
+        }
+        return out
+    }
+
+    /// 连续的同发送者消息中，如果第一条是未闭合的 AstrBot JSON 片段，
+    /// 则向后拼接后续文本消息直到 JSON 完整，并合并成一条只显示 text 的消息。
+    static func mergeMessages(_ messages: [ChatMessage],
+                              sameSender: (ChatMessage, ChatMessage) -> Bool) -> [ChatMessage] {
+        guard !messages.isEmpty else { return messages }
+        var changed = false
+        var out: [ChatMessage] = []
+        var i = 0
+        while i < messages.count {
+            let m = messages[i]
+            let first = m.systemEventIcon == nil ? parse(m.displayText) : nil
+            guard let first else {
+                out.append(m)
+                i += 1
+                continue
+            }
+            if first.complete {
+                if first.text != m.displayText {
+                    out.append(m.withDisplayText(first.text))
+                    changed = true
+                } else {
+                    out.append(m)
+                }
+                i += 1
+                continue
+            }
+            var combined = m.displayText
+            var parsed = first
+            var consumed = 1
+            var j = i + 1
+            while j < messages.count && j - i <= 8 {
+                let nxt = messages[j]
+                if nxt.systemEventIcon != nil || !sameSender(m, nxt) { break }
+                if (nxt.segments ?? []).contains(where: { $0.type != "text" }) { break }
+                combined += "\n" + nxt.displayText
+                if let candidate = parse(combined) {
+                    parsed = candidate
+                    consumed = j - i + 1
+                    if candidate.complete { break }
+                }
+                j += 1
+            }
+            if consumed > 1 && parsed.complete {
+                out.append(m.withDisplayText(parsed.text))
+                changed = true
+                i += consumed
+            } else {
+                out.append(m.withDisplayText(first.text))
+                changed = true
+                i += 1
+            }
+        }
+        return changed ? out : messages
+    }
+}
+
+// MARK: - OneBot message_sent / 原始事件消息解析
+
+private func qlObjString(_ v: Any?) -> String? {
+    if let s = v as? String { return s }
+    if let n = v as? NSNumber { return n.stringValue }
+    return nil
+}
+
+private func qlObjInt64(_ v: Any?) -> Int64? {
+    if let i = v as? Int64 { return i }
+    if let i = v as? Int { return Int64(i) }
+    if let n = v as? NSNumber { return n.int64Value }
+    if let s = v as? String { return Int64(s.trimmingCharacters(in: .whitespacesAndNewlines)) }
+    return nil
+}
+
+private func qlObjInt(_ v: Any?) -> Int? { qlObjInt64(v).map { Int($0) } }
+
+private func qlObjBool(_ v: Any?) -> Bool? {
+    if let b = v as? Bool { return b }
+    if let n = v as? NSNumber { return n.intValue != 0 }
+    if let s = v as? String { return s == "true" || s == "1" }
+    return nil
+}
+
+private func qlCQDecode(_ raw: String) -> String {
+    var s = raw
+    let pairs = [("&#44;", ","), ("&#91;", "["), ("&#93;", "]"), ("&#95;", "_"),
+                 ("&#39;", "'"), ("&#039;", "'"), ("&quot;", "\""),
+                 ("&lt;", "<"), ("&gt;", ">"), ("&amp;", "&")]
+    for _ in 0..<2 {
+        for (k, v) in pairs { s = s.replacingOccurrences(of: k, with: v) }
+    }
+    return s
+}
+
+private func qlValueString(_ v: Any) -> String? {
+    if let s = v as? String { return s }
+    if let n = v as? NSNumber { return n.stringValue }
+    if JSONSerialization.isValidJSONObject(v),
+       let data = try? JSONSerialization.data(withJSONObject: v),
+       let s = String(data: data, encoding: .utf8) {
+        return s
+    }
+    return nil
+}
+
+extension MessageSegment {
+    static func parseAnySegments(_ raw: Any?) -> [MessageSegment]? {
+        guard let arr = raw as? [[String: Any]] else { return nil }
+        return arr.compactMap { obj in
+            let type = qlObjString(obj["type"]) ?? ""
+            guard !type.isEmpty else { return nil }
+            var values: [String: String] = [:]
+            if let data = obj["data"] as? [String: Any] {
+                for (k, v) in data {
+                    if let s = qlValueString(v) { values[k] = s }
+                }
+            } else if let s = obj["data"] as? String {
+                values["data"] = s
+            }
+            return MessageSegment(type: type, data: SegmentData(values: values))
+        }
+    }
+
+    static func parseCQString(_ raw: String) -> [MessageSegment] {
+        var out: [MessageSegment] = []
+        var cursor = raw.startIndex
+        while let start = raw.range(of: "[CQ:", range: cursor..<raw.endIndex) {
+            if start.lowerBound > cursor {
+                let text = qlCQDecode(String(raw[cursor..<start.lowerBound]))
+                if !text.isEmpty {
+                    out.append(MessageSegment(type: "text", data: SegmentData(values: ["text": text])))
+                }
+            }
+            guard let end = raw.range(of: "]", range: start.upperBound..<raw.endIndex) else {
+                let text = qlCQDecode(String(raw[start.lowerBound...]))
+                if !text.isEmpty {
+                    out.append(MessageSegment(type: "text", data: SegmentData(values: ["text": text])))
+                }
+                return out
+            }
+            let body = String(raw[start.upperBound..<end.lowerBound])
+            let parts = body.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
+            let type = (parts.first ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            var values: [String: String] = [:]
+            for part in parts.dropFirst() {
+                guard let eq = part.firstIndex(of: "=") else { continue }
+                let key = String(part[..<eq]).trimmingCharacters(in: .whitespacesAndNewlines)
+                let value = qlCQDecode(String(part[part.index(after: eq)...]))
+                values[key] = value
+            }
+            if !type.isEmpty {
+                out.append(MessageSegment(type: type, data: SegmentData(values: values)))
+            }
+            cursor = end.upperBound
+        }
+        if cursor < raw.endIndex {
+            let text = qlCQDecode(String(raw[cursor...]))
+            if !text.isEmpty {
+                out.append(MessageSegment(type: "text", data: SegmentData(values: ["text": text])))
+            }
+        }
+        return out
+    }
+
+    static func plainText(fromCQ raw: String) -> String {
+        parseCQString(raw).compactMap { seg -> String? in
+            switch seg.type {
+            case "text": return seg.data.values["text"]
+            case "face":
+                let name = seg.data.values["id"].flatMap { QQFaceCatalog.face(id: $0)?.name } ?? "表情"
+                return "[\(name)]"
+            case "image": return "[图片]"
+            case "record", "voice": return "[语音]"
+            case "video": return "[视频]"
+            case "file": return seg.data.values["name"].map { "[文件] \($0)" } ?? "[文件]"
+            case "forward": return "[聊天记录]"
+            case "json", "markdown", "xml": return "[卡片消息]"
+            default: return nil
+            }
+        }.joined()
+    }
+}
+
+extension ChatMessage {
+    /// 兼容 OneBot message_sent / 原始 message 数组 / 纯 CQ 文本事件。
+    static func fromOneBotEvent(_ ev: [String: Any], forceSelf: Bool = false, meId: Int64? = nil) -> ChatMessage? {
+        let groupId = qlObjInt64(ev["group_id"]) ?? qlObjInt64(ev["groupId"])
+        let userId = qlObjInt64(ev["user_id"]) ?? qlObjInt64(ev["userId"])
+        let selfId = qlObjInt64(ev["self_id"])
+        let messageType = qlObjString(ev["message_type"]) ?? (groupId != nil ? "group" : "private")
+
+        var segments: [MessageSegment]? = nil
+        if let segs = MessageSegment.parseAnySegments(ev["segments"]), !segs.isEmpty {
+            segments = segs
+        } else if let segs = MessageSegment.parseAnySegments(ev["message"]), !segs.isEmpty {
+            segments = segs
+        } else if let raw = qlObjString(ev["raw_message"]) ?? (ev["message"] as? String) {
+            let segs = MessageSegment.parseCQString(raw)
+            if !segs.isEmpty { segments = segs }
+        }
+
+        let segmentText = (segments ?? []).compactMap { seg -> String? in
+            guard seg.type == "text" else { return nil }
+            return seg.data.values["text"]
+        }.joined()
+        let rawMessage = qlObjString(ev["raw_message"]) ?? (ev["message"] as? String)
+        let rawText = qlObjString(ev["text"])
+            ?? (segmentText.isEmpty ? nil : segmentText)
+            ?? rawMessage.map { MessageSegment.plainText(fromCQ: $0) }
+
+        let senderDict = ev["sender"] as? [String: Any]
+        let sender = senderDict.map { d in
+            MessageSender(userId: qlObjInt64(d["user_id"]) ?? qlObjInt64(d["userId"]),
+                          nickname: qlObjString(d["nickname"]),
+                          card: qlObjString(d["card"]),
+                          role: qlObjString(d["role"]),
+                          avatar: qlObjString(d["avatar"]))
+        }
+        let senderId = sender?.userId ?? userId
+        let isSelfValue = forceSelf || qlObjBool(ev["is_self"]) == true
+            || (meId != nil && (senderId == meId || userId == meId))
+            || (selfId != nil && senderId == selfId)
+
+        let messageId = qlObjInt64(ev["message_id"])
+        let seq = qlObjInt(ev["seq"] ?? ev["message_seq"])
+        if segments == nil && rawText == nil && messageId == nil && seq == nil { return nil }
+        let peerId = qlObjInt64(ev["target_id"]) ?? qlObjInt64(ev["peer_id"])
+            ?? ((messageType.lowercased() == "private" && userId != nil && userId != selfId && userId != meId) ? userId : nil)
+        let reply = (segments ?? []).first(where: { $0.type == "reply" })
+        let replyTo = qlObjInt64(ev["reply_to"]) ?? reply?.data.values["id"].flatMap { Int64($0) }
+        return ChatMessage(seq: seq, messageId: messageId, messageSeq: seq,
+                           messageType: messageType, groupId: groupId, groupName: nil,
+                           userId: userId, selfId: selfId, sender: sender,
+                           time: qlObjInt(ev["time"]), text: rawText,
+                           rawMessage: rawMessage, segments: segments,
+                           replyTo: replyTo, isSelf: isSelfValue, peerId: peerId,
+                           systemEventIcon: nil, localId: nil)
+    }
 }
 
 // MARK: - QQ 机器人 Markdown 卡片（markdown + inline_keyboard）
@@ -1021,6 +1458,145 @@ struct QQCard: Hashable {
 
     private static func firstMatch(_ pattern: String, in text: String) -> String? {
         guard let re = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive, .dotMatchesLineSeparators]) else { return nil }
+        let ns = text as NSString
+        guard let m = re.firstMatch(in: text, options: [], range: NSRange(location: 0, length: ns.length)),
+              m.numberOfRanges > 1 else { return nil }
+        return ns.substring(with: m.range(at: 1))
+    }
+}
+
+// MARK: - 合并转发聊天记录
+
+struct QQForwardNode: Hashable, Identifiable {
+    let senderName: String
+    let senderAvatar: String?
+    let time: Int
+    let text: String
+    let imageURL: String?
+    let recordFile: String?
+    let recordURL: String?
+
+    var id: String {
+        "\(senderName)#\(time)#\(text)#\(imageURL ?? "")#\(recordFile ?? "")"
+    }
+
+    static func parseList(from data: Any) -> [QQForwardNode] {
+        let arr: [[String: Any]]
+        if let list = data as? [[String: Any]] {
+            arr = list
+        } else if let dict = data as? [String: Any] {
+            arr = (dict["messages"] as? [[String: Any]]) ?? (dict["message"] as? [[String: Any]]) ?? []
+        } else {
+            return []
+        }
+        return arr.map { obj in
+            let sender = obj["sender"] as? [String: Any]
+            let senderName = nonEmpty(sender?["card"] as? String)
+                ?? nonEmpty(sender?["nickname"] as? String)
+                ?? (sender?["user_id"].flatMap { jsonInt64($0) }.map { "QQ \($0)" })
+                ?? "成员"
+            let avatarRaw = nonEmpty(sender?["avatar"] as? String)
+            var text = ""
+            var imageURL: String?
+            var recordFile: String?
+            var recordURL: String?
+            let segArr = obj["message"] as? [[String: Any]]
+            if let segArr {
+                for seg in segArr {
+                    let type = (seg["type"] as? String ?? "").lowercased()
+                    let d = seg["data"] as? [String: Any] ?? [:]
+                    switch type {
+                    case "text":
+                        text += (d["text"] as? String) ?? ""
+                    case "face":
+                        let name = (d["id"] as? String).flatMap { QQFaceCatalog.face(id: $0)?.name }
+                            ?? (d["id"].flatMap { jsonInt64($0) }.flatMap { QQFaceCatalog.face(id: String($0))?.name })
+                            ?? (d["text"] as? String)?.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+                            ?? "表情"
+                        text += "[\(name)]"
+                    case "image":
+                        if imageURL == nil {
+                            imageURL = normalizeForwardURL(d["url"] as? String) ?? normalizeForwardURL(d["file"] as? String)
+                        }
+                        text += "[图片]"
+                    case "record":
+                        if recordFile == nil { recordFile = d["file"] as? String }
+                        if recordURL == nil {
+                            recordURL = normalizeForwardURL(d["url"] as? String) ?? normalizeForwardURL(d["file"] as? String)
+                        }
+                        text += "[语音]"
+                    case "video":
+                        text += "[视频]"
+                    case "file":
+                        let name = (d["name"] as? String)
+                            ?? (d["file"] as? String)?.components(separatedBy: "/").last
+                            ?? ""
+                        text += name.isEmpty ? "[文件]" : "[文件] \(name)"
+                    case "json", "markdown":
+                        text += "[卡片消息]"
+                    case "xml":
+                        let raw = (d["data"] as? String) ?? ""
+                        if let brief = firstRegex("brief=\"([^\"]+)\"", in: raw), !brief.isEmpty {
+                            text += brief
+                        } else {
+                            text += "[聊天记录]"
+                        }
+                    case "forward":
+                        text += "[聊天记录]"
+                    default:
+                        break
+                    }
+                }
+            } else {
+                let raw = (obj["raw_message"] as? String) ?? (obj["content"] as? String) ?? ""
+                if !raw.isEmpty {
+                    text += raw.replacingOccurrences(of: "\\[CQ:[^\\]]*\\]", with: "[消息]", options: .regularExpression)
+                }
+            }
+            let cleanText = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return QQForwardNode(senderName: senderName,
+                                 senderAvatar: avatarRaw,
+                                 time: obj["time"].flatMap { jsonInt($0) } ?? 0,
+                                 text: cleanText.isEmpty ? "[消息]" : cleanText,
+                                 imageURL: imageURL,
+                                 recordFile: recordFile,
+                                 recordURL: recordURL)
+        }
+    }
+
+    private static func nonEmpty(_ s: String?) -> String? {
+        guard let t = s?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { return nil }
+        return t
+    }
+
+    private static func jsonInt64(_ v: Any?) -> Int64? {
+        if let i = v as? Int64 { return i }
+        if let i = v as? Int { return Int64(i) }
+        if let n = v as? NSNumber { return n.int64Value }
+        if let s = v as? String { return Int64(s.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        return nil
+    }
+
+    private static func jsonInt(_ v: Any?) -> Int? { jsonInt64(v).map { Int($0) } }
+
+    private static func normalizeForwardURL(_ raw: String?) -> String? {
+        guard let t = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { return nil }
+        if t.hasPrefix("cpmedia:") {
+            let id = String(t.dropFirst("cpmedia:".count))
+            let base = SettingsStore.shared.normalizedBase.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            return "\(base)/edge/v1/client/media/\(id)?key=\(SettingsStore.shared.edgeKey)"
+        }
+        if t.hasPrefix("//") { return "https:" + t }
+        if t.lowercased().hasPrefix("http://") || t.lowercased().hasPrefix("https://") { return t }
+        if t.hasPrefix("/") {
+            let base = SettingsStore.shared.normalizedBase.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            return base + t
+        }
+        return nil
+    }
+
+    private static func firstRegex(_ pattern: String, in text: String) -> String? {
+        guard let re = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return nil }
         let ns = text as NSString
         guard let m = re.firstMatch(in: text, options: [], range: NSRange(location: 0, length: ns.length)),
               m.numberOfRanges > 1 else { return nil }

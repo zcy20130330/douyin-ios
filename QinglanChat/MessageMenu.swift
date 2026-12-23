@@ -56,7 +56,12 @@ struct MessageInfoSheet: View {
     }
 
     private var messageKind: String {
+        if message.recordSegment != nil { return "语音" }
+        if message.forwardId != nil { return "聊天记录" }
+        if message.card != nil { return "卡片" }
+        if message.markdownCard != nil { return "Markdown 卡片" }
         if message.imageSegment != nil { return "图片" }
+        if message.videoSegment != nil { return "视频" }
         if message.fileSegment != nil { return "文件" }
         return "文本"
     }

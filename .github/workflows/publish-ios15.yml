@@ -19,8 +19,8 @@ jobs:
       - name: Download built IPA artifact
         uses: actions/download-artifact@v4
         with:
-          name: QinglanChat-unsigned-26SDK
-          run-id: 51253053944
+          name: QinglanChat-unsigned-18SDK
+          run-id: 51261034310
           github-token: ${{ github.token }}
           path: out
 
@@ -56,5 +56,5 @@ jobs:
             if [ "$CODE" = "404" ]; then break; fi
             sleep 2
           done
-          gh release create ios15-latest --target "$GITHUB_SHA" --title "QinglanChat iOS 15 (iPhone 6s) 构建" --notes "专为 iPhone 6s / iOS 15 兼容构建：最低系统版本 15.0，arm64，未签名 IPA。由 Xcode 26 / iOS 26 SDK 编译（部署目标 iOS 15.0），包含 QQ 表情透明边裁剪、单独表情尺寸及表情+文字间距修复。"
+          gh release create ios15-latest --target "$GITHUB_SHA" --title "QinglanChat iOS 15 (iPhone 6s) 构建" --notes "专为 iPhone 6s / iOS 15 兼容构建：最低系统版本 15.0，arm64，未签名 IPA。由 Xcode 16 / iOS 18 SDK 编译（部署目标 iOS 15.0），包含 3D Touch 主屏快捷操作（扫一扫 / 传文件 / 搜索 / 联系人）及 QQ 表情透明边裁剪、尺寸与间距修复。"
           gh release upload ios15-latest QinglanChat-unsigned-15SDK.ipa --clobber

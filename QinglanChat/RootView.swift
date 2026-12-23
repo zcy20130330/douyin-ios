@@ -103,9 +103,9 @@ struct PreviewRootView: View {
             case "settings", "profile":
                 ProfileView()
             case "astrabot-config":
-                NavigationStack { AstrabotConfigPage() }
+                QLNavigationStack { AstrabotConfigPage() }
             case "astrabot-plugins":
-                NavigationStack { AstrabotPluginsPage() }
+                QLNavigationStack { AstrabotPluginsPage() }
             case "transfer-file":
                 FileTransferSheet()
             case "group-manage", "friend-manage":
@@ -116,7 +116,7 @@ struct PreviewRootView: View {
                 }
             case "group-notice":
                 if let g = app.groups.first {
-                    NavigationStack {
+                    QLNavigationStack {
                         GroupNoticePage(groupId: g.groupId, groupName: app.groupTitle(g),
                                         canPublish: true, notices: $previewNotices)
                     }
@@ -133,7 +133,7 @@ struct PreviewRootView: View {
                 }
             case "group-admin":
                 if let g = app.groups.first {
-                    NavigationStack {
+                    QLNavigationStack {
                         GroupAdminPage(groupId: g.groupId, groupName: app.groupTitle(g),
                                        members: $previewMembers, isOwner: true)
                     }
@@ -142,18 +142,18 @@ struct PreviewRootView: View {
                     LoadingIndicator()
                 }
             case "group-join-requests":
-                NavigationStack {
+                QLNavigationStack {
                     GroupJoinRequestsPage(groupId: 612812383, groupName: "鼬子树")
                 }
                 .sheetDismissScope()
             case "friend-requests":
-                NavigationStack {
+                QLNavigationStack {
                     FriendRequestsPage()
                 }
                 .sheetDismissScope()
             case "chat-group", "chat-friend", "chat-cards", "chat-menu", "chat-menu-group", "chat-menu-member", "chat-menu-admin", "chat-locate", "chat-sticky":
                 TabView {
-                    NavigationStack {
+                    QLNavigationStack {
                         chatContent
                     }
                     .tabItem { Label("消息", systemImage: "bubble.left.and.bubble.right.fill") }

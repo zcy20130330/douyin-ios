@@ -5,10 +5,10 @@ struct ContactsView: View {
     @State private var showFriendRequests = false
 
     var body: some View {
-        NavigationStack {
+        QLNavigationStack {
             List {
                 ForEach(app.friends) { f in
-                    NavigationLink(value: ChatTarget(key: .friend(f.userId), title: f.displayName, avatar: f.avatar, isGroup: false)) {
+                    NavigationLink(destination: ChatView(target: ChatTarget(key: .friend(f.userId), title: f.displayName, avatar: f.avatar, isGroup: false))) {
                         FriendRow(friend: f)
                     }
                     .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
@@ -23,15 +23,12 @@ struct ContactsView: View {
                 }
             }
             .listStyle(.plain)
-            .scrollContentBackground(.hidden)
+            .qlScrollContentBackgroundHidden()
             .background(Color(.systemBackground))
             .navigationTitle("联系人")
             .navigationBarTitleDisplayMode(.large)
-            .navigationDestination(for: ChatTarget.self) { target in
-                ChatView(target: target)
-            }
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .navigationBarTrailing) {
                     Button {
                         showFriendRequests = true
                     } label: {
@@ -44,7 +41,7 @@ struct ContactsView: View {
                 }
             }
             .sheet(isPresented: $showFriendRequests) {
-                NavigationStack {
+                QLNavigationStack {
                     FriendRequestsPage()
                 }
                 .sheetDismissScope()

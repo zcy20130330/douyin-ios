@@ -44,7 +44,7 @@ struct ProfileView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        QLNavigationStack {
             List {
                 profileSection
                 consoleSection
@@ -427,21 +427,21 @@ struct ConsoleProviderKeySheet: View {
     }
 
     var body: some View {
-        NavigationStack {
+        QLNavigationStack {
             Form {
                 Section {
-                    LabeledContent("配置项", value: provider.displayLabel)
+                    QLabeledContent("配置项", value: provider.displayLabel)
                     if let t = provider.type, !t.isEmpty {
-                        LabeledContent("类型", value: t)
+                        QLabeledContent("类型", value: t)
                     }
                     if let m = provider.model, !m.isEmpty {
-                        LabeledContent("模型", value: m)
+                        QLabeledContent("模型", value: m)
                     }
                     if let b = provider.apiBase, !b.isEmpty {
-                        LabeledContent("接口", value: b)
+                        QLabeledContent("接口", value: b)
                     }
-                    LabeledContent("字段", value: provider.field ?? "key")
-                    LabeledContent("当前 Key", value: provider.keyMasked ?? "（未设置）")
+                    QLabeledContent("字段", value: provider.field ?? "key")
+                    QLabeledContent("当前 Key", value: provider.keyMasked ?? "（未设置）")
                 } header: {
                     Text("当前配置")
                 }
@@ -467,7 +467,7 @@ struct ConsoleProviderKeySheet: View {
                         HStack(spacing: 8) {
                             if saving { ProgressView() }
                             Text(saving ? "正在保存并重启机器人…" : "保存并重启机器人")
-                                .fontWeight(.semibold)
+                                .font(.body.weight(.semibold))
                         }
                         .frame(maxWidth: .infinity)
                     }
@@ -599,7 +599,7 @@ struct FriendInfoSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
+        QLNavigationStack {
             List {
                 Section {
                     HStack(spacing: 14) {
@@ -677,7 +677,7 @@ struct FriendInfoSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .sheetCloseButton()
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .navigationBarLeading) {
                     Button { showSendPicker = true } label: {
                         Image(systemName: "square.and.arrow.up")
                             .font(.system(size: 17, weight: .semibold))
@@ -726,16 +726,16 @@ struct FriendInfoSheet: View {
             if sex != nil || age != nil || birthday != nil || constellation != nil {
                 Section("资料") {
                     if let sex = sex {
-                        LabeledContent("性别", value: sex)
+                        QLabeledContent("性别", value: sex)
                     }
                     if let age = age {
-                        LabeledContent("年龄", value: "\(age)")
+                        QLabeledContent("年龄", value: "\(age)")
                     }
                     if let birthday = birthday {
-                        LabeledContent("生日", value: birthday)
+                        QLabeledContent("生日", value: birthday)
                     }
                     if let constellation = constellation {
-                        LabeledContent("星座", value: constellation)
+                        QLabeledContent("星座", value: constellation)
                     }
                 }
             }
@@ -811,7 +811,7 @@ struct QLTextEditSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
+        QLNavigationStack {
             Form {
                 Section {
                     if canEdit {
@@ -844,17 +844,17 @@ struct QLTextEditSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if canEdit {
-                    ToolbarItem(placement: .topBarLeading) {
+                    ToolbarItem(placement: .navigationBarLeading) {
                         Button("取消") { dismiss() }
                             .tint(Color.primary)
                             .disabled(saving)
                     }
-                    ToolbarItem(placement: .topBarTrailing) {
+                    ToolbarItem(placement: .navigationBarTrailing) {
                         if saving {
                             ProgressView()
                         } else {
                             Button("保存") { save() }
-                                .fontWeight(.semibold)
+                                .font(.body.weight(.semibold))
                                 .tint(Color.primary)
                                 .disabled(!canTapSave)
                         }
@@ -862,15 +862,14 @@ struct QLTextEditSheet: View {
                 }
             }
         }
-        .presentationDetents([.height(210)])
-        .presentationDragIndicator(.visible)
+        .qlSheetHeight(210)
         .onAppear {
             text = initialText
             if canEdit {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { focused = true }
             }
         }
-        .onChange(of: text) { _, _ in
+        .onChange(of: text) { _ in
             if errorText != nil { errorText = nil }
 
         }
@@ -968,7 +967,7 @@ struct FileTransferSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
+        QLNavigationStack {
             Group {
                 if sending {
                     VStack(spacing: 14) {
@@ -1196,7 +1195,7 @@ struct GroupChatInfoView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        QLNavigationStack {
             List {
                 Section {
                     headerRow
@@ -1353,7 +1352,7 @@ struct GroupChatInfoView: View {
             .navigationBarTitleDisplayMode(.inline)
             .sheetCloseButton()
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .navigationBarLeading) {
                     Button { showSendPicker = true } label: {
                         Image(systemName: "square.and.arrow.up")
                             .font(.system(size: 17, weight: .semibold))
@@ -2002,9 +2001,9 @@ struct GroupJoinRequestsPage: View {
         .navigationTitle("入群申请")
         .navigationBarTitleDisplayMode(.inline)
         .chevronBackButton()
-        .navigationDestination(item: $detailRequest) { req in
+        .background(QLItemNavigationLink(item: $detailRequest) { req in
             GroupJoinRequestDetailPage(request: req)
-        }
+        })
         .task { await autoLoad() }
         .alert("操作失败", isPresented: Binding(
             get: { errorText != nil && !requests.isEmpty },
@@ -2236,11 +2235,11 @@ struct FriendRequestsPage: View {
         .navigationTitle("好友申请")
         .navigationBarTitleDisplayMode(.inline)
         .sheetCloseButton()
-        .navigationDestination(item: $detailRequest) { req in
+        .background(QLItemNavigationLink(item: $detailRequest) { req in
             FriendRequestDetailPage(request: req)
-        }
+        })
         .task { await autoLoad() }
-        .onChange(of: app.friendRequestsRevision) { _, _ in
+        .onChange(of: app.friendRequestsRevision) { _ in
             Task { await load() }
         }
         .alert("操作失败", isPresented: Binding(
@@ -2454,7 +2453,7 @@ struct GroupMemberActionSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
+        QLNavigationStack {
             List {
                 Section {
                     MemberRow(member: current)
@@ -2664,7 +2663,7 @@ struct BanDurationPickerSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
+        QLNavigationStack {
             VStack(spacing: 14) {
                 Text("禁言 \(memberName)")
                     .font(.system(size: 15, weight: .medium))
@@ -2725,8 +2724,7 @@ struct BanDurationPickerSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .sheetCloseButton()
         }
-        .presentationDetents([.height(420)])
-        .presentationDragIndicator(.visible)
+        .qlSheetHeight(420)
         .onAppear {
             days = 0
             hours = 0
@@ -2754,7 +2752,7 @@ struct GroupMemberRemoveSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
+        QLNavigationStack {
             List {
                 Section {
                     ForEach(candidates) { m in
@@ -2852,13 +2850,14 @@ struct GroupInviteSheet: View {
     let groupName: String
     let avatar: String?
     @State private var copied = false
+    @State private var showShare = false
 
     private var shareText: String {
         "加入 QQ 群「\(groupName)」\n群号：\(groupId)"
     }
 
     var body: some View {
-        NavigationStack {
+        QLNavigationStack {
             Form {
                 Section {
                     HStack(spacing: 14) {
@@ -2877,7 +2876,9 @@ struct GroupInviteSheet: View {
                     } label: {
                         Label(copied ? "已复制群号" : "复制群号", systemImage: copied ? "checkmark.circle.fill" : "doc.on.doc")
                     }
-                    ShareLink(item: shareText) {
+                    Button {
+                        showShare = true
+                    } label: {
                         Image(systemName: "square.and.arrow.up")
                             .font(.system(size: 19, weight: .semibold))
                             .frame(maxWidth: .infinity)
@@ -2890,6 +2891,9 @@ struct GroupInviteSheet: View {
             .navigationTitle("邀请好友")
             .navigationBarTitleDisplayMode(.inline)
             .sheetCloseButton()
+        }
+        .sheet(isPresented: $showShare) {
+            ShareSheetView(text: shareText)
         }
     }
 }
@@ -2935,7 +2939,7 @@ struct GroupFilesSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
+        QLNavigationStack {
             Group {
                 if !hasSnapshot && (loading || errorText == nil) {
                     LoadingIndicator()
@@ -3336,7 +3340,7 @@ struct GroupAlbumSheet: View {
     private let cols = Array(repeating: GridItem(.flexible(), spacing: 3), count: 3)
 
     var body: some View {
-        NavigationStack {
+        QLNavigationStack {
             Group {
                 if photos.isEmpty {
                     Color(.systemGroupedBackground).ignoresSafeArea()
@@ -3430,7 +3434,7 @@ struct GroupNoticePage: View {
         .navigationTitle("群公告")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItem(placement: .navigationBarTrailing) {
                 if canPublish {
                     Button {
                         draft = ""
@@ -3445,7 +3449,7 @@ struct GroupNoticePage: View {
         .chevronBackButton()
         .task { await autoLoad() }
         .sheet(isPresented: $composing) {
-            NavigationStack {
+            QLNavigationStack {
                 Form {
                     Section {
                         TextEditor(text: $draft)
@@ -3606,7 +3610,7 @@ struct GroupEssenceSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
+        QLNavigationStack {
             List {
                 if !hasSnapshot && (loading || errorText == nil) {
                     Section {
@@ -3765,7 +3769,7 @@ struct SendToConversationSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
+        QLNavigationStack {
             List {
                 Section {
                     HStack(spacing: 12) {
@@ -3936,7 +3940,7 @@ struct ForwardMessageSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
+        QLNavigationStack {
             List {
                 Section("转发内容") {
                     HStack(spacing: 10) {

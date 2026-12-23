@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import CryptoKit
+import PhotosUI
 
 /// 统一的左上角返回按钮：只显示返回箭头，不显示上一页标题文字
 struct ChevronBackButton: View {
@@ -93,7 +94,7 @@ extension View {
         self
             .navigationBarBackButtonHidden(true)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .navigationBarTrailing) {
                     SheetCloseButton()
                 }
             }
@@ -112,11 +113,11 @@ private struct ChevronBackModifier: ViewModifier {
                     .allowsHitTesting(false)
             )
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .navigationBarLeading) {
                     ChevronBackButton()
                 }
                 if sheetDismissAction != nil {
-                    ToolbarItem(placement: .topBarTrailing) {
+                    ToolbarItem(placement: .navigationBarTrailing) {
                         SheetCloseButton()
                     }
                 }
@@ -581,5 +582,190 @@ struct ConversationRow: View {
         }
         .padding(.vertical, 0)
         .contentShape(Rectangle())
+    }
+}
+
+// MARK: - iOS 15 兼容组件
+
+/// iOS 16+ 使用 NavigationStack；iOS 15 回退到栈式 NavigationView。
+struct QLNavigationStack<Content: View>: View {
+    private let content: () -> Content
+
+    init(@ViewBuilder content: @escaping () -> Content) {
+        self.content = content
+    }
+
+    var body: some View {
+        if #available(iOS 16.0, *) {
+            NavigationStack { content() }
+        } else {
+            NavigationView { content() }
+                .navigationViewStyle(.stack)
+        }
+    }
+}
+
+/// LabeledContent 的 iOS 15 兼容实现。
+struct QLabeledContent<Content: View>: View {
+    let title: String
+    let content: Content
+
+    init(_ title: String, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.content = content()
+    }
+
+    init(_ title: String, value: String) where Content == Text {
+        self.title = title
+        self.content = Text(value)
+    }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(title)
+            Spacer(minLength: 8)
+            content
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.trailing)
+        }
+    }
+}
+
+/// 通过 isActive 驱动二级页面的导航链接，兼容 iOS 15/16+。
+struct QLItemNavigationLink<Item, Destination: View>: View {
+    @Binding var item: Item?
+    private let destination: (Item) -> Destination
+
+    init(item: Binding<Item?>, @ViewBuilder destination: @escaping (Item) -> Destination) {
+        self._item = item
+        self.destination = destination
+    }
+
+    var body: some View {
+        NavigationLink(
+            isActive: Binding(
+                get: { item != nil },
+                set: { active in if !active { item = nil } }
+            )
+        ) {
+            if let item = item {
+                destination(item)
+            } else {
+                EmptyView()
+            }
+        } label: {
+            EmptyView()
+        }
+        .hidden()
+    }
+}
+
+/// 兼容 iOS 15 的相册选择器（PHPicker，iOS 14+）。
+struct QLPhotoPicker: UIViewControllerRepresentable {
+    let onPicked: (UIImage) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIViewController(context: Context) -> PHPickerViewController {
+        var config = PHPickerConfiguration(photoLibrary: .shared())
+        config.filter = .images
+        config.selectionLimit = 1
+        let picker = PHPickerViewController(configuration: config)
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: PHPickerViewController, context: Context) {}
+
+    final class Coordinator: NSObject, PHPickerViewControllerDelegate {
+        let parent: QLPhotoPicker
+
+        init(_ parent: QLPhotoPicker) {
+            self.parent = parent
+        }
+
+        func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+            picker.dismiss(animated: true)
+            guard let result = results.first,
+                  result.itemProvider.canLoadObject(ofClass: UIImage.self) else { return }
+            result.itemProvider.loadObject(ofClass: UIImage.self) { object, _ in
+                guard let image = object as? UIImage else { return }
+                DispatchQueue.main.async {
+                    self.parent.onPicked(image)
+                }
+            }
+        }
+    }
+}
+
+/// 输入框兼容实现：iOS 16+ 支持纵向多行，iOS 15 退化为单行输入框。
+struct QLComposerTextField: View {
+    let placeholder: String
+    @Binding var text: String
+    let focus: FocusState<Bool>.Binding
+
+    var body: some View {
+        if #available(iOS 16.0, *) {
+            TextField(placeholder, text: $text, axis: .vertical)
+                .lineLimit(1...4)
+                .focused(focus)
+        } else {
+            TextField(placeholder, text: $text)
+                .focused(focus)
+        }
+    }
+}
+
+extension View {
+    /// iOS 16+ 隐藏 List/ScrollView 系统背景；iOS 15 无此接口。
+    @ViewBuilder
+    func qlScrollContentBackgroundHidden() -> some View {
+        if #available(iOS 16.0, *) {
+            self.scrollContentBackground(.hidden)
+        } else {
+            self
+        }
+    }
+
+    /// iOS 16+ 滑动收起键盘；iOS 15 保持系统默认行为。
+    @ViewBuilder
+    func qlScrollDismissesKeyboardInteractively() -> some View {
+        if #available(iOS 16.0, *) {
+            self.scrollDismissesKeyboard(.interactively)
+        } else {
+            self
+        }
+    }
+
+    /// iOS 17+ 首屏底部锚定；旧系统由聊天页手动滚动到底部兜底。
+    @ViewBuilder
+    func qlDefaultScrollAnchorBottomIfNeeded(_ enabled: Bool) -> some View {
+        if #available(iOS 17.0, *) {
+            self.defaultScrollAnchor(enabled ? UnitPoint.bottom : nil)
+        } else {
+            self
+        }
+    }
+
+    /// iOS 16+ 显式显示导航栏；iOS 15 默认即可见。
+    @ViewBuilder
+    func qlNavigationBarVisible() -> some View {
+        if #available(iOS 16.0, *) {
+            self.toolbar(.visible, for: .navigationBar)
+        } else {
+            self
+        }
+    }
+
+    /// iOS 16+ 底部弹层固定高度并显示拖动条；iOS 15 使用系统默认 sheet。
+    @ViewBuilder
+    func qlSheetHeight(_ height: CGFloat) -> some View {
+        if #available(iOS 16.0, *) {
+            self
+                .presentationDetents([.height(height)])
+                .presentationDragIndicator(.visible)
+        } else {
+            self
+        }
     }
 }

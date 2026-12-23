@@ -1480,7 +1480,11 @@ enum QQFaceTextBuilder {
                 if let f = QQFaceCatalog.face(name: name), let img = images[f.em] {
                     flush()
                     // 内联图片默认坐在基线上会偏高；裁掉透明边后按 19pt 显示，往下压 4.25pt 与系统 emoji 的圆脸中心对齐
-                    out = out + Text(Image(uiImage: img)).baselineOffset(-4.25)
+                    if #available(iOS 16.0, *) {
+                        out = out + Text(Image(uiImage: img)).baselineOffset(-4.25)
+                    } else {
+                        out = out + Text(Image(uiImage: img))
+                    }
                     idx = text.index(after: close)
                     continue
                 }

@@ -215,7 +215,7 @@ struct SearchView: View {
 
     var body: some View {
         let results = SearchResults(app: app, query: query)
-        NavigationStack {
+        QLNavigationStack {
             Group {
                 if isSubpage {
                     VStack(spacing: 0) {
@@ -249,12 +249,6 @@ struct SearchView: View {
             .ignoresSafeArea(.keyboard, edges: .bottom)
             .navigationTitle("搜索")
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索聊天记录、用户和群")
-            .navigationDestination(for: ChatTarget.self) { target in
-                ChatView(target: target)
-            }
-            .navigationDestination(for: ChatOpenRoute.self) { route in
-                ChatView(target: route.target, initialMessageId: route.initialMessageId)
-            }
             .task { await app.refreshSearchIndex(showError: false) }
 
         }
@@ -302,7 +296,7 @@ struct SearchView: View {
                 if !results.friends.isEmpty {
                     Section {
                         ForEach(results.friends) { f in
-                            NavigationLink(value: app.target(for: .friend(f.userId))) {
+                            NavigationLink(destination: ChatView(target: app.target(for: .friend(f.userId)))) {
                                 SearchContactRow(friend: f, query: results.query)
                             }
                         }
@@ -314,7 +308,7 @@ struct SearchView: View {
                 if !results.groups.isEmpty {
                     Section {
                         ForEach(results.groups) { hit in
-                            NavigationLink(value: app.target(for: .group(hit.group.groupId))) {
+                            NavigationLink(destination: ChatView(target: app.target(for: .group(hit.group.groupId)))) {
                                 SearchGroupHitRow(hit: hit, query: results.query)
                             }
                         }
@@ -326,7 +320,7 @@ struct SearchView: View {
                 if !results.threads.isEmpty {
                     Section {
                         ForEach(results.threads) { thread in
-                            NavigationLink(value: ChatOpenRoute(target: thread.target,
+                            NavigationLink(destination: ChatView(target: thread.target,
                                                                initialMessageId: thread.messages.first?.id)) {
                                 SearchThreadRow(thread: thread, query: results.query)
                             }
@@ -470,19 +464,19 @@ struct SearchCategoryResultsList: View {
                 switch category {
                 case .contacts:
                     ForEach(results.friends) { f in
-                        NavigationLink(value: app.target(for: .friend(f.userId))) {
+                        NavigationLink(destination: ChatView(target: app.target(for: .friend(f.userId)))) {
                             SearchContactRow(friend: f, query: results.query)
                         }
                     }
                 case .groups:
                     ForEach(results.groups) { hit in
-                        NavigationLink(value: app.target(for: .group(hit.group.groupId))) {
+                        NavigationLink(destination: ChatView(target: app.target(for: .group(hit.group.groupId)))) {
                             SearchGroupHitRow(hit: hit, query: results.query)
                         }
                     }
                 case .messages:
                     ForEach(results.threads) { thread in
-                        NavigationLink(value: ChatOpenRoute(target: thread.target,
+                        NavigationLink(destination: ChatView(target: thread.target,
                                                            initialMessageId: thread.messages.first?.id)) {
                             SearchThreadRow(thread: thread, query: results.query)
                         }
@@ -531,14 +525,14 @@ struct SearchThreadDetailList: View {
         let thread = results.threads.first(where: { $0.target.key == target.key })
         List {
             Section {
-                NavigationLink(value: ChatOpenRoute(target: target, initialMessageId: nil)) {
+                NavigationLink(destination: ChatView(target: target, initialMessageId: nil)) {
                     SearchThreadDetailHeader(target: target, query: query)
                 }
             }
 
             Section {
                 ForEach(thread?.messages ?? []) { msg in
-                    NavigationLink(value: ChatOpenRoute(target: target, initialMessageId: msg.id)) {
+                    NavigationLink(destination: ChatView(target: target, initialMessageId: msg.id)) {
                         SearchMessageHitRow(message: msg, fallbackAvatar: target.avatar, query: results.query)
                     }
                 }

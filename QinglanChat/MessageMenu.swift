@@ -67,7 +67,7 @@ struct MessageInfoSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
+        QLNavigationStack {
             List {
                 Section("发送者") {
                     HStack(spacing: 12) {

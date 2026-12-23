@@ -1,0 +1,77 @@
+name: Build QinglanChat iOS 15 (iPhone 6s)
+
+on:
+  push:
+    branches: [ qinglan-chat-ios ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  ipa-ios15:
+    name: Build IPA (iPhone 6s / iOS 15)
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode 16 and show SDK info
+        run: |
+          ls -d /Applications/Xcode*.app 2>/dev/null || true
+          X="$(ls -d /Applications/Xcode_16*.app 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [ -n "$X" ]; then sudo xcode-select -s "$X"; fi
+          xcodebuild -version
+          echo "iOS SDK: $(xcrun --sdk iphoneos --show-sdk-version)"
+          echo "SDK_VERSION=$(xcrun --sdk iphoneos --show-sdk-version)" >> "$GITHUB_ENV"
+
+      - name: Build unsigned IPA (iOS 15 deployment target)
+        run: |
+          set -o pipefail
+          BUILD_DIR="$(pwd)/build/ios15" \
+          DERIVED_DATA="$(pwd)/build/ios15/DerivedData" \
+          IPA_PATH="$(pwd)/build/ios15/QinglanChat-unsigned-15SDK.ipa" \
+          DEPLOYMENT_TARGET=15.0 \
+          bash ./build_unsign_ipa.sh 2>&1 | tee build-ios15-ipa.log
+
+      - name: Report IPA build errors
+        if: failure()
+        run: |
+          if [ -f build-ios15-ipa.log ]; then
+            grep -E "error:|fatal error:" build-ios15-ipa.log | head -n 40 | while IFS= read -r line; do
+              echo "::error title=iOS15 IPA compile::$line"
+            done
+          fi
+
+      - name: Verify deployment target and architecture
+        run: |
+          set -euo pipefail
+          APP="$(pwd)/build/ios15/DerivedData/Build/Products/Release-iphoneos/QinglanChat.app"
+          echo "MinimumOSVersion: $(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$APP/Info.plist")"
+          /usr/bin/lipo -info "$APP/QinglanChat"
+          unzip -l build/ios15/QinglanChat-unsigned-15SDK.ipa | head -n 20
+
+      - name: Upload iOS 15 IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: QinglanChat-unsigned-15SDK
+          path: build/ios15/QinglanChat-unsigned-15SDK.ipa
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish iOS 15 IPA release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          NOTES="专为 iPhone 6s / iOS 15 兼容构建：最低系统版本 15.0，arm64，未签名 IPA。使用 Xcode 16（iOS ${SDK_VERSION} SDK）编译，部署目标设为 iOS 15.0。"
+          gh release delete ios15-latest --yes --cleanup-tag || true
+          for i in 1 2 3 4 5; do
+            CODE="$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$GH_REPO/git/ref/tags/ios15-latest" || true)"
+            if [ "$CODE" = "404" ]; then break; fi
+            sleep 2
+          done
+          gh release create ios15-latest --target "$GITHUB_SHA" --title "QinglanChat iOS 15 (iPhone 6s) 构建" --notes "$NOTES"
+          gh release upload ios15-latest build/ios15/QinglanChat-unsigned-15SDK.ipa --clobber

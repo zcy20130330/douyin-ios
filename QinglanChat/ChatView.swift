@@ -19,7 +19,6 @@ struct ChatView: View {
     @State private var olderArmed = false
     @State private var pendingInitialLocate: Bool
     @State private var highlightedMessageId: Int? = nil
-    @State private var photoItem: PhotosPickerItem? = nil
     @State private var showPhotoPicker = false
     @State private var showCamera = false
     @State private var showFileImporter = false
@@ -356,8 +355,8 @@ struct ChatView: View {
                 .background(Theme.bg)
                 // iOS 17+：首次打开聊天直接锚定在最底部，不满一屏也贴底；
                 // 首屏定位完成后解除锚定，新消息是否跟随底部由下方 onChange 按“当前是否在底部”决定
-                .defaultScrollAnchor(didFinishInitialScroll ? nil : UnitPoint.bottom)
-                .scrollDismissesKeyboard(.interactively)
+                .qlDefaultScrollAnchorBottomIfNeeded(!didFinishInitialScroll)
+                .qlScrollDismissesKeyboardInteractively()
                 .refreshable {
                     await app.reloadConversation(target.key)
                 }
@@ -368,7 +367,7 @@ struct ChatView: View {
                     if frames != rowFrames { rowFrames = frames }
                     resetNewMessageStateIfAtBottom(frames: frames)
                 }
-                .onChange(of: lastMessageId) { _, newId in
+                .onChange(of: lastMessageId) { newId in
                     guard let newId = newId, !pendingInitialLocate, didFinishInitialScroll else { return }
                     let shouldFollow = isNearBottomBeforeAppend(newId: newId)
                     if shouldFollow {
@@ -415,7 +414,12 @@ struct ChatView: View {
                     }
                     if !located {
                         pendingInitialLocate = false
-                        // 首帧已通过 defaultScrollAnchor(.bottom) 贴在底部，不再二次滚动
+                        if #available(iOS 17.0, *) {
+                            // 首帧已通过 defaultScrollAnchor(.bottom) 贴在底部，不再二次滚动
+                        } else if let lastId = app.messages(for: target.key).last?.id {
+                            try? await Task.sleep(nanoseconds: 60_000_000)
+                            proxy.scrollTo(lastId, anchor: .bottom)
+                        }
                     }
                     didFinishInitialScroll = true
                     let previewPage = UserDefaults.standard.string(forKey: "QLPreview") ?? ""
@@ -440,7 +444,7 @@ struct ChatView: View {
                         }
                 }
                 .onAppear { scrollRootTopGlobal = scrollGlobalMinY }
-                .onChange(of: scrollGlobalMinY) { _, newValue in
+                .onChange(of: scrollGlobalMinY) { newValue in
                     scrollRootTopGlobal = newValue
                 }
                     }
@@ -456,14 +460,14 @@ struct ChatView: View {
                 app.prefetchGroupNames(in: messages, groupId: gid)
             }
         }
-        .onChange(of: target.key) { _, _ in
+        .onChange(of: target.key) { _ in
             rowFrames = [:]
             composerTopGlobal = .greatestFiniteMagnitude
             newMessagesAnchorId = nil
             newMessagesWhileAway = 0
             didFinishInitialScroll = false
         }
-        .toolbar(.visible, for: .navigationBar)
+        .qlNavigationBarVisible()
         // 标签栏不再用系统隐藏：由 TabBarFadeHost 随转场渐隐/渐显
         .background(
             TabBarFadeHost()
@@ -474,7 +478,7 @@ struct ChatView: View {
         .navigationBarTitleDisplayMode(.inline)
         .chevronBackButton()
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItem(placement: .navigationBarTrailing) {
                 chatMenuButton
             }
         }
@@ -504,8 +508,11 @@ struct ChatView: View {
             ForwardMessagesSheet(forwardId: item.id)
                 .sheetDismissScope()
         }
-        .photosPicker(isPresented: $showPhotoPicker, selection: $photoItem,
-                      matching: .images, photoLibrary: .shared())
+        .sheet(isPresented: $showPhotoPicker) {
+            QLPhotoPicker { image in
+                handleCaptured(image)
+            }
+        }
         .fullScreenCover(isPresented: $showCamera) {
             CameraPicker { image in
                 showCamera = false
@@ -535,9 +542,6 @@ struct ChatView: View {
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
             }
-        }
-        .onChange(of: photoItem) { _, newItem in
-            handlePicked(newItem)
         }
         .alert("提示", isPresented: Binding(
             get: { errorText != nil },
@@ -683,9 +687,7 @@ struct ChatView: View {
             .disabled(uploading || sending)
             .accessibilityLabel("添加附件")
 
-            TextField(replyTarget == nil ? "发消息…" : "回复…", text: $input, axis: .vertical)
-                .focused($inputFocused)
-                .lineLimit(1...4)
+            QLComposerTextField(placeholder: replyTarget == nil ? "发消息…" : "回复…", text: $input, focus: $inputFocused)
                 .font(.system(size: 15.5))
                 .padding(.horizontal, 14)
                 .padding(.vertical, 9)
@@ -822,26 +824,8 @@ struct ChatView: View {
         // 不再使用自定义浮层提示，操作结果以界面本身变化为准
     }
 
-    private func handlePicked(_ item: PhotosPickerItem?) {
-        guard let item = item, !uploading else { return }
-        uploading = true
-        uploadLabel = "正在发送图片…"
-        photoItem = nil
-        Task { @MainActor in
-            defer { uploading = false }
-            do {
-                guard let data = try await item.loadTransferable(type: Data.self) else {
-                    return
-                }
-                let type = item.supportedContentTypes.first
-                let mime = type?.preferredMIMEType ?? "image/jpeg"
-                let ext = type?.preferredFilenameExtension ?? "jpg"
-                let filename = "photo-\(Int(Date().timeIntervalSince1970)).\(ext)"
-                try await app.sendImage(data: data, filename: filename, mime: mime, to: target.key)
-            } catch {
-                if error.isOfflineError { errorText = error.localizedDescription }
-            }
-        }
+    private func handlePickedImage(_ image: UIImage) {
+        handleCaptured(image)
     }
 
     private func handleCaptured(_ image: UIImage) {
@@ -956,7 +940,7 @@ private struct ForwardMessagesSheet: View {
     @State private var errorText: String?
 
     var body: some View {
-        NavigationStack {
+        QLNavigationStack {
             Group {
                 if loading {
                     VStack(spacing: 10) {
@@ -1018,7 +1002,7 @@ private struct ForwardMessagesSheet: View {
             .navigationTitle("聊天记录")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .navigationBarTrailing) {
                     Button("关闭") { dismiss() }
                 }
             }

@@ -19,7 +19,12 @@ xcrun --sdk iphoneos --show-sdk-version | awk '{print "iOS SDK: "$0}'
 rm -rf "$BUILD_DIR/Payload" "$IPA"
 mkdir -p "$BUILD_DIR"
 
-echo "== 构建 $SCHEME ($CONFIGURATION) =="
+TARGET_SETTING=""
+if [ -n "${DEPLOYMENT_TARGET:-}" ]; then
+  TARGET_SETTING="IPHONEOS_DEPLOYMENT_TARGET=$DEPLOYMENT_TARGET"
+fi
+
+echo "== 构建 $SCHEME ($CONFIGURATION${DEPLOYMENT_TARGET:+, iOS $DEPLOYMENT_TARGET+}）=="
 xcodebuild \
   -project "$PROJECT" \
   -scheme "$SCHEME" \
@@ -32,6 +37,7 @@ xcodebuild \
   CODE_SIGNING_REQUIRED=NO \
   CODE_SIGN_IDENTITY="" \
   DEVELOPMENT_TEAM="" \
+  $TARGET_SETTING \
   build
 
 if [ ! -d "$APP" ]; then

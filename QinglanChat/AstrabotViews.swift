@@ -71,13 +71,13 @@ struct AstrabotPluginsPage: View {
             }
         }
         .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
+        .qlScrollContentBackgroundHidden()
         .background(Theme.bg)
         .navigationTitle("插件管理")
         .navigationBarTitleDisplayMode(.inline)
         .chevronBackButton()
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItem(placement: .navigationBarTrailing) {
                 Button {
                     Task { await load() }
                 } label: {
@@ -276,14 +276,14 @@ private struct AstrabotPluginDetailSheet: View {
     @State private var message: String? = nil
 
     var body: some View {
-        NavigationStack {
+        QLNavigationStack {
             Form {
                 Section("插件信息") {
-                    LabeledContent("名称", value: plugin.name)
-                    LabeledContent("插件 ID", value: plugin.id)
-                    if !plugin.version.isEmpty { LabeledContent("版本", value: plugin.version) }
-                    if !plugin.author.isEmpty { LabeledContent("作者", value: plugin.author) }
-                    LabeledContent("状态", value: plugin.failed ? "加载失败" : (plugin.enabled ? "已启用" : "已停用"))
+                    QLabeledContent("名称", value: plugin.name)
+                    QLabeledContent("插件 ID", value: plugin.id)
+                    if !plugin.version.isEmpty { QLabeledContent("版本", value: plugin.version) }
+                    if !plugin.author.isEmpty { QLabeledContent("作者", value: plugin.author) }
+                    QLabeledContent("状态", value: plugin.failed ? "加载失败" : (plugin.enabled ? "已启用" : "已停用"))
                 }
                 if !plugin.desc.isEmpty {
                     Section("简介") {
@@ -452,18 +452,18 @@ struct AstrabotConfigPage: View {
             }
 
             Section("当前状态") {
-                LabeledContent("连接参数") {
+                QLabeledContent("连接参数") {
                     Text((isDemoPreview || app.settings.astrabotConfigured) ? "已配置" : "未配置")
                         .foregroundStyle((isDemoPreview || app.settings.astrabotConfigured) ? Theme.brand : .secondary)
                 }
-                LabeledContent("默认用户名") {
+                QLabeledContent("默认用户名") {
                     Text(app.settings.astrabotUsername.isEmpty ? "qinglan" : app.settings.astrabotUsername)
                         .foregroundStyle(.secondary)
                 }
-                LabeledContent("配置文件") {
+                QLabeledContent("配置文件") {
                     Text(selectedProfileName).foregroundStyle(.secondary)
                 }
-                LabeledContent("人格") {
+                QLabeledContent("人格") {
                     Text(selectedPersonaName).foregroundStyle(.secondary)
                 }
                 NavigationLink {
@@ -473,7 +473,7 @@ struct AstrabotConfigPage: View {
                 }
             }
         }
-        .scrollContentBackground(.hidden)
+        .qlScrollContentBackgroundHidden()
         .background(Theme.bg)
         .navigationTitle("Astrabot 配置项")
         .navigationBarTitleDisplayMode(.inline)

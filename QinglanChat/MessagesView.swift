@@ -5,10 +5,9 @@ struct MessagesView: View {
     @State private var showFileTransfer = false
     @State private var showScanner = false
     @State private var showProfile = false
-    @State private var path: [ChatTarget] = []
 
     var body: some View {
-        NavigationStack(path: $path) {
+        QLNavigationStack {
             VStack(spacing: 0) {
                 if let err = app.bannerError {
                     errorBanner(err)
@@ -18,17 +17,14 @@ struct MessagesView: View {
             .background(Color(.systemBackground))
             .navigationTitle("消息")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar(.visible, for: .navigationBar)
+            .qlNavigationBarVisible()
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .navigationBarLeading) {
                     profileToolbarButton
                 }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .navigationBarTrailing) {
                     plusToolbarMenu
                 }
-            }
-            .navigationDestination(for: ChatTarget.self) { target in
-                ChatView(target: target)
             }
         }
         .sheet(isPresented: $showFileTransfer) { FileTransferSheet().sheetDismissScope() }
@@ -120,9 +116,7 @@ struct MessagesView: View {
             } else {
                 List {
                     ForEach(app.conversations) { conv in
-                        Button {
-                            path.append(app.target(for: conv.key))
-                        } label: {
+                        NavigationLink(destination: ChatView(target: app.target(for: conv.key))) {
                             ConversationRow(conv: conv)
                         }
                         .buttonStyle(.plain)
@@ -133,7 +127,7 @@ struct MessagesView: View {
                 }
                 .listStyle(.plain)
                 .environment(\.defaultMinListRowHeight, 0)
-                .scrollContentBackground(.hidden)
+                .qlScrollContentBackgroundHidden()
                 .background(Color(.systemBackground))
                 .refreshable { await app.refreshAll() }
             }

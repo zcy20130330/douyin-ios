@@ -1,5 +1,6 @@
 package com.qinglan.chat.ui
 
+import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -50,7 +51,6 @@ import androidx.compose.material.icons.filled.EmojiEmotions
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Share
@@ -192,6 +192,43 @@ fun ChatScreen(
     var showAttachMenu by remember { mutableStateOf(false) }
     var cameraUri by remember { mutableStateOf<Uri?>(null) }
     var savingMedia by remember { mutableStateOf(false) }
+    var savingFile by remember { mutableStateOf(false) }
+    var pendingSaveFile by remember { mutableStateOf<Pair<File, String>?>(null) }
+    val saveFileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val pending = pendingSaveFile
+        pendingSaveFile = null
+        if (result.resultCode == Activity.RESULT_OK && pending != null) {
+            val uri = result.data?.data
+            if (uri != null) {
+                scope.launch {
+                    val ok = withContext(Dispatchers.IO) {
+                        try {
+                            context.contentResolver.openOutputStream(uri)?.use { out ->
+                                pending.first.inputStream().use { it.copyTo(out) }
+                            }
+                            true
+                        } catch (_: Exception) {
+                            false
+                        }
+                    }
+                    Toast.makeText(context, if (ok) "已保存" else "保存失败", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+    val launchSaveFilePicker: (File, String, String) -> Unit = { file, name, mime ->
+        pendingSaveFile = file to name
+        try {
+            saveFileLauncher.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = mime
+                putExtra(Intent.EXTRA_TITLE, FileDownloader.sanitizeFileName(name))
+            })
+        } catch (_: Exception) {
+            pendingSaveFile = null
+            Toast.makeText(context, "无法选择保存位置", Toast.LENGTH_SHORT).show()
+        }
+    }
     var mentionDismissedFor by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
 
@@ -622,20 +659,6 @@ fun ChatScreen(
                     }
                     menuMsg = null
                 }
-                val messageLink = remember(msg) {
-                    Regex("https?://[^\\s\\u4e00-\\u9fff]+").find(QQTextResolver.resolveDisplayText(msg, state))?.value
-                        ?.trimEnd('.', ',', '!', '?', ')', ']', ';', ':', '，', '。', '！', '？')
-                }
-                if (!messageLink.isNullOrBlank()) {
-                    ActionRow(Icons.Filled.OpenInBrowser, "在浏览器中打开链接") {
-                        menuMsg = null
-                        try {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(messageLink)))
-                        } catch (_: Exception) {
-                            Toast.makeText(context, "没有可用的浏览器", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                }
                 val saveUrl = msg.videoUrl ?: msg.imageUrl
                 if (!saveUrl.isNullOrBlank() && !savingMedia) {
                     ActionRow(Icons.Filled.Download, "保存") {
@@ -644,7 +667,25 @@ fun ChatScreen(
                         scope.launch {
                             val ok = MediaSaver.saveToGallery(context, saveUrl, msg.videoUrl != null)
                             savingMedia = false
-                            Toast.makeText(context, if (ok) "已保存到相册" else "保存失败", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, if (ok) "已保存" else "保存失败", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+                val fileSeg = msg.fileSegment
+                if (fileSeg != null && !savingFile) {
+                    ActionRow(Icons.Filled.Download, "保存") {
+                        menuMsg = null
+                        savingFile = true
+                        scope.launch {
+                            val file = try { FileDownloader.downloadCached(context, fileSeg, target) } catch (_: Exception) { null }
+                            savingFile = false
+                            if (file != null) {
+                                val name = FileDownloader.fileName(fileSeg)
+                                val mime = FileDownloader.resolveMime(fileSeg.str("mime") ?: fileSeg.str("mime_type"), name)
+                                launchSaveFilePicker(file, name, mime)
+                            } else {
+                                Toast.makeText(context, "保存失败", Toast.LENGTH_SHORT).show()
+                            }
                         }
                     }
                 }
@@ -861,11 +902,11 @@ fun ChatScreen(
                                 scope.launch {
                                     val ok = MediaSaver.saveToGallery(context, url, false)
                                     savingMedia = false
-                                    Toast.makeText(context, if (ok) "已保存到相册" else "保存失败", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, if (ok) "已保存" else "保存失败", Toast.LENGTH_SHORT).show()
                                 }
                             }
                         }) {
-                            Icon(Icons.Filled.Download, contentDescription = "保存到相册", tint = Color.White)
+                            Icon(Icons.Filled.Download, contentDescription = "保存", tint = Color.White)
                         }
                     }
                     Surface(color = Color.Black.copy(alpha = 0.5f), shape = RoundedCornerShape(50)) {

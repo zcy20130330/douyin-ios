@@ -2,6 +2,7 @@ package com.qinglan.chat.data
 
 import org.json.JSONArray
 import org.json.JSONObject
+import org.json.JSONTokener
 import java.util.Base64
 import java.util.UUID
 
@@ -232,7 +233,7 @@ data class ChatMessage(
             return HttpClient.normalizeUrl(seg.str("url")) ?: HttpClient.normalizeUrl(seg.str("file"))
         }
 
-    val card: QQCard? get() = MessageParser.parseCard(jsonSegment)
+    val card: QQCard? get() = MessageParser.parseCard(this)
     val contactCard: QQContactCard? get() {
         val seg = contactSegment ?: return null
         val id = seg.str("id") ?: seg.str("qq") ?: return null
@@ -319,8 +320,9 @@ object MessageParser {
             else -> "l${UUID.randomUUID()}"
         }
         val time = obj.optIntFlex("time") ?: (System.currentTimeMillis() / 1000).toInt()
+        val rawMessage = obj.optStringOrNull("raw_message")
         val reply = segments.firstOrNull { it.type == "reply" }
-        val card = parseCard(segments.firstOrNull { it.type == "json" })
+        val card = parseCardMessage(segments, rawMessage, rawText)
         val contact = segments.firstOrNull { it.type == "contact" }
         val md = parseMarkdown(segments.firstOrNull { it.type == "markdown" })
         val image = segments.firstOrNull { it.type == "image" }
@@ -330,6 +332,7 @@ object MessageParser {
         val record = segments.firstOrNull { it.type == "record" }
         val forward = segments.firstOrNull { it.type == "forward" }
         val display = when {
+            card != null && (normalizedText.isBlank() || normalizedText == "[卡片消息]") -> card.headline
             normalizedText.isNotEmpty() -> normalizedText
             card != null -> card.headline
             contact != null -> "[个人名片]"
@@ -363,55 +366,127 @@ object MessageParser {
             time = time,
             rawText = rawText,
             displayText = display,
-            rawMessage = obj.optStringOrNull("raw_message"),
+            rawMessage = rawMessage,
             segments = segments,
             replyTo = obj.optLongFlex("reply_to") ?: reply?.str("id")?.toLongOrNull(),
             systemEventIcon = obj.optStringOrNull("system_event_icon")
         )
     }
 
+    fun parseCard(msg: ChatMessage): QQCard? =
+        parseCardMessage(msg.segments, msg.rawMessage, msg.rawText)
+
     fun parseCard(seg: MessageSegment?): QQCard? {
         if (seg == null) return null
-        val raw = seg.str("data") ?: return null
-        val root = try { JSONObject(raw) } catch (_: Exception) { return null }
-        val app = root.optStringOrNull("app").orEmpty()
-        val prompt = root.optStringOrNull("prompt").orEmpty()
-        val meta = root.optJSONObject("meta")
-        var title = ""
-        var desc = ""
-        var preview: String? = null
-        var jump: String? = null
-        var tag: String? = null
-
-        fun pick(o: JSONObject, vararg keys: String): String? {
-            for (k in keys) {
-                val s = o.optStringOrNull(k)?.trim()
-                if (!s.isNullOrEmpty() && s != "0") return s
-            }
-            return null
+        val payload = seg.str("data") ?: seg.str("content") ?: seg.str("url") ?: return null
+        return when (seg.type.lowercase()) {
+            "json" -> parseCardJSON(payload)
+            "xml" -> parseCardXML(payload)
+            else -> parseCardJSON(payload) ?: parseCardXML(payload)
         }
+    }
 
-        if (meta != null) {
-            val it = meta.keys()
-            while (it.hasNext()) {
-                val value = meta.optJSONObject(it.next()) ?: continue
-                title = title.ifEmpty { decodeMaybe(value.optStringOrNull("title")) ?: "" }
-                desc = desc.ifEmpty {
-                    decodeMaybe(value.optStringOrNull("desc"))
-                        ?: decodeMaybe(value.optStringOrNull("text"))
-                        ?: decodeMaybe(value.optStringOrNull("summary"))
-                        ?: ""
+    private fun parseCardMessage(segments: List<MessageSegment>, rawMessage: String?, rawText: String?): QQCard? {
+        val seg = segments.firstOrNull { it.type == "json" || it.type == "xml" }
+        if (seg != null) {
+            val payload = seg.str("data") ?: seg.str("content") ?: seg.str("url") ?: ""
+            val card = if (seg.type == "xml") parseCardXML(payload) else parseCardJSON(payload)
+            if (card != null) return card
+        }
+        val raw = rawMessage?.takeIf { it.isNotBlank() }
+        if (raw != null) {
+            if (raw.contains("[CQ:json", true) || raw.contains("[CQ:xml", true)) {
+                parseCardCQ(raw)?.let { return it }
+            }
+            val trimmed = raw.trim()
+            if (trimmed.startsWith("{")) parseCardJSON(trimmed)?.let { return it }
+            if (trimmed.contains("<msg", true) || trimmed.contains("<item", true)) parseCardXML(trimmed)?.let { return it }
+        }
+        val text = rawText?.trim().orEmpty()
+        if (text.startsWith("{")) parseCardJSON(text)?.let { return it }
+        if (text.contains("<msg", true) || text.contains("<item", true)) parseCardXML(text)?.let { return it }
+        return null
+    }
+
+    private fun parseCardJSON(raw: String): QQCard? {
+        val cleaned = raw.trim()
+        if (cleaned.isEmpty()) return null
+        val parsed = try { JSONTokener(cleaned).nextValue() } catch (_: Exception) { return null }
+        if (parsed is String) return parseCardJSON(parsed)
+        val root = parsed as? JSONObject ?: return null
+        if (!root.has("meta") && !root.has("prompt") && !root.has("app") &&
+            !root.has("view") && !root.has("desc") && !root.has("title")
+        ) return null
+
+        var meta = JSONObject()
+        var metaKey = ""
+        val metaRoot = root.optJSONObject("meta")
+        if (metaRoot != null) {
+            val keys = metaRoot.keys().asSequence().toList().sorted()
+            for (key in keys) {
+                val dict = metaRoot.optJSONObject(key) ?: continue
+                meta = dict
+                metaKey = key
+                if (!dict.has("title") && !dict.has("desc")) {
+                    val inner = dict.keys().asSequence().mapNotNull { dict.optJSONObject(it) }.firstOrNull()
+                    if (inner != null) meta = inner
                 }
-                preview = preview ?: pick(value, "preview", "cover", "icon", "image", "pic", "picUrl")
-                jump = jump ?: pick(value, "jumpUrl", "jump_url", "qqdocurl", "url")
-                tag = tag ?: pick(value, "tag", "tagName", "source", "appName", "title")
+                break
             }
         }
-        val cleanDesc = desc.replace(Regex("\\s+"), " ").trim()
-        val cleanTitle = title.replace(Regex("\\s+"), " ").trim()
-        val finalTitle = cleanTitle.ifEmpty { prompt.ifEmpty { cleanDesc }.take(32) }
-        val finalDesc = if (cleanTitle.isNotEmpty()) cleanDesc else ""
-        val finalTag = tag?.takeIf { it != cleanTitle } ?: when {
+        var title = cardString(meta, "title")
+        var desc = cardString(meta, "desc", "summary", "description")
+        var tag = cardString(meta, "tag", "tagName", "source", "appName", "app_name")
+        val preview = cardString(meta, "preview", "cover", "picUrl", "pic", "image")
+        val jumpPrimary = cardString(meta, "jumpUrl", "qqdocurl", "jump_url", "url", "musicUrl")
+        val jumpFallback = cardString(meta, "legacyUrl", "pcJumpUrl")
+        val app = root.optStringOrNull("app").orEmpty().lowercase()
+        val view = root.optStringOrNull("view").orEmpty().lowercase()
+        val metaKeyLower = metaKey.lowercase()
+
+        // 群公告卡片（com.tencent.mannounce）：title / text 是 Base64 编码的 UTF-8 文本
+        if (app.contains("mannounce") || metaKeyLower.contains("mannounce")) {
+            decodeCardBase64Text(cardString(meta, "title"))?.let { if (it.isNotBlank()) title = it }
+            decodeCardBase64Text(cardString(meta, "text", "desc", "summary", "content"))?.let { if (it.isNotBlank()) desc = it }
+            if (tag.isBlank()) tag = "群公告"
+        }
+        // 腾讯频道 / 群相册卡片（com.tencent.feed.lua）
+        if (app.contains("feed") || metaKeyLower == "feed") {
+            if (desc.isBlank()) desc = cardString(meta, "forwardMessage", "subTitle", "tip")
+            if (desc.isBlank() && meta.optBoolFlex("isVideo") == true) desc = "视频"
+        }
+        // QQ 空间说说（com.tencent.miniapp.lua）
+        if (app.contains("miniapp.lua") || metaKeyLower == "miniapp") {
+            val source = cardString(meta, "source")
+            if (source.isNotBlank()) {
+                tag = if (tag.isBlank()) source else if (!tag.contains(source)) "$tag · $source" else tag
+            }
+        }
+        // 链接优先取 http(s)，避免 mqzone:// / mqqapi:// 等无法打开
+        val jump = when {
+            jumpPrimary.startsWith("http", true) -> jumpPrimary
+            jumpFallback.startsWith("http", true) -> jumpFallback
+            jumpPrimary.isNotBlank() -> jumpPrimary
+            else -> jumpFallback
+        }
+        val isMini = metaKey.startsWith("detail") || app.contains("miniapp") || view.contains("miniapp")
+        if (isMini && title.isNotBlank() && desc.isNotBlank()) {
+            // 小程序卡片：title 是应用名（例如“哔哩哔哩”），desc 才是正文标题
+            if (tag.isBlank()) tag = title
+            title = desc
+            desc = ""
+        } else if (title.isBlank() && desc.isBlank()) {
+            val prompt = stripCardPromptPrefix(root.optStringOrNull("prompt").orEmpty())
+            if (prompt.isNotBlank()) title = prompt
+        }
+        if (title.isBlank() && desc.isNotBlank()) {
+            title = desc
+            desc = ""
+        }
+        title = title.replace(Regex("\\s+"), " ").trim()
+        desc = desc.replace(Regex("\\s+"), " ").trim()
+        if (title.isBlank() && desc.isBlank()) return null
+        val finalTag = tag.takeIf { it.isNotBlank() && it != title } ?: when {
             app.startsWith("com.tencent.") && app.contains("news") -> "QQ 看点"
             app.contains("feed") -> "群相册"
             app.contains("mannounce") -> "群公告"
@@ -419,13 +494,112 @@ object MessageParser {
         }
         return QQCard(
             app = app,
-            title = finalTitle,
-            desc = finalDesc,
+            title = title,
+            desc = desc,
             tag = finalTag,
-            previewUrl = HttpClient.normalizeUrl(preview),
-            jumpUrl = jump
+            previewUrl = normalizeCardUrl(preview),
+            jumpUrl = normalizeCardUrl(jump)
         )
     }
+
+    // XML 卡片（structmsg）
+    private fun parseCardXML(raw: String): QQCard? {
+        val decoded = decodeCardEntities(raw)
+        if (!decoded.contains("<msg", true) && !decoded.contains("<item", true)) return null
+        val titleRaw = firstCardRegex("<title[^>]*>(.*?)</title>", decoded).orEmpty()
+        val summaryRaw = firstCardRegex("<summary[^>]*>(.*?)</summary>", decoded).orEmpty()
+        val title = cleanCardXMLText(titleRaw)
+        val desc = cleanCardXMLText(summaryRaw)
+        val source = decodeCardEntities(firstCardRegex("<source[^>]*name=\"([^\"]*)\"", decoded).orEmpty())
+        val cover = firstCardRegex("<picture[^>]*cover=\"([^\"]*)\"", decoded).orEmpty()
+        val url = firstCardRegex("<msg[^>]*url=\"([^\"]*)\"", decoded).orEmpty()
+        val brief = decodeCardEntities(firstCardRegex("<msg[^>]*brief=\"([^\"]*)\"", decoded).orEmpty())
+        val action = firstCardRegex("<msg[^>]*actionData=\"([^\"]*)\"", decoded).orEmpty()
+        val jump = url.ifBlank { action }
+        if (title.isBlank() && desc.isBlank() && brief.isBlank() && cover.isBlank()) return null
+        val finalTitle = title.ifBlank { stripCardPromptPrefix(brief) }
+        return QQCard(
+            app = "",
+            title = finalTitle,
+            desc = desc,
+            tag = source.takeIf { it.isNotBlank() },
+            previewUrl = normalizeCardUrl(cover),
+            jumpUrl = normalizeCardUrl(jump)
+        )
+    }
+
+    // 兜底：原始 CQ 码
+    private fun parseCardCQ(raw: String): QQCard? {
+        val m = Regex("\\[CQ:(json|xml),([^\\]]*)]", RegexOption.IGNORE_CASE).find(raw) ?: return null
+        val type = m.groupValues[1].lowercase()
+        val body = m.groupValues[2]
+        val idx = body.indexOf("data=")
+        if (idx < 0) return null
+        val payload = decodeCardEntities(body.substring(idx + 5))
+        return if (type == "json") parseCardJSON(payload) else parseCardXML(payload)
+    }
+
+    private fun cardString(obj: JSONObject, vararg keys: String): String {
+        for (key in keys) {
+            if (!obj.has(key) || obj.isNull(key)) continue
+            val value = obj.opt(key) as? String ?: continue
+            val cleaned = decodeCardEntities(value).trim()
+            if (cleaned.isNotEmpty()) return cleaned
+        }
+        return ""
+    }
+
+    private fun decodeCardBase64Text(raw: String): String? {
+        val trimmed = raw.trim()
+        if (trimmed.length < 4) return null
+        val compact = trimmed.replace(Regex("\\s+"), "")
+        return try {
+            val bytes = Base64.getDecoder().decode(compact)
+            val text = String(bytes, Charsets.UTF_8).trim()
+            text.takeIf { it.isNotEmpty() }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun stripCardPromptPrefix(raw: String): String {
+        val t = raw.trim()
+        if (!t.startsWith("[")) return t
+        val close = t.indexOf(']')
+        return if (close >= 0) t.substring(close + 1).trim() else t
+    }
+
+    private fun cleanCardXMLText(raw: String): String {
+        var s = raw.replace("<![CDATA[", "").replace("]]>", "")
+        s = s.replace(Regex("<[^>]+>"), "")
+        return decodeCardEntities(s).trim()
+    }
+
+    private fun decodeCardEntities(raw: String): String {
+        var s = raw
+        val pairs = listOf(
+            "&#44;" to ",", "&#91;" to "[", "&#93;" to "]", "&#95;" to "_",
+            "&#39;" to "'", "&#039;" to "'", "&quot;" to "\"",
+            "&lt;" to "<", "&gt;" to ">", "&amp;" to "&"
+        )
+        repeat(2) {
+            for ((k, v) in pairs) s = s.replace(k, v)
+        }
+        return s
+    }
+
+    private fun normalizeCardUrl(raw: String): String? {
+        var s = decodeCardEntities(raw).trim()
+        if (s.isEmpty()) return null
+        if (s.startsWith("//")) s = "https:$s"
+        else if (s.startsWith("http://", true)) s = "https://" + s.substring(7)
+        else if (!s.contains("://")) s = "https://$s"
+        return s
+    }
+
+    private fun firstCardRegex(pattern: String, text: String): String? =
+        Regex(pattern, setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+            .find(text)?.groupValues?.getOrNull(1)
 
     fun parseMarkdown(seg: MessageSegment?): QQMarkdownCard? {
         if (seg == null) return null

@@ -676,7 +676,7 @@ private fun ColumnScope.FriendInfoMain(
             item { SectionTitle("操作") }
             item {
                 CardBox {
-                    ActionRow("发消息", "打开与 ${friend?.displayName ?: "好友"} 的会话", onClick = {
+                    ActionRow("发消息", "与 ${friend?.displayName ?: "好友"} 聊天", onClick = {
                         onClose()
                         onOpenTarget(ChatTarget(TargetKind.FRIEND, userId))
                     })

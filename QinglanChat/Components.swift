@@ -116,8 +116,8 @@ private struct ChevronBackModifier: ViewModifier {
                 ToolbarItem(placement: .navigationBarLeading) {
                     ChevronBackButton()
                 }
-                if sheetDismissAction != nil {
-                    ToolbarItem(placement: .navigationBarTrailing) {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    if sheetDismissAction != nil {
                         SheetCloseButton()
                     }
                 }

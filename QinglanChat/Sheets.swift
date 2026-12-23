@@ -843,13 +843,15 @@ struct QLTextEditSheet: View {
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if canEdit {
-                    ToolbarItem(placement: .navigationBarLeading) {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    if canEdit {
                         Button("取消") { dismiss() }
                             .tint(Color.primary)
                             .disabled(saving)
                     }
-                    ToolbarItem(placement: .navigationBarTrailing) {
+                }
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    if canEdit {
                         if saving {
                             ProgressView()
                         } else {

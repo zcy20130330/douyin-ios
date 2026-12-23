@@ -69,12 +69,36 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          NOTES="专为 iPhone 6s / iOS 15 兼容构建：最低系统版本 15.0，arm64，未签名 IPA。使用 Xcode $(xcodebuild -version | head -n 1 | awk '{print $2}')（iOS ${SDK_VERSION} SDK）编译，部署目标设为 iOS 15.0。"
-          gh release delete ios15-latest --yes --cleanup-tag || true
-          for i in 1 2 3 4 5; do
-            CODE="$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$GH_REPO/git/ref/tags/ios15-latest" || true)"
-            if [ "$CODE" = "404" ]; then break; fi
-            sleep 2
-          done
-          gh release create ios15-latest --target "$GITHUB_SHA" --title "QinglanChat iOS 15 (iPhone 6s) 构建" --notes "$NOTES"
-          gh release upload ios15-latest build/ios15/QinglanChat-unsigned-15SDK.ipa --clobber
+          API="https://api.github.com/repos/$GH_REPO"
+          AUTH="Authorization: Bearer $GH_TOKEN"
+          NOTES="专为 iPhone 6s / iOS 15 兼容构建：最低系统版本 15.0，arm64，未签名 IPA。使用 Xcode $(xcodebuild -version | head -n 1 | awk '{print $2}')（iOS ${SDK_VERSION} SDK）编译，部署目标设为 iOS 15.0，包含 3D Touch 主屏快捷操作与 QQ 表情修复。"
+          NOTES_JSON="$(python3 -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$NOTES")"
+          REL_ID="$(curl -s -H "$AUTH" "$API/releases/tags/ios15-latest" | python3 -c 'import sys,json
+          try:
+              d = json.load(sys.stdin)
+              print(d.get("id", "") if isinstance(d, dict) else "")
+          except Exception:
+              print("")')"
+          if [ -z "$REL_ID" ]; then
+            REL_ID="$(curl -sf -X POST -H "$AUTH" -H "Content-Type: application/json" "$API/releases" \
+              -d "{\"tag_name\":\"ios15-latest\",\"target_commitish\":\"$GITHUB_SHA\",\"name\":\"QinglanChat iOS 15 (iPhone 6s) 构建\",\"body\":$NOTES_JSON}" \
+              | python3 -c 'import sys,json; print(json.load(sys.stdin)["id"])')"
+          fi
+          ASSET_ID="$(curl -s -H "$AUTH" "$API/releases/$REL_ID/assets" | python3 -c 'import sys,json
+          try:
+              for a in json.load(sys.stdin):
+                  if a.get("name") == "QinglanChat-unsigned-15SDK.ipa":
+                      print(a["id"])
+                      break
+          except Exception:
+              pass')"
+          if [ -n "$ASSET_ID" ]; then
+            curl -sf -X DELETE -H "$AUTH" "$API/releases/assets/$ASSET_ID" >/dev/null
+          fi
+          curl -sf -X POST -H "$AUTH" -H "Content-Type: application/octet-stream" \
+            --data-binary "@build/ios15/QinglanChat-unsigned-15SDK.ipa" \
+            "https://uploads.github.com/repos/$GH_REPO/releases/$REL_ID/assets?name=QinglanChat-unsigned-15SDK.ipa" >/dev/null
+          curl -sf -X PATCH -H "$AUTH" -H "Content-Type: application/json" \
+            "$API/releases/$REL_ID" \
+            -d "{\"name\":\"QinglanChat iOS 15 (iPhone 6s) 构建\",\"body\":$NOTES_JSON}" >/dev/null
+          echo "Published QinglanChat-unsigned-15SDK.ipa to ios15-latest"

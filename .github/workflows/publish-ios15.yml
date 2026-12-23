@@ -1,0 +1,60 @@
+name: Publish iOS 15 IPA from build artifact
+
+on:
+  push:
+    branches: [ qinglan-chat-ios ]
+    paths:
+      - '.github/workflows/publish-ios15.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    name: Publish iOS 15 IPA (from Xcode 26 build artifact)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download built IPA artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: QinglanChat-unsigned-26SDK
+          run-id: 51253053944
+          github-token: ${{ github.token }}
+          path: out
+
+      - name: Verify deployment target and architecture
+        run: |
+          set -euo pipefail
+          IPA="$(find out -name '*.ipa' | head -n 1)"
+          test -n "$IPA"
+          cp "$IPA" QinglanChat-unsigned-15SDK.ipa
+          python3 - <<'PY'
+          import zipfile, plistlib, struct
+          p = 'QinglanChat-unsigned-15SDK.ipa'
+          with zipfile.ZipFile(p) as z:
+              info = plistlib.loads(z.read('Payload/QinglanChat.app/Info.plist'))
+              print('MinimumOSVersion:', info.get('MinimumOSVersion'))
+              print('DTSDKName:', info.get('DTSDKName'))
+              assert info.get('MinimumOSVersion') == '15.0', info.get('MinimumOSVersion')
+              b = z.read('Payload/QinglanChat.app/QinglanChat')
+              magic, cpu, sub = struct.unpack('<Iii', b[:12])
+              print('magic', hex(magic), 'cpu', hex(cpu & 0xffffffff))
+              assert (cpu & 0xffffffff) == 0x0100000c, 'not arm64'
+          PY
+
+      - name: Publish iOS 15 release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh release delete ios15-latest --yes --cleanup-tag || true
+          for i in 1 2 3 4 5; do
+            CODE="$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$GH_REPO/git/ref/tags/ios15-latest" || true)"
+            if [ "$CODE" = "404" ]; then break; fi
+            sleep 2
+          done
+          gh release create ios15-latest --target "$GITHUB_SHA" --title "QinglanChat iOS 15 (iPhone 6s) 构建" --notes "专为 iPhone 6s / iOS 15 兼容构建：最低系统版本 15.0，arm64，未签名 IPA。由 Xcode 26 / iOS 26 SDK 编译（部署目标 iOS 15.0），包含 QQ 表情透明边裁剪、单独表情尺寸及表情+文字间距修复。"
+          gh release upload ios15-latest QinglanChat-unsigned-15SDK.ipa --clobber

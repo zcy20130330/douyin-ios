@@ -585,8 +585,8 @@ struct MessageBubble: View {
                 starBadge
             }
         }
-        .padding(.horizontal, faceOnlyEm != nil ? 5 : (quotedMessage == nil ? 14 : 9))
-        .padding(.vertical, faceOnlyEm != nil ? 5 : (quotedMessage == nil ? 8 : 9))
+        .padding(.horizontal, faceOnlyEm != nil ? 6 : (quotedMessage == nil ? 14 : 9))
+        .padding(.vertical, faceOnlyEm != nil ? 6 : (quotedMessage == nil ? 8 : 9))
         .background(bubbleBackground)
         .overlay(alignment: message.isMine ? .bottomLeading : .bottomTrailing) {
             reactionBadge
@@ -1377,40 +1377,52 @@ final class QQFaceImageStore: ObservableObject {
         return UIImage(cgImage: cg, scale: pixelSide / logicalSide, orientation: raw.imageOrientation)
     }
 
-    /// 不同 QQ 表情源图的透明边距和画布大小不一致（56/64px 混用），
-    /// 先裁到实际不透明内容，再按固定 19pt 显示，保证所有表情和系统 emoji 的可见圆脸一样大
+    /// 不同 QQ 表情源图的透明边距和画布大小不一致（多套 56/64px 图混用），
+    /// 先裁到实际不透明内容，再按固定 19pt 显示，保证所有表情和系统 emoji 的可见圆脸一样大。
+    ///
+    /// 注意：不能直接按 `cg.alphaInfo` 从 `dataProvider` 里取 alpha 字节。
+    /// iOS 解码出的 CGImage 常见是 `premultipliedFirst + byteOrder32Little`（BGRA 内存布局），
+    /// 此时 alpha 在内存里其实是最后一个字节；按 alphaInfo 去读 offset 0 会读到蓝色通道，
+    /// 导致透明边完全裁不掉，表情四周留白、气泡里看起来又小又空。
+    /// 这里统一重绘到已知的 RGBA(premultipliedLast) 缓冲区，再按第 4 个字节做裁边。
     private static func croppedToOpaque(_ cg: CGImage) -> CGImage {
-        let alphaInfo = cg.alphaInfo
-        if alphaInfo == .none || alphaInfo == .noneSkipFirst || alphaInfo == .noneSkipLast { return cg }
-        let alphaOffset: Int
-        switch alphaInfo {
-        case .premultipliedFirst, .first: alphaOffset = 0
-        case .premultipliedLast, .last: alphaOffset = cg.bitsPerPixel / 8 - 1
-        default: return cg
-        }
-        let bytesPerPixel = cg.bitsPerPixel / 8
-        guard bytesPerPixel > 0, let data = cg.dataProvider?.data, let ptr = CFDataGetBytePtr(data) else { return cg }
         let width = cg.width, height = cg.height
-        let bytesPerRow = cg.bytesPerRow
-        var minX = width, minY = height, maxX = -1, maxY = -1
-        for y in 0..<height {
-            let row = y * bytesPerRow
-            for x in 0..<width {
-                if ptr[row + x * bytesPerPixel + alphaOffset] > 20 {
-                    if x < minX { minX = x }
-                    if x > maxX { maxX = x }
-                    if y < minY { minY = y }
-                    if y > maxY { maxY = y }
+        guard width > 0, height > 0 else { return cg }
+        let bytesPerRow = width * 4
+        var pixels = [UInt8](repeating: 0, count: bytesPerRow * height)
+        return pixels.withUnsafeMutableBytes { raw -> CGImage in
+            guard let ctx = CGContext(
+                data: raw.baseAddress,
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bytesPerRow: bytesPerRow,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return cg }
+            ctx.interpolationQuality = .none
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: width, height: height))
+            let ptr = raw.bindMemory(to: UInt8.self)
+            var minX = width, minY = height, maxX = -1, maxY = -1
+            for y in 0..<height {
+                let row = y * bytesPerRow
+                for x in 0..<width {
+                    if ptr[row + x * 4 + 3] > 20 {
+                        if x < minX { minX = x }
+                        if x > maxX { maxX = x }
+                        if y < minY { minY = y }
+                        if y > maxY { maxY = y }
+                    }
                 }
             }
+            guard maxX >= minX, maxY >= minY, let normalized = ctx.makeImage() else { return cg }
+            let rect = CGRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1)
+            return normalized.cropping(to: rect) ?? cg
         }
-        guard maxX >= minX, maxY >= minY else { return cg }
-        let rect = CGRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1)
-        return cg.cropping(to: rect) ?? cg
     }
 }
 
-/// 单条消息只有一个 QQ 表情时，按与正文内联表情相同的大小展示，并收紧气泡去掉下方空白
+/// 单条消息只有一个 QQ 表情时，展示成比正文内联表情略大的独立表情，并收紧气泡
 struct QQFaceStandaloneView: View {
     let em: String
     let images: [String: UIImage]
@@ -1421,7 +1433,7 @@ struct QQFaceStandaloneView: View {
                 .resizable()
                 .interpolation(.high)
                 .scaledToFit()
-                .frame(width: 19, height: 19)
+                .frame(width: 28, height: 28)
         } else if let face = QQFaceCatalog.face(id: em) {
             Text("[\(face.name)]")
                 .font(.system(size: 16))
@@ -1462,6 +1474,14 @@ enum QQFaceTextBuilder {
         return ems
     }
 
+    /// 按最长边重新指定逻辑尺寸（像素不变，只改 UIImage.scale）
+    private static func resizedFaceImage(_ img: UIImage, logicalSide: CGFloat) -> UIImage {
+        guard let cg = img.cgImage else { return img }
+        let pixelSide = CGFloat(max(cg.width, cg.height))
+        guard pixelSide > 0 else { return img }
+        return UIImage(cgImage: cg, scale: pixelSide / logicalSide, orientation: img.imageOrientation)
+    }
+
     static func build(_ text: String, images: [String: UIImage]) -> Text {
         guard text.contains("[") else { return Text(text) }
         var out = Text("")
@@ -1483,7 +1503,8 @@ enum QQFaceTextBuilder {
                     if #available(iOS 16.0, *) {
                         out = out + Text(Image(uiImage: img)).baselineOffset(-4.25)
                     } else {
-                        out = out + Text(Image(uiImage: img))
+                        // iOS 15 没有 Text.baselineOffset：改用 16pt 的小图，避免默认基线把行高撑大、表情与文字脱节
+                        out = out + Text(Image(uiImage: resizedFaceImage(img, logicalSide: 16)))
                     }
                     idx = text.index(after: close)
                     continue

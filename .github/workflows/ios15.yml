@@ -11,7 +11,7 @@ permissions:
 jobs:
   ipa-ios15:
     name: Build IPA (iPhone 6s / iOS 15)
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 30
     steps:
       - name: Checkout
